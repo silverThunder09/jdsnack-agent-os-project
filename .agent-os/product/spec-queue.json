@@ -160,6 +160,17 @@
       "auto_promote": false,
       "start_condition": {"type": "manual_request"},
       "source_issue": 243
+    },
+    {
+      "id": "ai-cost-admin-dashboard",
+      "slug": "2026-12-03-ai-cost-admin-dashboard",
+      "title": "AI 비용·호출 로그 관리자 대시보드",
+      "priority": 15,
+      "status": "candidate",
+      "spec_path": ".agent-os/specs/2026-12-03-ai-cost-admin-dashboard",
+      "auto_promote": false,
+      "start_condition": {"type": "manual_request"},
+      "source_issue": 263
     }
   ]
 }
