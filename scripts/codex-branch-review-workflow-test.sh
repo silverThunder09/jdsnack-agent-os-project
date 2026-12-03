@@ -351,8 +351,9 @@ jq -e '
     and (.reviewRouting as $routing | (["Security", "Performance", "Test Coverage", "Architecture"] | all(.[]; ($routing[.] | type) == "array")))
 ' "$ROOT_DIR/scripts/review-policy.json" >/dev/null || fail 'review-policy.json의 위험도/라우팅 정책이 올바르지 않습니다.'
 for fallback_contract in \
-    "--model', 'sonnet" \
-    "--effort', 'medium" \
+    'Get-ConfiguredClaudeReviewSettings' \
+    "'--model', [string]\$claudeModelConfig.Model" \
+    "'--effort', [string]\$claudeModelConfig.Effort" \
     "'codex'" \
     "'exec'" \
     "'--ephemeral'" \

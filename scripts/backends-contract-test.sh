@@ -16,6 +16,15 @@ jq -e '
   ] | all(.[]; (.provider | type == "string") and (.provider | length > 0) and (.model | type == "string") and (.model | length > 0) and (.reason | type == "string") and (.reason | length > 0)))
   and .workers.codex["review-fallback"].model == "gpt-6-luna"
   and .workers.codex["review-fallback"].effort == "max"
+  and ([
+    .workers.codex.implementation,
+    .workers.codex["documentation-planning"],
+    .workers.codex["test-authoring-and-analysis"]
+  ] | all(.[]; .effort == "minimal" or .effort == "low" or .effort == "medium" or .effort == "high" or .effort == "xhigh" or .effort == "max"))
+  and ([
+    .workers.claude.review,
+    .workers.claude["implementation-fallback"]
+  ] | all(.[]; .effort == "low" or .effort == "medium" or .effort == "high" or .effort == "xhigh" or .effort == "max"))
 ' "$BACKENDS_FILE" >/dev/null
 
 if rg -n -i '5\.6 luna|gpt-5\.6-luna|sonnet|opus' "$ROOT_DIR/AGENTS.md" "$ROOT_DIR/CLAUDE.md"; then

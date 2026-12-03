@@ -174,6 +174,9 @@ test "$1" = exec
 test "$2" = --cd
 test "$(git -C "$3" branch --show-current)" = codex/current-T1
 printf '%s\n' "$3" >> "$CODEX_EXEC_LOG"
+test "$6" = --model
+test "$8" = --config
+printf '%s %s\n' "$7" "$9" > "$CODEX_EXEC_LOG.args"
 case "$CODEX_FIXTURE_CHANGE" in
   dirty)
     printf '%s\n' 'draft to recover' > "$3/draft.txt"
@@ -221,6 +224,9 @@ test ! -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json"
 test ! -e "$runner_worktrees"
 
 run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+expected_model="$(jq -r '.workers.codex.implementation.model' "$ROOT_DIR/backends.json")"
+expected_effort="$(jq -r '.workers.codex.implementation.effort' "$ROOT_DIR/backends.json")"
+test "$(cat "$TEST_ROOT/codex-exec.log.args")" = "$expected_model model_reasoning_effort=\"$expected_effort\""
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
   exit 1
