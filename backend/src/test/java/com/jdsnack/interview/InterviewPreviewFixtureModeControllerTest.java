@@ -35,6 +35,24 @@ class InterviewPreviewFixtureModeControllerTest {
     }
 
     @Test
+    void malformedJsonReturnsInvalidRequest() throws Exception {
+        mockMvc.perform(post("/api/interview/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resumeSource\": "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void unsupportedContentTypeReturnsInvalidRequest() throws Exception {
+        mockMvc.perform(post("/api/interview/preview")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("resume"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
     void shortResumeReturnsValidationError() throws Exception {
         mockMvc.perform(post("/api/interview/preview")
                         .contentType(MediaType.APPLICATION_JSON)

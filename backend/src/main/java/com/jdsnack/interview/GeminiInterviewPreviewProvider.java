@@ -1,5 +1,6 @@
 package com.jdsnack.interview;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ErrorCode;
@@ -30,20 +31,24 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
     private final ObjectMapper objectMapper;
     private final String apiKey;
     private final String model;
+    private final Duration requestTimeout;
 
     @Autowired
     public GeminiInterviewPreviewProvider(
             ObjectMapper objectMapper,
             @Value("${GEMINI_API_KEY:}") String apiKey,
-            @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model
+            @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
+            @Value("${jdsnack.gemini.connect-timeout-seconds:10}") long connectTimeoutSeconds,
+            @Value("${jdsnack.gemini.interview-request-timeout-seconds:60}") long requestTimeoutSeconds
     ) {
         this(
                 objectMapper,
                 HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(10))
+                        .connectTimeout(Duration.ofSeconds(connectTimeoutSeconds))
                         .build(),
                 apiKey,
-                model
+                model,
+                Duration.ofSeconds(requestTimeoutSeconds)
         );
     }
 
@@ -51,12 +56,14 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             ObjectMapper objectMapper,
             HttpClient httpClient,
             String apiKey,
-            String model
+            String model,
+            Duration requestTimeout
     ) {
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model.trim();
+        this.requestTimeout = requestTimeout;
     }
 
     @Override
@@ -68,7 +75,7 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
         try {
             HttpRequest httpRequest = HttpRequest.newBuilder()
                     .uri(geminiUri())
-                    .timeout(Duration.ofSeconds(30))
+                    .timeout(requestTimeout)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody(request)))
                     .build();
@@ -81,12 +88,22 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             return parseResponse(response.body());
         } catch (GeminiApiException exception) {
             throw exception;
-        } catch (IOException exception) {
+        } catch (JsonProcessingException exception) {
             throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID, exception);
+        } catch (IOException exception) {
+            throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
         }
+    }
+
+    Duration connectTimeout() {
+        return httpClient.connectTimeout().orElseThrow();
+    }
+
+    Duration requestTimeout() {
+        return requestTimeout;
     }
 
     private URI geminiUri() {
