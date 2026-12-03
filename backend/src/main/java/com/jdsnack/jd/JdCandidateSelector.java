@@ -12,9 +12,25 @@ import java.util.Set;
 /** Selects the most likely job-description container after removing page noise. */
 final class JdCandidateSelector {
 
+    /** Posting bodies on job boards keep these blocks; elsewhere they are page chrome. */
+    private static final Set<String> JOB_BOARD_CONTENT_SELECTORS = Set.of(
+            "[class*=benefit]",
+            "[class*=location]",
+            "[class*=header]"
+    );
+    /** Inside a job-board posting only recommendation, sharing and overlay containers are noise. */
+    private static final Set<String> JOB_BOARD_NESTED_NOISE_HINTS = Set.of(
+            "related", "recommend", "similar", "share", "social", "comment", "popup", "modal", "banner",
+            "추천", "관련", "공유", "배너", "댓글"
+    );
+
     void sanitize(Document document, String sourceSite) {
         document.select("script, style, noscript, nav, footer, header, form, button, svg, aside").remove();
+        boolean jobBoard = isJobBoard(sourceSite);
         for (String selector : JdHtmlExtractor.NOISE_SELECTORS) {
+            if (jobBoard && JOB_BOARD_CONTENT_SELECTORS.contains(selector)) {
+                continue;
+            }
             document.select(selector).remove();
         }
         if ("saramin".equals(sourceSite)) {
@@ -47,7 +63,11 @@ final class JdCandidateSelector {
     }
 
     void removeNestedNoise(Element candidate, String sourceSite) {
+        boolean jobBoard = isJobBoard(sourceSite);
         for (String selector : JdHtmlExtractor.NOISE_SELECTORS) {
+            if (jobBoard && JOB_BOARD_CONTENT_SELECTORS.contains(selector)) {
+                continue;
+            }
             candidate.select(selector).remove();
         }
         if ("saramin".equals(sourceSite)) {
@@ -60,7 +80,24 @@ final class JdCandidateSelector {
                 candidate.select(selector).remove();
             }
         }
+        if (jobBoard) {
+            candidate.select("[class], [id]").removeIf(this::isJobBoardNestedNoiseContainer);
+            return;
+        }
         candidate.select("[class], [id]").removeIf(this::isNoiseContainer);
+    }
+
+    private static boolean isJobBoard(String sourceSite) {
+        return "saramin".equals(sourceSite) || "jobkorea".equals(sourceSite);
+    }
+
+    private boolean isJobBoardNestedNoiseContainer(Element element) {
+        String attributes = JdHtmlExtractor.normalize((element.className() + " " + element.id()).toLowerCase(Locale.ROOT));
+        if (attributes.isBlank()) {
+            return false;
+        }
+        return containsAny(attributes, JOB_BOARD_NESTED_NOISE_HINTS)
+                || containsAny(attributes, JdHtmlExtractor.SARAMIN_NOISE_HINTS);
     }
 
     private Element findSiteSpecificCandidate(Document document, Iterable<String> selectors) {
