@@ -6,63 +6,42 @@ cd "$ROOT_DIR"
 AUTONOMOUS_WORKFLOW="$ROOT_DIR/.github/workflows/autonomous-loop.yml"
 AUTONOMOUS_LOOP="$ROOT_DIR/scripts/autonomous-spec-loop.sh"
 PR_CI_ROUTER="$ROOT_DIR/.github/workflows/pr-ci-router.yml"
-PUSH_PATH_FILTER="$(awk '
-  { sub(/\r$/, "") }
-  /^  push:$/ { in_push=1; next }
-  in_push && /^  issues:$/ { exit }
-  in_push && /^    paths:$/ { in_paths=1; next }
-  in_paths && /^      - / {
-    line=$0
-    sub(/^      - /, "", line)
-    print line
-  }
-' "$AUTONOMOUS_WORKFLOW")"
-EXPECTED_PUSH_PATH_FILTER="$(printf '%s\n' \
-  "'.agent-os/standards/index.yml'" \
-  "'.agent-os/product/spec-queue.json'" \
-  "'.agent-os/specs/**/plan.md'")"
-if [[ "$PUSH_PATH_FILTER" != "$EXPECTED_PUSH_PATH_FILTER" ]]; then
-  echo 'autonomous loop push must be limited to Spec selection state changes' >&2
-  printf 'expected:\n%s\nactual:\n%s\n' "$EXPECTED_PUSH_PATH_FILTER" "$PUSH_PATH_FILTER" >&2
+LOOP_DISPATCHER="$ROOT_DIR/scripts/loop-dispatcher.sh"
+LOOP_WORKER="$ROOT_DIR/scripts/loop-worker.sh"
+# The Actions job only queues work. Codex runs on the owner PC worker.
+if awk '/^  push:$/ { in_push=1; next } in_push && /^  [a-z_]+:$/ { exit } in_push && /^    paths:/ { found=1 } END { exit !found }' "$AUTONOMOUS_WORKFLOW"; then
+  echo 'autonomous loop push must not be path-filtered; scripts-only merges must wake the dispatcher' >&2
   exit 1
 fi
+grep -Fq -- 'runs-on: ubuntu-latest' "$AUTONOMOUS_WORKFLOW" \
+  || { echo 'autonomous loop dispatcher must run on a GitHub-hosted runner' >&2; exit 1; }
+grep -Fq -- 'timeout-minutes: 5' "$AUTONOMOUS_WORKFLOW" \
+  || { echo 'autonomous loop dispatcher must stay short' >&2; exit 1; }
+grep -Fq -- 'bash scripts/loop-dispatcher.sh' "$AUTONOMOUS_WORKFLOW" \
+  || { echo 'autonomous loop must invoke the loop dispatcher' >&2; exit 1; }
+if grep -Eq -- 'codex exec|CODEX_BIN|wsl.exe|autonomous-spec-loop.sh' "$AUTONOMOUS_WORKFLOW"; then
+  echo 'autonomous loop workflow must not run Codex or the executor in Actions' >&2
+  exit 1
+fi
+grep -Fq -- '  contents: read' "$AUTONOMOUS_WORKFLOW" \
+  || { echo 'autonomous loop dispatcher must not push branches' >&2; exit 1; }
+grep -Fq -- '  issues: write' "$AUTONOMOUS_WORKFLOW" \
+  || { echo 'autonomous loop dispatcher must be able to create work item issues' >&2; exit 1; }
+if grep -Eq -- 'CODEX_BIN|codex exec' "$LOOP_DISPATCHER"; then
+  echo 'loop dispatcher must never invoke Codex' >&2
+  exit 1
+fi
+grep -Fq -- '--decision-file "$decision_file"' "$LOOP_WORKER" \
+  || { echo 'loop worker must execute the dispatcher decision through the executor' >&2; exit 1; }
+grep -Fq -- 'LOOP_TRUSTED_AUTHOR="${JDSNACK_LOOP_TRUSTED_AUTHOR:-github-actions[bot]}"' "$ROOT_DIR/scripts/loop-common.sh" \
+  || { echo 'loop worker must only trust work markers written by the dispatcher' >&2; exit 1; }
+grep -Fq -- '-ExecutionTimeLimit ([TimeSpan]::Zero)' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
+  || { echo 'loop worker task must not have a time limit' >&2; exit 1; }
+grep -Fq -- 'Get-Command codex.exe -CommandType Application' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
+  || { echo 'loop worker installer must resolve the Windows Codex CLI explicitly' >&2; exit 1; }
 grep -Fxq -- '*.sh text eol=lf' "$ROOT_DIR/.gitattributes" \
   || { echo '.gitattributes must force tracked shell scripts to LF' >&2; exit 1; }
 
-grep -Fq -- '        shell: powershell' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must run the Windows runner step through PowerShell' >&2; exit 1; }
-grep -Fq -- '$trackedShellScriptOutput = git -c core.quotepath=false ls-files -z -- '\''*.sh'\''' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must enumerate shell scripts with NUL-safe Git paths' >&2; exit 1; }
-grep -Fq -- ' -split [char]0 | Where-Object { $_ }' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must parse NUL-delimited Git paths' >&2; exit 1; }
-grep -Fq -- '[System.IO.File]::WriteAllText' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must write normalized shell scripts on the Windows runner' >&2; exit 1; }
-grep -Fq -- '-replace "`r`n", "`n" -replace "`r", "`n"' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must normalize CRLF and CR shell scripts on the Windows runner' >&2; exit 1; }
-grep -Fq -- 'wsl.exe wslpath -a' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must convert Windows paths before invoking WSL' >&2; exit 1; }
-grep -Fq -- "-replace '\\\\', '/'" "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must normalize Windows separators before wslpath' >&2; exit 1; }
-grep -Fq -- 'Convert-ToWslPath' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must validate WSL path conversion results' >&2; exit 1; }
-grep -Fq -- 'wsl.exe bash -lc' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must invoke Bash through WSL explicitly' >&2; exit 1; }
-grep -Fq -- 'GITHUB_STEP_SUMMARY/p' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must translate the step summary path into WSL' >&2; exit 1; }
-grep -Fq -- 'Get-Command gh.exe -CommandType Application' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must resolve the Windows GitHub CLI explicitly' >&2; exit 1; }
-grep -Fq -- '$wslGhPath = Convert-ToWslPath $ghPath' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must convert the GitHub CLI path before invoking WSL' >&2; exit 1; }
-grep -Fq -- 'GH_BIN/u' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must pass GH_BIN into WSL' >&2; exit 1; }
-grep -Fq -- 'Get-Command codex.exe -CommandType Application' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must resolve the Windows Codex CLI explicitly' >&2; exit 1; }
-grep -Fq -- '  contents: write' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must retain contents write permission for Codex branch publishing' >&2; exit 1; }
-grep -Fq -- '$wslCodexPath = Convert-ToWslPath $codexPath' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must convert the Codex CLI path before invoking WSL' >&2; exit 1; }
-grep -Fq -- 'CODEX_BIN/u' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must pass CODEX_BIN into WSL' >&2; exit 1; }
 grep -Fq -- 'require_binary "$CODEX_BIN" "codex_unavailable_for_spec_planning"' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must use Codex for Spec planning' >&2; exit 1; }
 grep -Fq -- 'run_codex exec --cd "$codex_worktree" --sandbox workspace-write' "$AUTONOMOUS_LOOP" \
@@ -119,177 +98,8 @@ if grep -Fq -- 'CLAUDE_BIN' "$AUTONOMOUS_LOOP"; then
   echo 'autonomous loop must not require Claude for Spec planning' >&2
   exit 1
 fi
-grep -Fq -- 'bash scripts/autonomous-spec-loop.sh' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop must invoke the coordinator script' >&2; exit 1; }
-if grep -Fq -- '        shell: bash' "$AUTONOMOUS_WORKFLOW"; then
-  echo 'autonomous loop must not rely on the Windows runner bash shell alias' >&2
-  exit 1
-fi
-
-command -v pwsh >/dev/null 2>&1 \
-  || { echo 'pwsh is required to execute the WSL path failure contract' >&2; exit 1; }
-POWERSHELL_FUNCTION="$(awk '
-  /^          function Convert-ToWslPath/ { capture=1 }
-  capture {
-    line = $0
-    sub(/^          /, "", line)
-    print line
-    if ($0 == "          }") exit
-  }
-' "$AUTONOMOUS_WORKFLOW")"
-test -n "$POWERSHELL_FUNCTION" \
-  || { echo 'failed to extract Convert-ToWslPath from autonomous workflow' >&2; exit 1; }
-pwsh -NoLogo -NoProfile -NonInteractive -Command "$POWERSHELL_FUNCTION
-function wsl.exe {
-  \$global:WSL_STUB_LAST_ARGUMENT = \$args[-1]
-  switch (\$env:WSL_STUB_MODE) {
-    'empty' { \$global:LASTEXITCODE = 0; return }
-    'failure' { Write-Error 'stub failure'; \$global:LASTEXITCODE = 17; return }
-    default { Write-Error 'stub warning'; '/mnt/c/runner/workspace'; \$global:LASTEXITCODE = 0 }
-  }
-}
-\$actual = Convert-ToWslPath 'C:\\runner\\workspace'
-if (\$actual -ne '/mnt/c/runner/workspace' -or \$global:WSL_STUB_LAST_ARGUMENT -match '\\\\') {
-  throw 'normal WSL path conversion contract failed'
-}
-\$env:WSL_STUB_MODE = 'empty'
-try {
-  Convert-ToWslPath 'C:\\runner\\workspace'
-  throw 'expected empty-output conversion to fail'
-} catch {
-  if (\$_.Exception.Message -notmatch 'WSL path conversion failed') { throw }
-}
-\$env:WSL_STUB_MODE = 'failure'
-try {
-  Convert-ToWslPath 'C:\\runner\\workspace'
-  throw 'expected non-zero conversion to fail'
-} catch {
-  if (\$_.Exception.Message -notmatch 'stub failure') { throw }
-}
-Write-Output 'PowerShell WSL path failure contract passed'"
-
-NORMALIZE_BLOCK="$(awk '
-  /^          \$trackedShellScriptOutput =/ { capture=1 }
-  capture {
-    line = $0
-    sub(/^          /, "", line)
-    print line
-  }
-  capture && /^$/ { exit }
-' "$AUTONOMOUS_WORKFLOW")"
-test -n "$NORMALIZE_BLOCK" \
-  || { echo 'failed to extract shell script normalization block from autonomous workflow' >&2; exit 1; }
-NORMALIZE_BLOCK="$NORMALIZE_BLOCK" pwsh -NoLogo -NoProfile -NonInteractive -Command '
-$workspace = Join-Path ([System.IO.Path]::GetTempPath()) ("jdsnack-shell-normalize-" + [guid]::NewGuid().ToString())
-$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-New-Item -ItemType Directory -Path $workspace | Out-Null
-try {
-  [System.IO.File]::WriteAllText((Join-Path $workspace "crlf.sh"), "#!/usr/bin/env bash`r`nset -e`r`n", $utf8NoBom)
-  [System.IO.File]::WriteAllText((Join-Path $workspace "cr.sh"), "line-one`rline-two`r", $utf8NoBom)
-  $env:GITHUB_WORKSPACE = $workspace
-  function git {
-    $global:LASTEXITCODE = 0
-    return ("crlf.sh" + [char]0 + "cr.sh" + [char]0)
-  }
-  Invoke-Expression $env:NORMALIZE_BLOCK
-  foreach ($relativePath in @("crlf.sh", "cr.sh")) {
-    $bytes = [System.IO.File]::ReadAllBytes((Join-Path $workspace $relativePath))
-    if ($bytes -contains [byte]13) { throw "carriage return remained in $relativePath" }
-    if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
-      throw "UTF-8 BOM remained in $relativePath"
-    }
-  }
-  Write-Output "PowerShell shell script LF normalization contract passed"
-} finally {
-  Remove-Item -LiteralPath $workspace -Recurse -Force
-}'
-
-RUNNER_BLOCK="$(awk '
-  { sub(/\r$/, "") }
-  /^          \$wslWorkspace =/ { capture=1 }
-  capture {
-    line = $0
-    sub(/^          /, "", line)
-    print line
-  }
-  capture && /^$/ { exit }
-' "$AUTONOMOUS_WORKFLOW")"
-test -n "$RUNNER_BLOCK" \
-  || { echo 'failed to extract autonomous runner block' >&2; exit 1; }
-RUNNER_BLOCK="$RUNNER_BLOCK" pwsh -NoLogo -NoProfile -NonInteractive -Command "function Convert-ToWslPath([string] \$windowsPath) {
-  \$normalizedPath = \$windowsPath.Replace([char]92, '/')
-  return '/mnt/' + \$normalizedPath.Substring(0, 1).ToLowerInvariant() + \$normalizedPath.Substring(2)
-}
-function Get-Command {
-  [CmdletBinding()]
-  param([string] \$Name, [object] \$CommandType)
-  if (\$Name -eq \"gh.exe\") {
-    return [pscustomobject]@{ Source = \"C:\\Program Files\\GitHub CLI\\gh.exe\" }
-  }
-  if (\$Name -eq \"codex.exe\" -and \$global:CodexOnPath) {
-    return [pscustomobject]@{ Source = \"C:\\Users\\runner\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe\" }
-  }
-  return \$null
-}
-function Join-Path([string] \$Path, [string] \$ChildPath) {
-  return \$Path + '\\' + \$ChildPath.Replace('/', [char]92)
-}
-function Test-Path([string] \$LiteralPath, [string] \$PathType) {
-  return \$PathType -eq 'Leaf' -and \$LiteralPath -in \$global:InstalledExecutables
-}
-function wsl.exe {
-  param([Parameter(ValueFromRemainingArguments=\$true)][string[]] \$Arguments)
-  if (\$Arguments[0] -eq \"wslpath\") {
-    \$path = [string]\$Arguments[-1]
-    \$global:LASTEXITCODE = 0
-    return \"/mnt/\" + \$path.Substring(0, 1).ToLowerInvariant() + \$path.Substring(2)
-  }
-  \$global:CapturedWslCommand = [string]\$Arguments[-1]
-  \$global:CapturedCodexBin = [string]\$env:CODEX_BIN
-  \$global:CapturedWslEnv = [string]\$env:WSLENV
-  \$global:LASTEXITCODE = 0
-}
-\$env:GITHUB_WORKSPACE = \"C:\\runner\\workspace\"
-\$env:GITHUB_EVENT_PATH = \"C:\\runner\\event.json\"
-\$env:GITHUB_EVENT_NAME = \"issues\"
-\$env:GITHUB_RUN_ID = \"123\"
-\$env:GITHUB_SHA = \"abc\"
-\$env:GITHUB_REPOSITORY = \"fixture/repo\"
-\$env:GH_TOKEN = \"fixture-token\"
-\$global:CodexOnPath = \$true
-\$env:JDSNACK_CODEX_BIN = ''
-Invoke-Expression \$env:RUNNER_BLOCK
-if (\$global:CapturedCodexBin -ne \"/mnt/c/Users/runner/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe\") {
-  throw \"CODEX_BIN WSL path was not passed: \$global:CapturedCodexBin\"
-}
-if (\$global:CapturedWslEnv -notmatch \"CODEX_BIN/u\") {
-  throw \"WSLENV does not translate CODEX_BIN: \$global:CapturedWslEnv\"
-}
-if (\$global:CapturedWslCommand -notmatch \"bash scripts/autonomous-spec-loop\\.sh --event 'issues' --event-key 'issues:123:abc' --event-path '/mnt/c/runner/event.json' --apply\") {
-  throw \"autonomous loop arguments were not passed correctly: \$global:CapturedWslCommand\"
-}
-\$env:JDSNACK_CODEX_BIN = 'D:\\Codex Install\\codex.exe'
-\$env:LOCALAPPDATA = 'C:\\Users\\runner\\AppData\\Local'
-\$fallbackCodex = 'C:\\Users\\runner\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe'
-\$global:InstalledExecutables = @(\$env:JDSNACK_CODEX_BIN, \$fallbackCodex)
-\$overrideLog = Invoke-Expression \$env:RUNNER_BLOCK 6>&1 | Out-String
-if (\$global:CapturedCodexBin -ne '/mnt/d/Codex Install/codex.exe' -or
-    -not \$overrideLog.Contains('Codex CLI (JDSNACK_CODEX_BIN): D:\\Codex Install\\codex.exe')) {
-  throw 'runner override must take precedence over PATH and be logged'
-}
-\$env:JDSNACK_CODEX_BIN = ''
-\$global:CodexOnPath = \$false
-\$fallbackLog = Invoke-Expression \$env:RUNNER_BLOCK 6>&1 | Out-String
-if (\$global:CapturedCodexBin -ne '/mnt/c/Users/runner/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe' -or
-    -not \$fallbackLog.Contains('Codex CLI (LocalApplicationData)')) {
-  throw 'runner must find the per-user Codex installation when PATH is missing'
-}
-\$global:InstalledExecutables = @()
-\$missingLog = Invoke-Expression \$env:RUNNER_BLOCK 3>&1 | Out-String
-if (\$global:CapturedCodexBin -ne '' -or -not \$missingLog.Contains('Windows Codex CLI was not found')) {
-  throw 'runner must log missing Windows Codex and defer to WSL PATH'
-}
-Write-Output \"Codex WSL runner handoff contract passed\""
+bash "$ROOT_DIR/scripts/loop-dispatcher-test.sh"
+bash "$ROOT_DIR/scripts/loop-worker-test.sh"
 
 ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |file| YAML.load_file(file) }'
 grep -Fq -- 'pull-requests: read' "$PR_CI_ROUTER" \

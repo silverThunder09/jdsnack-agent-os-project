@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Loop dispatcher. Runs briefly in GitHub Actions: decides the next work item
+# from the current repository and issue state, records it as a labeled issue,
+# and exits. It never invokes Codex. The owner-PC worker (loop-worker.sh)
+# executes queued items.
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/loop-common.sh
+. "$ROOT_DIR/scripts/loop-common.sh"
+
+REPO="$ROOT_DIR"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+ENGINE="$ROOT_DIR/scripts/autonomous_spec_loop.py"
+EVENT="${GITHUB_EVENT_NAME:-manual}"
+EVENT_KEY="${GITHUB_EVENT_NAME:-manual}:${GITHUB_RUN_ID:-local}"
+STALE_MINUTES="${JDSNACK_LOOP_STALE_MINUTES:-30}"
+NOW_EPOCH="${JDSNACK_LOOP_NOW_EPOCH:-$(date -u +%s)}"
+APPLY=false
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/loop-dispatcher.sh [--repo PATH] [--event NAME] [--event-key KEY] [--apply]
+
+Without --apply the dispatcher prints the decision and changes nothing.
+Exit codes: 0 decided (including no_action/idle), 20 needs_human.
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --repo) REPO="$2"; shift 2 ;;
+    --event) EVENT="$2"; shift 2 ;;
+    --event-key) EVENT_KEY="$2"; shift 2 ;;
+    --apply) APPLY=true; shift ;;
+    --help|-h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+result() {
+  printf '%s\n' "$1"
+}
+
+summary() {
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '%s\n' "$@" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
+needs_human() {
+  local reason="$1"
+  result "{\"status\":\"needs_human\",\"reason\":\"$reason\"}"
+  summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
+  exit 20
+}
+
+command -v "$JQ_BIN" >/dev/null 2>&1 || needs_human jq_unavailable
+command -v "$PYTHON_BIN" >/dev/null 2>&1 || needs_human python_unavailable
+command -v "$GH_BIN" >/dev/null 2>&1 || needs_human gh_unavailable
+REPO="$(cd "$REPO" && pwd)"
+
+iso_to_epoch() {
+  date -u -d "$1" +%s 2>/dev/null || printf '0\n'
+}
+
+branch_exists() {
+  # $1: exact branch name or prefix ending with '-'
+  local found
+  found="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/$1" --jq '.[].ref' 2>/dev/null)" || return 1
+  [ -n "$found" ]
+}
+
+# 1. Watch running items. A worker that stopped updating its status comment
+#    (PC off, worker crashed) is reported once; the dispatcher does not reassign.
+report_stale_running_items() {
+  local number updated updated_epoch labels
+  while IFS= read -r number; do
+    [ -n "$number" ] || continue
+    updated="$(loop_gh api "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
+      --jq "[.[] | select(.body | contains(\"<!-- $LOOP_STATUS_MARKER -->\"))] | last | .updated_at // empty" 2>/dev/null || true)"
+    [ -n "$updated" ] || continue
+    updated_epoch="$(iso_to_epoch "$updated")"
+    if [ $((NOW_EPOCH - updated_epoch)) -gt $((STALE_MINUTES * 60)) ]; then
+      labels="$(loop_issue_labels "$number" 2>/dev/null || true)"
+      if ! grep -qx "$LOOP_LABEL_NEEDS_HUMAN" <<<"$labels"; then
+        if [ "$APPLY" = true ]; then
+          loop_add_label "$number" "$LOOP_LABEL_NEEDS_HUMAN"
+          loop_gh api -X POST "repos/$(loop_repo)/issues/$number/comments" \
+            -f body="자율 루프 워커의 진행 기록이 ${STALE_MINUTES}분 넘게 갱신되지 않았습니다. PC가 켜져 있고 워커 작업(JDSnack Loop Worker)이 실행 중인지 확인해 주세요." >/dev/null
+        fi
+        summary "- Stale running item: #$number (last update $updated)"
+      fi
+    fi
+  done < <(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")
+}
+
+report_stale_running_items
+
+# 2. One item at a time. Queued, running, or blocked items stop new dispatch.
+for label in "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED"; do
+  active="$(loop_open_issue_numbers_with_label "$label" | head -n 1)"
+  if [ -n "$active" ]; then
+    result "{\"status\":\"no_action\",\"reason\":\"work_item_active\",\"issue\":$active,\"label\":\"$label\"}"
+    exit 0
+  fi
+done
+
+open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
+  --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
+
+enqueue() {
+  # $1 issue number to label (empty: create a new item issue), $2 kind, $3 key,
+  # $4 title for a new item, $5 decision JSON
+  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body created
+  payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
+    --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
+  marker="$(loop_encode_marker "$payload")"
+  result "$("$JQ_BIN" -cn --arg key "$key" --arg kind "$kind" --arg target "$target" \
+    '{status:"enqueued", kind:$kind, key:$key, issue:$target}')"
+  summary "### JDSnack loop dispatcher" "" "- Enqueued \`$key\` ($kind)"
+  [ "$APPLY" = true ] || return 0
+  body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
+  if [ -n "$target" ]; then
+    loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null
+    loop_remove_label "$target" "$LOOP_LABEL_DONE"
+    loop_add_label "$target" "$LOOP_LABEL_QUEUED"
+  else
+    created="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \
+      -f "labels[]=$LOOP_LABEL_QUEUED" --jq '.number')"
+    summary "- Work item issue: #$created"
+  fi
+}
+
+# 3. Trusted bug issues first, oldest first. Skip ones already finished,
+#    failed (waiting for the owner), or with a published branch.
+bug_issue=""
+while IFS= read -r candidate; do
+  [ -n "$candidate" ] || continue
+  if branch_exists "codex/issue-$candidate"; then
+    continue
+  fi
+  bug_issue="$candidate"
+  break
+done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" '
+  .[] | select((.labels | index($done) | not) and (.labels | index($failed) | not))
+      | select((.title + "\n" + .body) | test("\\[Bug\\]|type: ?bug"))
+      | .number')
+
+if [ -n "$bug_issue" ]; then
+  bug_title="$(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --argjson n "$bug_issue" '.[] | select(.number == $n) | .title')"
+  decision="$("$JQ_BIN" -cn --arg issue "$bug_issue" --arg title "$bug_title" --arg event "$EVENT_KEY" \
+    '{status:"dispatch_issue", reason:"trusted_bug_issue", event:"dispatcher", event_key:$event, issue_number:$issue, issue_title:$title}')"
+  enqueue "$bug_issue" issue "issue:$bug_issue" "" "$decision"
+  exit 0
+fi
+
+# 4. Feature work: ingest every open codex-auto Feature issue, then let the
+#    deterministic engine choose between the active Spec and the queue.
+while IFS=$'\t' read -r number title; do
+  [ -n "$number" ] || continue
+  "$PYTHON_BIN" "$ENGINE" ingest-issue --repo "$REPO" --issue-number "$number" --issue-title "$title" >/dev/null
+done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r '
+  .[] | select((.title + "\n" + .body) | test("\\[Feat(ure)?\\]|type: ?feature"))
+      | [.number, (.title | gsub("[\\t\\r\\n]"; " "))] | @tsv')
+
+signals=()
+while IFS= read -r signal; do
+  [ -n "$signal" ] && signals+=(--signal "$signal")
+done < <(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100" \
+  --jq '[.[].labels[].name | select(startswith("product-signal:"))] | unique | .[]')
+
+if ! decision="$("$PYTHON_BIN" "$ENGINE" decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" "${signals[@]}")"; then
+  printf '%s\n' "$decision"
+  needs_human loop_decision_failed
+fi
+decision="$(printf '%s' "$decision" | "$JQ_BIN" -c .)"
+status="$(printf '%s' "$decision" | "$JQ_BIN" -r '.status // "needs_human"')"
+case "$status" in
+  no_action|idle)
+    result "$decision"
+    exit 0
+    ;;
+  needs_human)
+    result "$decision"
+    reason="$(printf '%s' "$decision" | "$JQ_BIN" -r '.reason // "unknown"')"
+    if [ "$reason" = "no_candidate_start_condition_satisfied" ]; then
+      printf '%s\n' '::notice title=JDSnack product decision required::No candidate start condition is satisfied. Work is stopped until an approved product signal arrives.'
+      summary "### JDSnack loop dispatcher: product decision required" "" "- Reason: \`$reason\`"
+      exit 0
+    fi
+    summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
+    exit 20
+    ;;
+  dispatch_codex)
+    slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.spec_slug')"
+    ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
+    if branch_exists "codex/${slug}-${ticket}"; then
+      result "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
+      exit 0
+    fi
+    enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"
+    ;;
+  promote_spec)
+    slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.slug')"
+    candidate_id="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.id')"
+    if branch_exists "automation/spec-${slug}-"; then
+      result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
+      exit 0
+    fi
+    enqueue "" spec "spec:${candidate_id}" "[Loop] ${slug} Spec 승격" "$decision"
+    ;;
+  *)
+    result "$decision"
+    needs_human "unexpected_decision_status"
+    ;;
+esac

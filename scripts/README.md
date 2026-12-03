@@ -26,7 +26,10 @@
 - `workflow-ci-test.sh`: GitHub Actions YAML과 PR Router·Feedback Detector 계약을 검사합니다.
 - `pr-feedback-workflow-test.sh`: repair 잡의 동시성 그룹 키와 `cancel-in-progress` 계약을 고정합니다.
 - `autonomous_spec_loop.py`: Spec 완료·승격·티켓 디스패치 결정을 결정론적으로 계산합니다.
-- `autonomous-spec-loop.sh`: GitHub 이벤트를 Spec 큐와 Codex 실행기로 연결합니다. Codex가 `backends.json`의 `documentation-planning.model`로 Spec을 계획하고 `implementation.model`로 티켓·버그를 구현하며, 후보 시작 조건 대기는 `needs_human`·notice·step summary와 종료 코드 0으로 보고하고 작업을 중단합니다. 나머지 차단·실행 오류는 종료 코드 20입니다.
+- `loop-dispatcher.sh`: Actions에서 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고.
+- `loop-worker.sh`: 형 PC에서 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 작업 스케줄러에 등록합니다. `loop-common.sh`는 둘이 공유하는 라벨·표식 함수입니다.
+- `loop-dispatcher-test.sh`·`loop-worker-test.sh`: `test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 내 큐·라벨·복구 계약을 검증합니다.
+- `autonomous-spec-loop.sh`: 워커가 `--decision-file`로 호출하는 실행기입니다. Codex가 `backends.json`의 `documentation-planning.model`로 Spec을 계획하고 `implementation.model`로 티켓·버그를 구현하며, 후보 시작 조건 대기는 `needs_human`·notice·step summary와 종료 코드 0으로 보고하고 작업을 중단합니다. 나머지 차단·실행 오류는 종료 코드 20입니다.
 - `create-codex-worktree.sh`: 최신 `origin/main`에서 Codex worktree를 생성합니다. Windows `codex.exe` 실행 경로에서는 WSL Git worktree 메타데이터 대신 `.git` 디렉터리를 가진 standalone clone을 사용합니다.
 - `publish-codex-branch.sh`: 작업 브랜치 일치·stale `origin/main` 기준을 확인하고 브랜치 ref로 pre-push를 실행한 뒤 원격 SHA를 검증합니다.
 - `sync-main-checkout.sh`: 머지 후 변경 없는 primary `main` checkout만 `origin/main`으로 fast-forward합니다.
@@ -60,7 +63,7 @@ flowchart LR
 - CI는 [Docs Harness workflow](../.github/workflows/docs-harness.yml)에서 readiness gate를 실행합니다.
 - 모델 eval은 의도적으로 CI에서 실행하지 않습니다. API 비용 대신 필요할 때만 로컬 Codex 사용 한도를 소모합니다.
 - 서비스 변경은 [아키텍처 지도](../docs/ARCHITECTURE.md)와 활성 spec의 수용 기준을 함께 확인합니다.
-- 5분 폴링을 기본 트리거로 사용하지 않습니다. `.github/workflows/autonomous-loop.yml`이 main 반영과 승인된 제품 Issue를 감지합니다.
+- `.github/workflows/autonomous-loop.yml`은 디스패처만 실행합니다. Codex 실행은 형 PC의 루프 워커가 맡습니다.
 
 ## Commands
 

@@ -182,6 +182,18 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str]) -> dict[
     issue_candidates = state.get("issue_candidates", [])
     if not isinstance(issue_candidates, list):
         raise LoopError("runtime issue_candidates must be a list")
+    # The dispatcher re-ingests every open codex-auto Feature issue on each run.
+    # An issue that already became a queue candidate must not be promoted twice.
+    promoted_issues = {
+        str(candidate_item.get("source_issue"))
+        for candidate_item in queue.get("candidates", [])
+        if candidate_item.get("source_issue") not in (None, "")
+    }
+    issue_candidates = [
+        candidate_item
+        for candidate_item in issue_candidates
+        if str(candidate_item.get("source_issue")) not in promoted_issues
+    ]
     candidate = choose_candidate(queue, completed, signals, issue_candidates)
     if candidate:
         return {

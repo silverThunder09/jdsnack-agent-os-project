@@ -1,0 +1,57 @@
+# 자율 루프 워커 (디스패처 + PC 상시 워커)
+
+자율 루프는 두 부분으로 나뉩니다. 설계 배경은 [#283](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/283)을 따릅니다.
+
+| 부분 | 실행 위치 | 하는 일 |
+|---|---|---|
+| 디스패처 | GitHub Actions `ubuntu-latest`, 5분 제한 ([autonomous-loop.yml](../../.github/workflows/autonomous-loop.yml) → [loop-dispatcher.sh](../../scripts/loop-dispatcher.sh)) | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
+| 워커 | 형 PC, Windows 작업 스케줄러 → WSL ([loop-worker.sh](../../scripts/loop-worker.sh)) | `loop:queued` 항목을 하나씩 가져가 형 계정의 `gh`·Codex 로그인으로 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh) `--decision-file`을 실행합니다. 시간 제한이 없습니다. |
+| 리뷰·머지 | 기존 Actions | 변경 없음 ([PR 자동화 루프](pr-automation-loop.md)) |
+
+## 작업 항목
+
+- 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 디스패처가 만든 `[Loop] ...` 이슈를 씁니다.
+- 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
+- 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패와 중단에는 `needs-human`도 붙습니다.
+- 한 번에 한 항목만 진행합니다. `loop:queued`·`loop:running`·`loop:blocked` 항목이 열려 있으면 디스패처는 새 항목을 만들지 않습니다.
+
+## 디스패처 결정 순서
+
+1. `loop:running` 항목의 워커 상태 댓글이 30분 넘게 갱신되지 않았으면 `needs-human` 라벨과 안내 댓글을 한 번 남깁니다. 재할당은 하지 않습니다.
+2. 열린 작업 항목이 있으면 `no_action`.
+3. `codex-auto`가 붙은 열린 `[Bug]` 이슈 중 `loop:done`·`loop:failed`가 없고 `codex/issue-<번호>` 브랜치가 없는 가장 오래된 이슈.
+4. `codex-auto`가 붙은 열린 `[Feature]` 이슈를 모두 후보로 넣고 [결정 엔진](../../scripts/autonomous_spec_loop.py)으로 active Spec 티켓 또는 Spec 승격을 고릅니다. 이미 `spec-queue.json`에 `source_issue`로 들어간 이슈는 다시 승격하지 않습니다. 해당 브랜치가 이미 있으면 `no_action`.
+
+이벤트 내용이 아니라 매번 현재 상태로 다시 판단하므로, 대기 중 취소된 실행이 있어도 할 일이 사라지지 않습니다. `main` push는 경로와 상관없이 디스패처를 깨웁니다.
+
+## 워커 동작
+
+- 60초마다 워커 clone을 `origin/main`으로 갱신한 뒤 한 주기를 실행합니다.
+- 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
+- 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
+- 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다.
+- Codex 한도·로그인 오류: `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
+- 워커가 중간에 멈춘 항목(PC 종료, 재부팅)은 다음 주기에 복구합니다. 티켓·버그 항목의 작업 사본에 커밋이 있고 깨끗하면 그 브랜치를 게시하고, 아니면 다시 대기열에 넣습니다. 3번째 시도까지 실패하면 `loop:failed`.
+- 로그: `%LOCALAPPDATA%\jdsnack-loop\logs\` (`worker.log`, 항목별 `item-<번호>-<시각>.log`).
+
+## 설치·중지·재개 (형 PC, 한 번)
+
+준비: WSL에 `git jq python3`, Windows에 `gh`(로그인됨)와 Codex(로그인됨).
+
+```powershell
+# 저장소 루트에서
+powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1
+# Codex 경로를 직접 지정할 때
+powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -CodexPath "C:\...\codex.exe"
+# 중지·제거
+powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninstall
+```
+
+- 설치 스크립트는 `%LOCALAPPDATA%\jdsnack-loop\repo`에 워커 전용 clone을 만들고, 로그온 시 시작·실패 시 1분 후 재시작·시간 제한 없음으로 `JDSnack Loop Worker` 작업을 등록합니다. 토큰은 저장하지 않고 매 주기 `gh auth token`으로 읽습니다.
+- 실패 항목 재시도: 이슈에서 `loop:failed`(와 `needs-human`)를 지우고 `loop:queued`를 붙입니다. 버그 이슈는 라벨만 지워도 다음 디스패처 실행이 다시 큐에 넣습니다.
+- 중단 해제: `loop:blocked` 라벨을 지웁니다.
+
+## 범위 밖
+
+- 리뷰 반려 수정(`pr-feedback-detector.yml`)은 아직 Actions 안에서 Codex를 실행합니다. 같은 워커로 옮기는 것은 후속 작업입니다.
+- 워커는 PR을 만들지 않습니다(Spec 승격 PR 제외). 게시된 브랜치의 PR은 지금처럼 만듭니다.

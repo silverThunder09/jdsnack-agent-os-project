@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Shared helpers for the loop dispatcher (GitHub Actions) and the loop worker (owner PC).
+# Work items are GitHub issues. Their state lives in labels; the decision to
+# execute lives in a base64 marker written only by the trusted dispatcher.
+
+LOOP_LABEL_QUEUED="loop:queued"
+LOOP_LABEL_RUNNING="loop:running"
+LOOP_LABEL_DONE="loop:done"
+LOOP_LABEL_FAILED="loop:failed"
+LOOP_LABEL_BLOCKED="loop:blocked"
+LOOP_LABEL_NEEDS_HUMAN="needs-human"
+LOOP_ITEM_MARKER="jdsnack-loop-item"
+LOOP_STATUS_MARKER="jdsnack-loop-status"
+LOOP_TRUSTED_AUTHOR="${JDSNACK_LOOP_TRUSTED_AUTHOR:-github-actions[bot]}"
+
+GH_BIN="${GH_BIN:-gh}"
+JQ_BIN="${JQ_BIN:-jq}"
+
+loop_gh() {
+  # gh.exe called from WSL can emit CRLF line endings.
+  "$GH_BIN" "$@" | tr -d '\r'
+  return "${PIPESTATUS[0]}"
+}
+
+loop_repo() {
+  printf '%s\n' "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+}
+
+loop_open_issue_numbers_with_label() {
+  local label="$1"
+  loop_gh api "repos/$(loop_repo)/issues?state=open&labels=${label}&per_page=100&sort=created&direction=asc" \
+    --jq '.[] | select(.pull_request == null) | .number'
+}
+
+loop_add_label() {
+  loop_gh api -X POST "repos/$(loop_repo)/issues/$1/labels" -f "labels[]=$2" >/dev/null
+}
+
+loop_remove_label() {
+  loop_gh api -X DELETE "repos/$(loop_repo)/issues/$1/labels/$2" >/dev/null 2>&1 || true
+}
+
+loop_issue_labels() {
+  loop_gh api "repos/$(loop_repo)/issues/$1" --jq '.labels[].name'
+}
+
+loop_encode_marker() {
+  # $1: compact JSON. Base64 keeps untrusted titles from closing the HTML comment.
+  printf '<!-- %s:%s -->' "$LOOP_ITEM_MARKER" "$(printf '%s' "$1" | base64 | tr -d '\r\n')"
+}
+
+loop_item_payload() {
+  # Prints the newest trusted marker payload for an issue (body or comments).
+  local number="$1" author_filter texts encoded
+  author_filter="$LOOP_TRUSTED_AUTHOR"
+  texts="$(
+    {
+      loop_gh api "repos/$(loop_repo)/issues/$number" \
+        --jq "select(.user.login == \"$author_filter\") | .body // empty"
+      loop_gh api "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
+        --jq ".[] | select(.user.login == \"$author_filter\") | .body // empty"
+    } 2>/dev/null
+  )" || true
+  encoded="$(printf '%s\n' "$texts" | grep -o "<!-- $LOOP_ITEM_MARKER:[A-Za-z0-9+/=]* -->" | tail -n 1 |
+    sed -e "s/^<!-- $LOOP_ITEM_MARKER://" -e 's/ -->$//')" || true
+  [ -n "$encoded" ] || return 1
+  printf '%s' "$encoded" | base64 -d 2>/dev/null | "$JQ_BIN" -ce . 2>/dev/null
+}
