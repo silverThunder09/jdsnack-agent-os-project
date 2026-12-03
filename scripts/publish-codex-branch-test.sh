@@ -80,11 +80,17 @@ auth_base_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
 printf 'authenticated publish\n' >> "$TEST_ROOT/work/state.txt"
 git -C "$TEST_ROOT/work" add state.txt
 git -C "$TEST_ROOT/work" commit -qm 'authenticated publish'
+git -C "$TEST_ROOT/work" config --local 'http.https://github.com/.extraheader' 'AUTHORIZATION: basic checkout-fixture'
 mkdir -p "$TEST_ROOT/bin"
 real_git="$(command -v git)"
 cat > "$TEST_ROOT/bin/git" <<'EOF'
 #!/bin/sh
-printf '%s|%s\n' "${GIT_CONFIG_KEY_0-}" "${GIT_CONFIG_VALUE_0-}" >> "$GIT_AUTH_LOG"
+case "$3" in
+    fetch|push|ls-remote)
+        printf '%s\n' "$3" >> "$GIT_AUTH_LOG"
+        "$GIT_REAL_BIN" "$1" "$2" config --get-all 'http.https://github.com/.extraheader' >> "$GIT_AUTH_LOG"
+        ;;
+esac
 exec "$GIT_REAL_BIN" "$@"
 EOF
 chmod +x "$TEST_ROOT/bin/git"
@@ -97,7 +103,12 @@ case "$auth_output" in
         exit 1
         ;;
 esac
-grep -Fq "http.https://github.com/.extraheader|AUTHORIZATION: bearer fixture-token" "$auth_log"
+
+expected_auth_log="$TEST_ROOT/expected-git-auth.log"
+for operation in fetch push ls-remote; do
+    printf '%s\n' "$operation" 'AUTHORIZATION: basic checkout-fixture' '' 'AUTHORIZATION: bearer fixture-token'
+done > "$expected_auth_log"
+diff -u "$expected_auth_log" "$auth_log"
 
 set +e
 mismatched_output="$(CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/other 2>&1)"
