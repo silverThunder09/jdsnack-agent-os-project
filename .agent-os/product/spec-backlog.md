@@ -4,7 +4,7 @@
 
 ## 현재 active Feature Spec
 
-현재 active Feature Spec은 없습니다. 다음 후보의 실행 상태·우선순위·자동 승격 조건은 [`spec-queue.json`](spec-queue.json)을 기준으로 합니다.
+- `ai-cost-admin-dashboard`: [.agent-os/specs/2026-12-03-ai-cost-admin-dashboard](../specs/2026-12-03-ai-cost-admin-dashboard/plan.md). Gemini 호출별 토큰 기록·예상 비용과 관리자 전용 대시보드 Phase 1 (Issue #263).
 
 ## 최근 완료 Feature Spec
 
