@@ -87,7 +87,7 @@ public class GoogleAuthService {
                 .map(user -> {
                     var profile = (AuthenticatedUserResponse) session.getAttribute(SESSION_PROFILE);
                     return profile == null ? AuthSessionResponse.authenticated(user)
-                            : new AuthSessionResponse(true, profile);
+                            : new AuthSessionResponse(true, profile.withRole(user.role()));
                 })
                 .orElseGet(() -> {
                     session.removeAttribute(SESSION_USER_ID);
