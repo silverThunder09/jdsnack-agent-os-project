@@ -85,8 +85,6 @@ grep -Fq -- '--cd "$codex_worktree"' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must pass the Codex-compatible worktree path' >&2; exit 1; }
 grep -Fq -- 'WORKTREE_TMP_ROOT="${JDSNACK_WORKTREE_TMPDIR:-$REPO/.agent-os/runtime}"' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must keep temporary worktrees on the repository filesystem' >&2; exit 1; }
-grep -Fq -- 'CODEX_WINDOWS_WORKTREE=true' "$AUTONOMOUS_LOOP" \
-  || { echo 'autonomous loop must select a Windows-compatible worktree for Codex.exe' >&2; exit 1; }
 grep -Fq -- 'git clone --no-hardlinks --no-checkout' "$ROOT_DIR/scripts/create-codex-worktree.sh" \
   || { echo 'Codex.exe worktrees must use standalone Git metadata' >&2; exit 1; }
 grep -Fq -- 'remote set-url origin' "$ROOT_DIR/scripts/create-codex-worktree.sh" \
@@ -97,8 +95,8 @@ grep -Fq -- "GIT_CONFIG_KEY_0='http.https://github.com/.extraheader'" "$ROOT_DIR
   || { echo 'Codex branch publishing must provide GitHub authentication without writing a token to config' >&2; exit 1; }
 grep -Fq -- 'publish-codex-branch.sh" --worktree "$worktree" --branch "$branch" --base-sha "$base_sha"' "$AUTONOMOUS_LOOP" \
   || { echo 'Spec promotion must use the authenticated Codex branch publisher' >&2; exit 1; }
-grep -Fq -- 'CODEX_WINDOWS_WORKTREE="$CODEX_WINDOWS_WORKTREE"' "$AUTONOMOUS_LOOP" \
-  || { echo 'autonomous loop must pass the Windows-compatible worktree mode to the creator' >&2; exit 1; }
+grep -Fq -- '--standalone --branch "$branch" --worktree "$worktree"' "$AUTONOMOUS_LOOP" \
+  || { echo 'autonomous loop must keep dispatch branches in standalone clones' >&2; exit 1; }
 grep -Fq -- 'candidate_title_invalid' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must guard untrusted candidate titles before promotion' >&2; exit 1; }
 grep -Fq -- 'candidate_title_json' "$AUTONOMOUS_LOOP" \
@@ -228,10 +226,16 @@ function Get-Command {
   if (\$Name -eq \"gh.exe\") {
     return [pscustomobject]@{ Source = \"C:\\Program Files\\GitHub CLI\\gh.exe\" }
   }
-  if (\$Name -eq \"codex.exe\") {
+  if (\$Name -eq \"codex.exe\" -and \$global:CodexOnPath) {
     return [pscustomobject]@{ Source = \"C:\\Users\\runner\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe\" }
   }
   return \$null
+}
+function Join-Path([string] \$Path, [string] \$ChildPath) {
+  return \$Path + '\\' + \$ChildPath.Replace('/', [char]92)
+}
+function Test-Path([string] \$LiteralPath, [string] \$PathType) {
+  return \$PathType -eq 'Leaf' -and \$LiteralPath -in \$global:InstalledExecutables
 }
 function wsl.exe {
   param([Parameter(ValueFromRemainingArguments=\$true)][string[]] \$Arguments)
@@ -252,6 +256,8 @@ function wsl.exe {
 \$env:GITHUB_SHA = \"abc\"
 \$env:GITHUB_REPOSITORY = \"fixture/repo\"
 \$env:GH_TOKEN = \"fixture-token\"
+\$global:CodexOnPath = \$true
+\$env:JDSNACK_CODEX_BIN = ''
 Invoke-Expression \$env:RUNNER_BLOCK
 if (\$global:CapturedCodexBin -ne \"/mnt/c/Users/runner/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe\") {
   throw \"CODEX_BIN WSL path was not passed: \$global:CapturedCodexBin\"
@@ -261,6 +267,27 @@ if (\$global:CapturedWslEnv -notmatch \"CODEX_BIN/u\") {
 }
 if (\$global:CapturedWslCommand -notmatch \"bash scripts/autonomous-spec-loop\\.sh --event 'issues' --event-key 'issues:123:abc' --event-path '/mnt/c/runner/event.json' --apply\") {
   throw \"autonomous loop arguments were not passed correctly: \$global:CapturedWslCommand\"
+}
+\$env:JDSNACK_CODEX_BIN = 'D:\\Codex Install\\codex.exe'
+\$env:LOCALAPPDATA = 'C:\\Users\\runner\\AppData\\Local'
+\$fallbackCodex = 'C:\\Users\\runner\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe'
+\$global:InstalledExecutables = @(\$env:JDSNACK_CODEX_BIN, \$fallbackCodex)
+\$overrideLog = Invoke-Expression \$env:RUNNER_BLOCK 6>&1 | Out-String
+if (\$global:CapturedCodexBin -ne '/mnt/d/Codex Install/codex.exe' -or
+    -not \$overrideLog.Contains('Codex CLI (JDSNACK_CODEX_BIN): D:\\Codex Install\\codex.exe')) {
+  throw 'runner override must take precedence over PATH and be logged'
+}
+\$env:JDSNACK_CODEX_BIN = ''
+\$global:CodexOnPath = \$false
+\$fallbackLog = Invoke-Expression \$env:RUNNER_BLOCK 6>&1 | Out-String
+if (\$global:CapturedCodexBin -ne '/mnt/c/Users/runner/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe' -or
+    -not \$fallbackLog.Contains('Codex CLI (LocalApplicationData)')) {
+  throw 'runner must find the per-user Codex installation when PATH is missing'
+}
+\$global:InstalledExecutables = @()
+\$missingLog = Invoke-Expression \$env:RUNNER_BLOCK 3>&1 | Out-String
+if (\$global:CapturedCodexBin -ne '' -or -not \$missingLog.Contains('Windows Codex CLI was not found')) {
+  throw 'runner must log missing Windows Codex and defer to WSL PATH'
 }
 Write-Output \"Codex WSL runner handoff contract passed\""
 
