@@ -1,5 +1,6 @@
 package com.jdsnack.analysis;
 
+import com.jdsnack.aicost.AiCallLogUserContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -14,6 +15,7 @@ class AnalysisConfiguration {
         executor.setMaxPoolSize(8);
         executor.setQueueCapacity(0);
         executor.setThreadNamePrefix("analysis-");
+        executor.setTaskDecorator(AiCallLogUserContext.propagatingDecorator());
         return executor;
     }
 }

@@ -2,6 +2,9 @@ package com.jdsnack.sentence;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.aicost.AiCallFeature;
+import com.jdsnack.aicost.AiCallLogRecorder;
+import com.jdsnack.aicost.AiCallTracker;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +31,8 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
     private final ObjectMapper objectMapper;
     private final String apiKey;
     private final String model;
+
+    private AiCallLogRecorder callLogRecorder = AiCallLogRecorder.disabled();
 
     @Autowired
     public GeminiSentencePreviewProvider(
@@ -61,26 +66,40 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
             throw new GeminiApiException(ErrorCode.GEMINI_API_KEY_MISSING);
         }
 
+        AiCallTracker call = callLogRecorder.start(AiCallFeature.SENTENCE, model, null);
         try {
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(geminiUri())
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody(request)))
-                    .build();
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
+            try {
+                HttpRequest httpRequest = HttpRequest.newBuilder()
+                        .uri(geminiUri())
+                        .timeout(Duration.ofSeconds(30))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request)))
+                        .build();
+                HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+                call.response(response.statusCode(), response.body());
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
+                }
+                var result = parseResponse(response.body());
+                call.succeeded();
+                return result;
+            } catch (GeminiApiException exception) {
+                throw exception;
+            } catch (IOException exception) {
+                throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID, exception);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
             }
-            return parseResponse(response.body());
-        } catch (GeminiApiException exception) {
+        } catch (RuntimeException exception) {
+            call.failed(exception);
             throw exception;
-        } catch (IOException exception) {
-            throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID, exception);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
         }
+    }
+
+    @Autowired(required = false)
+    void setCallLogRecorder(AiCallLogRecorder callLogRecorder) {
+        this.callLogRecorder = callLogRecorder == null ? AiCallLogRecorder.disabled() : callLogRecorder;
     }
 
     private URI geminiUri() {
