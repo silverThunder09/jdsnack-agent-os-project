@@ -59,6 +59,32 @@ def git(args: list[str], cwd: Path) -> str:
         fail(f"git {' '.join(args)} failed: {error}")
 
 
+REINSTALL_HINT = (
+    "reinstall the trusted hooks: git fetch origin main && "
+    "git show refs/remotes/origin/main:scripts/install-git-hooks.sh | sh"
+)
+
+
+def is_ancestor(ancestor: str, descendant: str, cwd: Path) -> bool:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_CONFIG_")}
+    try:
+        result = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as error:
+        fail(f"git merge-base --is-ancestor failed: {error}")
+    if result.returncode == 0:
+        return True
+    if result.returncode == 1:
+        return False
+    fail("bundle source commit is unavailable locally; " + REINSTALL_HINT)
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         fail("bundle path is required")
@@ -75,8 +101,13 @@ def main() -> int:
         if ref != "refs/remotes/origin/main":
             fail("origin-main metadata names an unexpected source ref")
         current_sha = git(["rev-parse", "--verify", f"{ref}^{{commit}}"], repo)
-        if source_sha != trusted_sha or source_sha != current_sha:
-            fail("bundle is stale or its source SHA does not match origin/main")
+        if source_sha != trusted_sha:
+            fail("bundle source metadata is inconsistent")
+        # origin/main may advance with unrelated merges. The bundle stays valid only while
+        # main moved forward from the installed commit and every trusted file below still
+        # matches the current origin/main blob byte for byte.
+        if source_sha != current_sha and not is_ancestor(source_sha, current_sha, repo):
+            fail("bundle source commit is not an ancestor of origin/main (rewound or replaced history); " + REINSTALL_HINT)
     elif source_kind == "approved-bootstrap":
         match = re.fullmatch(r"refs/codex/trusted-hook-bootstrap/([0-9a-f]{40,64})", ref)
         if not match or source_sha != trusted_sha or source_sha != match.group(1):
@@ -97,7 +128,8 @@ def main() -> int:
         entries[fields[0]] = fields[1]
     if entries.keys() != FILES:
         fail("manifest file list is incomplete")
-    for relative, expected in entries.items():
+    changed_sources: list[str] = []
+    for relative, expected in sorted(entries.items()):
         read_regular(root, relative)
         actual = git(["hash-object", str(root / relative)], repo)
         if actual != expected:
@@ -106,7 +138,12 @@ def main() -> int:
         if source_file is not None:
             source_blob = git(["rev-parse", f"{ref}:{source_file}"], repo)
             if expected != source_blob:
-                fail(f"bundle manifest does not match its approved source tree: {relative}")
+                changed_sources.append(source_file)
+    if changed_sources:
+        message = "bundle manifest does not match its approved source tree: " + ", ".join(changed_sources)
+        if source_kind == "origin-main":
+            message += "; trusted hook files changed on origin/main, " + REINSTALL_HINT
+        fail(message)
     try:
         with tempfile.TemporaryDirectory(prefix="jdsnack-reviewer-") as temporary:
             rendered_path = Path(temporary) / "pre-push-ai-review.sh"

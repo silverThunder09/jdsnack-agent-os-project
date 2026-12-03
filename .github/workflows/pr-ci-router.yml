@@ -60,6 +60,10 @@ jobs:
               - 'scripts/real-url-e2e-test.sh'
               - 'scripts/real-url-e2e-cases.json'
               - 'scripts/review-backend-fallback.ps1'
+              - 'scripts/trusted-hooks/**'
+              - 'scripts/install-git-hooks.sh'
+              - 'scripts/install-git-hooks-test.sh'
+              - 'scripts/approve-trusted-hook-bootstrap.sh'
 
   pr_contract:
     name: Validate PR contract
