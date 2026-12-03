@@ -294,9 +294,97 @@ jobs:
             Invoke-RestMethod -Method Post -Uri "$apiRoot/repos/$($env:REPOSITORY)/check-runs" -Headers $headers -ContentType 'application/json' -Body ($body | ConvertTo-Json -Depth 6 -Compress) -TimeoutSec 30 | Out-Null
           }
 
-  queue_squash:
+  real_url_e2e:
     needs: [run_review, publish_review_check]
     if: needs.run_review.result == 'success' && needs.publish_review_check.result == 'success' && needs.run_review.outputs.review_passed == 'true'
+    runs-on: [self-hosted, jdsnack]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      REVIEW_BASE_SHA: ${{ needs.run_review.outputs.base_sha }}
+      REVIEW_HEAD_SHA: ${{ needs.run_review.outputs.head_sha }}
+    steps:
+      - name: Check out trusted e2e base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Expose jq to Git Bash
+        shell: powershell
+        run: |
+          $jqPath = (Get-Command jq.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          if ([string]::IsNullOrWhiteSpace($jqPath)) {
+            $jqPath = Join-Path $env:ProgramData 'chocolatey\bin\jq.exe'
+          }
+          if (-not (Test-Path -LiteralPath $jqPath -PathType Leaf)) {
+            throw "jq.exe is unavailable on the self-hosted runner: $jqPath"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Split-Path -Path $jqPath -Parent)
+
+      - name: Check out reviewed PR head and detect JD extraction changes
+        id: head
+        shell: powershell
+        run: |
+          $e2eWorktree = Join-Path $env:RUNNER_TEMP "jdsnack-real-e2e-$($env:GITHUB_RUN_ID)"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "E2E_WORKTREE=$e2eWorktree"
+          foreach ($sha in @($env:REVIEW_BASE_SHA, $env:REVIEW_HEAD_SHA)) {
+            if ($sha -notmatch '^[0-9a-fA-F]{40}$') {
+              throw "Real URL e2e target SHA is invalid: $sha"
+            }
+            git fetch --no-tags origin $sha
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not fetch real URL e2e target SHA: $sha"
+            }
+          }
+          $changed = @(git diff --name-only "$($env:REVIEW_BASE_SHA)...$($env:REVIEW_HEAD_SHA)")
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Could not list changed files for real URL e2e.'
+          }
+          $runtimeChanged = @($changed | Where-Object { $_ -like 'backend/src/main/java/com/jdsnack/jd/*' }).Count -gt 0
+          if ($runtimeChanged) {
+            git worktree add --detach $e2eWorktree $env:REVIEW_HEAD_SHA
+            if ($LASTEXITCODE -ne 0) {
+              throw 'Could not check out the reviewed PR head for real URL e2e.'
+            }
+          }
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "runtime_changed=$($runtimeChanged.ToString().ToLowerInvariant())"
+
+      - name: Run real job-posting URL e2e on the reviewed PR head
+        if: steps.head.outputs.runtime_changed == 'true'
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -eo pipefail {0}'
+        env:
+          JDSNACK_REAL_E2E_ENV_FILE: ${{ vars.JDSNACK_REAL_E2E_ENV_FILE }}
+        run: |
+          set -euo pipefail
+          env_file="${JDSNACK_REAL_E2E_ENV_FILE:-}"
+          if [ -z "$env_file" ]; then
+            echo 'JDSNACK_REAL_E2E_ENV_FILE repository variable is required (runner-local .env path).' >&2
+            exit 2
+          fi
+          bash scripts/real-url-e2e.sh \
+            --worktree "$(cygpath -u "$E2E_WORKTREE")" \
+            --env-file "$(cygpath -u "$env_file")" \
+            --cases scripts/real-url-e2e-cases.json
+
+      - name: Record skipped real URL e2e
+        if: steps.head.outputs.runtime_changed != 'true'
+        shell: powershell
+        run: |
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'Real URL e2e skipped: the reviewed PR does not change the JD extraction package (backend/src/main/java/com/jdsnack/jd/).'
+
+      - name: Remove PR head worktree
+        if: always()
+        shell: powershell
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:E2E_WORKTREE) -and (Test-Path -LiteralPath $env:E2E_WORKTREE)) {
+            git worktree remove --force $env:E2E_WORKTREE
+          }
+
+  queue_squash:
+    needs: [run_review, publish_review_check, real_url_e2e]
+    if: needs.run_review.result == 'success' && needs.publish_review_check.result == 'success' && needs.real_url_e2e.result == 'success' && needs.run_review.outputs.review_passed == 'true'
     runs-on: [self-hosted, jdsnack]
     timeout-minutes: 15
     permissions:

@@ -361,5 +361,6 @@ bash "$ROOT_DIR/scripts/backends-contract-test.sh"
 ./scripts/pr-ci-router-test.sh
 ./scripts/pr-feedback-workflow-test.sh
 ./scripts/codex-branch-review-workflow-test.sh
+bash "$ROOT_DIR/scripts/real-url-e2e-test.sh"
 
 echo "Workflow CI contract passed"

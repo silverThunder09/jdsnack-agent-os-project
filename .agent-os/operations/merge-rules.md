@@ -9,7 +9,7 @@
 - 머지 판단은 리뷰·검증 결과로 자동화하며, trusted GitHub approval job만 Squash auto-merge를 큐에 넣습니다.
 - 코덱스는 GitHub에서 직접 머지 명령을 실행하지 않습니다.
 - 코덱스는 머지 전 리뷰 결과에 따른 코드 수정, 테스트, 사용자가 지시한 자동 배포 작업만 수행합니다.
-- **무인 배치**: `codex/*` 구현 PR은 configured reviewer의 `PASS`와 **4/5 이상**, 최신 base/head SHA, PR 계약, PR CI Gate, 모든 branch-required check, 미해결 변경요청 부재를 확인하면 Squash auto-merge를 큐에 넣습니다. 4점 미만이면 구조화된 변경요청을 Codex에 전달합니다. 자율 루프가 `spec-queue.json`에서 선택한 `automation/spec-*` promotion PR은 Docs Harness·traceability·diff 범위 검증을 통과하면 자동 머지합니다. 위험도는 라벨로만 기록하며, High-risk 또는 구현/reviewer backend 동일 여부만으로 추가 사람 승인을 요구하지 않습니다.
+- **무인 배치**: `codex/*` 구현 PR은 configured reviewer의 `PASS`와 **4/5 이상**, 최신 base/head SHA, PR 계약, PR CI Gate, 모든 branch-required check, 실제 공고 URL e2e(`real_url_e2e`), 미해결 변경요청 부재를 확인하면 Squash auto-merge를 큐에 넣습니다. 4점 미만이면 구조화된 변경요청을 Codex에 전달합니다. 자율 루프가 `spec-queue.json`에서 선택한 `automation/spec-*` promotion PR은 Docs Harness·traceability·diff 범위 검증을 통과하면 자동 머지합니다. 위험도는 라벨로만 기록하며, High-risk 또는 구현/reviewer backend 동일 여부만으로 추가 사람 승인을 요구하지 않습니다.
 
 ## 기본 전략
 
@@ -38,6 +38,7 @@
 - [pr-review-gate.md](pr-review-gate.md) 기준 자동 병합 후보의 리뷰 결과가 `PASS`이고 4점 이상
 - 관련 문서 최신화
 - 테스트 통과
+- JD 추출 패키지(`backend/src/main/java/com/jdsnack/jd/`) 변경이면 리뷰 PASS 뒤 실제 공고 URL e2e 통과([browser-smoke-checks.md](browser-smoke-checks.md#실제-공고-url-e2e))
 - CI 체크리스트 통과
 - 충돌 없음
 - 저장소 보호 규칙이 요구하는 승인 수 충족

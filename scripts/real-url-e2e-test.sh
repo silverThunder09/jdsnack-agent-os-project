@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+#
+# Contract test for scripts/real-url-e2e.sh against a local mock /api/jd/fetch.
+# It never reaches real job boards or Gemini.
+
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT="$ROOT_DIR/scripts/real-url-e2e.sh"
+TMP_DIR="$(mktemp -d)"
+SERVER_PID=""
+
+cleanup() {
+    if [ -n "$SERVER_PID" ]; then
+        kill "$SERVER_PID" 2>/dev/null || true
+        wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+fail() {
+    printf 'real-url-e2e contract failed: %s\n' "$1" >&2
+    exit 1
+}
+
+cat >"$TMP_DIR/server.py" <<'PY'
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+BODY = "주요업무\n- API 개발\n자격요건\n- Java 경험\n" + "본문 " * 200
+RESPONSES = {
+    "https://example.test/ok": {"success": True, "data": {"jdText": BODY, "sourceUrl": "x", "title": "t", "fetchMode": "html", "sourceSite": "wanted"}},
+    "https://example.test/ocr": {"success": True, "data": {"jdText": BODY, "sourceUrl": "x", "title": "t", "fetchMode": "image-ocr", "sourceSite": "jobkorea"}},
+    "https://example.test/short": {"success": True, "data": {"jdText": "짧은 본문", "sourceUrl": "x", "title": "t", "fetchMode": "html", "sourceSite": "saramin"}},
+}
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if self.path == "/internal/test-auth/session":
+            self.send_response(204)
+            self.send_header("Set-Cookie", "JSESSIONID=e2e; Path=/")
+            self.end_headers()
+            return
+        if "JSESSIONID=e2e" not in (self.headers.get("Cookie") or ""):
+            payload = json.dumps({"success": False, "data": None, "error": {"code": "AUTHENTICATION_REQUIRED", "message": "x"}}).encode("utf-8")
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        url = json.loads(self.rfile.read(length) or b"{}").get("jdUrl", "")
+        body = RESPONSES.get(url)
+        status = 200
+        if body is None:
+            status = 422
+            body = {"success": False, "data": None, "error": {"code": "JD_FETCH_EMPTY_CONTENT", "message": "x"}}
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+print(server.server_address[1], flush=True)
+server.serve_forever()
+PY
+
+python3 "$TMP_DIR/server.py" >"$TMP_DIR/port" &
+SERVER_PID=$!
+for _ in $(seq 1 50); do
+    [ -s "$TMP_DIR/port" ] && break
+    sleep 0.1
+done
+PORT="$(head -n 1 "$TMP_DIR/port")"
+[ -n "$PORT" ] || fail "mock server did not start"
+BASE_URL="http://127.0.0.1:$PORT"
+
+cat >"$TMP_DIR/pass.json" <<'JSON'
+[
+  {"id": "ok", "url": "https://example.test/ok", "sourceSite": "wanted", "minChars": 100, "mustContain": ["주요업무", "자격요건"]},
+  {"id": "ocr", "url": "https://example.test/ocr", "sourceSite": "jobkorea", "fetchModes": ["image-ocr"]}
+]
+JSON
+bash "$SCRIPT" --base-url "$BASE_URL" --cases "$TMP_DIR/pass.json" --report "$TMP_DIR/pass.md" >"$TMP_DIR/pass.out" 2>&1 \
+    || { cat "$TMP_DIR/pass.out" >&2; fail "passing cases must exit 0"; }
+grep -Fq '| ok | PASS |' "$TMP_DIR/pass.md" || fail "report must list passing case"
+grep -Fq '0 of 2 cases failed.' "$TMP_DIR/pass.md" || fail "report must count failures"
+
+check_failure() {
+    local name="$1" cases="$2" expected="$3"
+    printf '%s\n' "$cases" >"$TMP_DIR/$name.json"
+    set +e
+    bash "$SCRIPT" --base-url "$BASE_URL" --cases "$TMP_DIR/$name.json" >"$TMP_DIR/$name.out" 2>&1
+    local code=$?
+    set -e
+    [ "$code" -eq 1 ] || { cat "$TMP_DIR/$name.out" >&2; fail "$name must exit 1, got $code"; }
+    grep -Fq -- "$expected" "$TMP_DIR/$name.out" || { cat "$TMP_DIR/$name.out" >&2; fail "$name must report: $expected"; }
+}
+
+check_failure short '[{"id":"short","url":"https://example.test/short","sourceSite":"saramin","minChars":100}]' 'chars 5 < 100'
+check_failure missing '[{"id":"missing","url":"https://example.test/ok","sourceSite":"wanted","mustContain":["우대사항"]}]' 'missing "우대사항"'
+check_failure site '[{"id":"site","url":"https://example.test/ok","sourceSite":"saramin","minChars":10}]' 'sourceSite wanted != saramin'
+check_failure mode '[{"id":"mode","url":"https://example.test/ok","sourceSite":"wanted","fetchModes":["image-ocr"]}]' 'fetchMode html not in image-ocr'
+check_failure error '[{"id":"error","url":"https://example.test/unknown","sourceSite":"wanted"}]' 'http 422 JD_FETCH_EMPTY_CONTENT'
+
+# Posting text must never be printed; only metadata is reported.
+if grep -Fq 'API 개발' "$TMP_DIR/pass.out" "$TMP_DIR/pass.md"; then
+    fail "posting text must not be printed"
+fi
+
+# Running a PR head without a Gemini key must fail instead of skipping OCR.
+mkdir -p "$TMP_DIR/head/backend"
+printf 'GEMINI_MODEL=gemini-2.5-flash\n' >"$TMP_DIR/no-key.env"
+set +e
+bash "$SCRIPT" --worktree "$TMP_DIR/head" --env-file "$TMP_DIR/no-key.env" --cases "$TMP_DIR/pass.json" >"$TMP_DIR/nokey.out" 2>&1
+code=$?
+set -e
+[ "$code" -eq 2 ] || fail "missing GEMINI_API_KEY must exit 2, got $code"
+grep -Fq 'GEMINI_API_KEY is required' "$TMP_DIR/nokey.out" || fail "missing key must be reported"
+
+# The shipped case list must be valid and cover every supported job board.
+jq -e '[.[].sourceSite] | (index("wanted") != null) and (index("saramin") != null) and (index("jobkorea") != null)' \
+    "$ROOT_DIR/scripts/real-url-e2e-cases.json" >/dev/null || fail "case list must cover wanted, saramin and jobkorea"
+
+printf 'Real URL e2e contract passed\n'
