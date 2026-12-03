@@ -43,6 +43,13 @@ if (-not $fallbackSource.Contains('. $prCheckPolicyPath') -or
     -not $fallbackSource.Contains('Test-SuccessfulConditionalPrCheckSkip')) {
     throw 'Fallback script does not load and use the shared conditional PR check policy.'
 }
+$ciEvidenceMarker = '--- BEGIN VERIFIED GITHUB CI EVIDENCE ---'
+$ciEvidenceMarkerCount = [regex]::Matches($fallbackSource, [regex]::Escape($ciEvidenceMarker)).Count
+$ciEvidenceInterpolationCount = [regex]::Matches($fallbackSource, '\$verifiedCiEvidence\r?\n--- END VERIFIED GITHUB CI EVIDENCE ---').Count
+if ($ciEvidenceMarkerCount -ne 2 -or $ciEvidenceInterpolationCount -ne 2) {
+    throw 'Both review prompts must include the verified GitHub CI evidence.'
+}
+
 $rubricPrompt = '<rubric>: PASS: ...'
 $scorePrompt = 'score rationale: <reported score>/5: ...'
 $rubricPromptCount = [regex]::Matches($fallbackSource, [regex]::Escape($rubricPrompt)).Count
@@ -63,7 +70,28 @@ if ($null -eq $functionAst) {
     throw 'Test-StructuredReviewSummary function was not found.'
 }
 . ([scriptblock]::Create($functionAst.Extent.Text))
-foreach ($functionName in @('Resolve-ToolPath', 'Invoke-Tool', 'Read-ToolOutput', 'Invoke-GitUtf8Output', 'ConvertFrom-CodexReviewJson', 'Get-StructuredField', 'Get-ExactlyOneStructuredMatch', 'Test-KoreanReviewText', 'Test-StructuredFindings', 'Get-StructuredReviewResult', 'Get-ClaudeFallbackReason', 'Get-ConfiguredCodexReviewSettings', 'Test-SelfReviewSubmissionFailure', 'Get-BlockingRequiredChecks', 'Get-PrGateFailure', 'Get-PaginatedJsonItems')) {
+$reviewFunctionNames = @(
+    'Resolve-ToolPath'
+    'Invoke-Tool'
+    'Read-ToolOutput'
+    'Invoke-GitUtf8Output'
+    'ConvertFrom-CodexReviewJson'
+    'Get-StructuredField'
+    'Get-ExactlyOneStructuredMatch'
+    'Test-KoreanReviewText'
+    'Test-StructuredFindings'
+    'Get-StructuredReviewResult'
+    'Get-ClaudeFallbackReason'
+    'Get-ConfiguredCodexReviewSettings'
+    'Test-SelfReviewSubmissionFailure'
+    'Get-BlockingRequiredChecks'
+    'Get-PrGateFailure'
+    'Get-PaginatedJsonItems'
+    'Get-RequiredCheckFailure'
+    'Assert-CurrentReviewTarget'
+    'Get-VerifiedReviewCiEvidence'
+)
+foreach ($functionName in $reviewFunctionNames) {
     $dependencyAst = $ast.Find({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -73,6 +101,73 @@ foreach ($functionName in @('Resolve-ToolPath', 'Invoke-Tool', 'Read-ToolOutput'
         throw "$functionName function was not found."
     }
     . ([scriptblock]::Create($dependencyAst.Extent.Text))
+}
+
+& {
+    $BaseSha = 'a' * 40
+    $HeadSha = 'b' * 40
+    $PullRequestNumber = 268
+    $Repository = 'fixture/repo'
+    $currentPullRequest = @{ state = 'OPEN'; baseRefOid = $BaseSha; headRefOid = $HeadSha }
+    $requests = [System.Collections.Generic.List[string]]::new()
+
+    function Resolve-ToolPath { return 'Invoke-FixtureGitHub' }
+    function Invoke-FixtureGitHub {
+        $global:LASTEXITCODE = 0
+        switch ($args[1]) {
+            'view' {
+                $requests.Add('refs')
+                if ($requests.Count -eq 4) {
+                    $lastPullRequest | ConvertTo-Json -Compress
+                } else {
+                    $currentPullRequest | ConvertTo-Json -Compress
+                }
+            }
+            'checks' {
+                $requests.Add($(if ($args -contains '--required') { 'required' } else { 'gates' }))
+                ConvertTo-Json -InputObject $fixtureChecks -Compress
+            }
+            default { throw 'Unexpected GitHub command in CI evidence contract.' }
+        }
+    }
+
+    $fixtureChecks = @(
+        @{ name = 'Validate PR contract'; bucket = 'pass' }
+        @{ name = 'PR CI Gate'; bucket = 'pass' }
+        @{ name = 'Test and build backend'; bucket = 'skipping' }
+    )
+    $lastPullRequest = $currentPullRequest
+    $lastExitCodeBeforeFixture = $global:LASTEXITCODE
+    try {
+        $evidence = Get-VerifiedReviewCiEvidence
+        if ($evidence -notmatch $BaseSha -or $evidence -notmatch $HeadSha -or
+            $evidence -notmatch 'Validate PR contract and PR CI Gate passed' -or
+            ($requests -join ',') -cne 'refs,required,gates,refs') {
+            throw 'Verified evidence was not scoped to the current PR and its passing CI checks.'
+        }
+
+        $requests.Clear()
+        $lastPullRequest = $currentPullRequest.Clone()
+        $lastPullRequest.headRefOid = 'c' * 40
+        try {
+            $null = Get-VerifiedReviewCiEvidence
+            throw 'A moving PR head produced verified CI evidence.'
+        } catch {
+            if ($_.Exception.Message -notmatch 'PR base, head, or state changed') { throw }
+        }
+
+        $requests.Clear()
+        $lastPullRequest = $currentPullRequest
+        $fixtureChecks[1].bucket = 'fail'
+        try {
+            $null = Get-VerifiedReviewCiEvidence
+            throw 'A failing CI gate produced verified CI evidence.'
+        } catch {
+            if ($_.Exception.Message -notmatch 'PR CI Gate=fail') { throw }
+        }
+    } finally {
+        $global:LASTEXITCODE = $lastExitCodeBeforeFixture
+    }
 }
 
 $gitEncodingTempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('jdsnack-git-utf8-contract-' + [guid]::NewGuid().ToString('N'))
