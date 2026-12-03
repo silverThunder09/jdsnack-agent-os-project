@@ -422,7 +422,7 @@ for fallback_contract in \
     '1> $OutputFile 2> $ErrorOutputFile' \
     '$OutputEncoding = [System.Text.UTF8Encoding]::new($false)' \
     '[System.IO.File]::ReadAllText($InputFile, [System.Text.Encoding]::UTF8)' \
-    'The PR diff and review criteria below are the only review evidence' \
+    'The PR diff, review criteria, and verified GitHub CI results below are the only review evidence' \
     'Do not ask for or use any tools, shell, git, gh, web, or repository access' \
     '[System.IO.File]::ReadAllText($reviewInputs.DiffPath, [System.Text.Encoding]::UTF8)' \
     "'--output-last-message'" \
@@ -499,7 +499,7 @@ done
 if grep -Fq -- '$checksJson | ConvertFrom-Json' "$FALLBACK_SCRIPT" || grep -Fq -- '$allChecksJson | ConvertFrom-Json' "$FALLBACK_SCRIPT"; then
     fail 'PR check JSON arrays must not be piped into ConvertFrom-Json on Windows PowerShell.'
 fi
-pre_review_gate_line="$(grep -nF -- '$preReviewCheckFailure = Get-RequiredCheckFailure' "$FALLBACK_SCRIPT" | cut -d: -f1)"
+pre_review_gate_line="$(grep -nF -- '$verifiedCiEvidence = Get-VerifiedReviewCiEvidence' "$FALLBACK_SCRIPT" | cut -d: -f1)"
 reviewer_start_line="$(grep -nF -- '$claudeBin = ' "$FALLBACK_SCRIPT" | cut -d: -f1)"
 [[ -n "$pre_review_gate_line" && -n "$reviewer_start_line" && "$pre_review_gate_line" -lt "$reviewer_start_line" ]] \
     || fail 'Codex/Claude review must not start before required CI and PR gates pass.'

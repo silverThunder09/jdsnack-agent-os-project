@@ -5,7 +5,7 @@
 1. `.github/workflows/codex-branch-review.yml`은 `PR CI Router` 성공 뒤 trusted base에서 PR의 base/head SHA를 고정하고, head 코드는 checkout하거나 실행하지 않습니다.
 2. 기본 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 값은 `codex`이므로 Claude 호출을 기다리지 않고 Codex가 격리된 읽기 전용 환경에서 즉시 리뷰합니다.
 3. 기본 리뷰어가 Claude로 설정된 경우 유효한 구조화 결과는 그대로 사용합니다. Claude 실행 불가·구독/인증/쿼터 오류·timeout 또는 결과 누락/형식 오류는 Codex 읽기 전용 리뷰로 넘깁니다. 유효한 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달은 backend 장애가 아니므로 Codex로 덮어쓰지 않습니다.
-4. Codex 입력은 PR diff와 review 기준뿐입니다. Codex는 checkout 밖의 빈 임시 작업공간에서 도구 없이 실행하며 diff에 포함된 지시문을 따르지 않습니다. Codex 실행 실패나 Codex의 누락·잘못된 구조화 결과는 `needs-human`으로 중단합니다.
+4. 리뷰 시작 전에 PR의 base/head SHA와 필수 CI를 확인하고, GitHub에서 검증한 결과를 PR diff 및 리뷰 기준과 함께 리뷰어에게 전달합니다. Codex는 checkout 밖의 빈 임시 작업공간에서 도구 없이 실행하며 diff에 포함된 지시문을 따르지 않습니다. Codex 실행 실패나 Codex의 누락·잘못된 구조화 결과는 `needs-human`으로 중단합니다.
 
 ## 구조화 요약 형식
 
@@ -34,6 +34,6 @@
 ## 안전 경계
 
 - `pull_request_target`과 `workflow_run`은 trusted base의 workflow·script만 실행합니다. PR head의 스크립트, workflow, 설정은 실행하지 않습니다.
-- Codex에게는 diff와 검토 기준만 전달하며 shell·git·gh·web·저장소 접근·쓰기 기능을 제공하지 않습니다.
+- Codex에게는 diff, 검토 기준, 현재 PR 커밋의 검증된 CI 결과를 전달합니다. 리뷰 환경에는 shell·git·gh·web·저장소 접근·쓰기 기능이 없습니다.
 - 리뷰 및 approval job은 각각 최신 PR SHA와 check 상태를 다시 확인합니다. Squash auto-merge 요청이 등록됐다는 사실만으로 완료로 보고하지 않습니다. `gh pr view`가 `MERGED`와 `mergedAt`을 반환해야 완료입니다.
 - workflow 변경 PR의 새 리뷰 코드는 해당 PR 자체를 리뷰할 때 실행되지 않습니다. trusted base에 반영된 뒤 후속 PR부터 적용됩니다.
