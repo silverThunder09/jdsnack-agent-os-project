@@ -81,7 +81,7 @@
       "slug": "2026-11-27-wanted-jd-adapter",
       "title": "원티드 JD Source Adapter",
       "priority": 7,
-      "status": "active",
+      "status": "completed",
       "spec_path": ".agent-os/specs/2026-11-27-wanted-jd-adapter",
       "auto_promote": false,
       "start_condition": {"type": "issue_label", "label": "codex-auto"},
