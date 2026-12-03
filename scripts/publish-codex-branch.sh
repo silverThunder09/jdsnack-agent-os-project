@@ -112,23 +112,24 @@ fi
 last_error=""
 attempt=1
 while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
-    push_output=""
-    if push_output="$(git_with_github_auth -C "$WORKTREE" push "${push_options[@]}" origin "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>&1)"; then
-        printf '%s\n' "$push_output" >&2
-        remote_payload=""
+    last_error=""
+    if ! push_output="$(git_with_github_auth -C "$WORKTREE" push "${push_options[@]}" origin "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>&1)"; then
+        last_error="${push_output:-git push failed}"
+    fi
+    printf '%s\n' "$push_output" >&2
+
+    # A retry can be rejected after the first attempt created the ref.
+    if [ -z "$last_error" ] || [ "$CREATE_ONLY" = true ]; then
         if remote_payload="$(git_with_github_auth -C "$WORKTREE" ls-remote --exit-code origin "refs/heads/$BRANCH" 2>&1)"; then
             remote_sha="$(printf '%s\n' "$remote_payload" | awk 'NR == 1 { print $1 }')"
             if [ "$remote_sha" = "$local_sha" ]; then
                 printf 'codex push verified: %s -> origin/%s\n' "$local_sha" "$BRANCH"
                 exit 0
             fi
-            last_error="origin/$BRANCH is ${remote_sha:-unreadable} but worktree HEAD is $local_sha"
+            last_error="${last_error:-origin/$BRANCH is ${remote_sha:-unreadable} but worktree HEAD is $local_sha}"
         else
-            last_error="cannot verify origin/$BRANCH: $remote_payload"
+            last_error="${last_error:-cannot verify origin/$BRANCH: $remote_payload}"
         fi
-    else
-        printf '%s\n' "$push_output" >&2
-        last_error="${push_output:-git push failed}"
     fi
 
     if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
