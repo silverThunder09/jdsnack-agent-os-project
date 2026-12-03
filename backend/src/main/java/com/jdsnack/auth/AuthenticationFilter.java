@@ -53,6 +53,7 @@ public class AuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
+        response.setHeader("Cache-Control", "no-store");
         HttpSession session = request.getSession(false);
         if (session == null || session.getAttribute(GoogleAuthService.SESSION_USER_ID) == null) {
             writeAuthenticationRequired(response);

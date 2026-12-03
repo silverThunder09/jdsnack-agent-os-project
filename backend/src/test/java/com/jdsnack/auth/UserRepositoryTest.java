@@ -26,12 +26,13 @@ class UserRepositoryTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void savesOneUserAndUpdatesTheExistingGoogleAccount() {
+    void reusesTheProviderSubjectWithoutPersistingProfileData() {
         UserRecord first = userRepository.saveGoogleUser(profile("first@example.com"));
         UserRecord updated = userRepository.saveGoogleUser(profile("updated@example.com"));
 
         assertThat(updated.id()).isEqualTo(first.id());
-        assertThat(updated.email()).isEqualTo("updated@example.com");
+        assertThat(updated.email()).isNull();
+        assertThat(updated.displayName()).isNull();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM app_user WHERE provider_subject = ?",
                 Integer.class,

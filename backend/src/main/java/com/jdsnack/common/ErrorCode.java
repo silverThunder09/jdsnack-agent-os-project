@@ -107,6 +107,10 @@ public enum ErrorCode {
             HttpStatus.NOT_FOUND,
             "요청한 분석 이력을 찾을 수 없습니다."
     ),
+    ANALYSIS_HISTORY_WRITE_DISABLED(
+            HttpStatus.GONE,
+            "새 분석은 결과 화면에서 확인하고 내보낼 수 있습니다."
+    ),
     ANALYSIS_NOT_COMPLETED(
             HttpStatus.CONFLICT,
             "분석이 완료된 이력에만 피드백을 남길 수 있습니다."

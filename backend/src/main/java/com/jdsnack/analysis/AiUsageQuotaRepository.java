@@ -5,18 +5,16 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
-import java.util.UUID;
 @Repository
 public class AiUsageQuotaRepository {
     private static final Object H2_ROW_LOCK = new Object();
     private final JdbcTemplate jdbcTemplate;
     private final boolean postgres;
     public AiUsageQuotaRepository(JdbcTemplate jdbcTemplate) { this.jdbcTemplate = jdbcTemplate; this.postgres = isPostgres(jdbcTemplate.getDataSource()); }
-    public AiUsageReservation reserve(String userId, LocalDate usageDate, int dailyLimit, String historyId, String endpoint, long retryAfterSeconds, java.time.OffsetDateTime resetAt) {
+    public AiUsageReservation consume(String userId, LocalDate usageDate, int dailyLimit, String endpoint,
+            long retryAfterSeconds, java.time.OffsetDateTime resetAt) {
         ensureQuotaRow(userId, usageDate, dailyLimit, endpoint);
         int updated = jdbcTemplate.update(
                 "UPDATE ai_usage_quota SET used_count = used_count + 1, updated_at = CURRENT_TIMESTAMP "
@@ -25,68 +23,10 @@ public class AiUsageQuotaRepository {
                 Date.valueOf(usageDate)
         );
         QuotaRow row = findQuota(userId, usageDate).orElseThrow();
-        if (updated == 0) {
-            return new AiUsageReservation(
-                    null,
-                    false,
-                    row.dailyLimit(),
-                    row.usedCount(),
-                    Math.max(0, row.dailyLimit() - row.usedCount()),
-                    resetAt,
-                    retryAfterSeconds
-            );
-        }
-        String usageId = UUID.randomUUID().toString();
-        int remaining = Math.max(0, row.dailyLimit() - row.usedCount());
-        jdbcTemplate.update(
-                "INSERT INTO ai_usage_ledger (usage_id, user_id, usage_date, history_id, endpoint, daily_limit, "
-                        + "used_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                usageId,
-                userId,
-                Date.valueOf(usageDate),
-                historyId,
-                endpoint,
-                row.dailyLimit(),
-                row.usedCount(),
-                "RESERVED",
-                Timestamp.from(Instant.now()),
-                Timestamp.from(Instant.now())
-        );
-        return new AiUsageReservation(
-                usageId,
-                true,
-                row.dailyLimit(),
-                row.usedCount(),
-                remaining,
-                resetAt,
-                retryAfterSeconds
-        );
+        return new AiUsageReservation(updated == 1, row.dailyLimit(), row.usedCount(),
+                Math.max(0, row.dailyLimit() - row.usedCount()), resetAt, retryAfterSeconds);
     }
-    public void markRunning(String usageId) { updateStatus(usageId, "RUNNING"); }
-    public void markSucceeded(String usageId, AnalysisExecutionVersion diagnosisVersion, AnalysisExecutionVersion matchVersion) {
-        jdbcTemplate.update(
-                "UPDATE ai_usage_ledger SET status = ?, diagnosis_model_name = ?, diagnosis_prompt_version = ?, "
-                        + "match_model_name = ?, match_prompt_version = ?, updated_at = CURRENT_TIMESTAMP WHERE usage_id = ?",
-                "SUCCEEDED",
-                diagnosisVersion == null ? null : diagnosisVersion.modelName(),
-                diagnosisVersion == null ? null : diagnosisVersion.promptVersion(),
-                matchVersion == null ? null : matchVersion.modelName(),
-                matchVersion == null ? null : matchVersion.promptVersion(),
-                usageId
-        );
-    }
-    public void markFailed(String usageId, AnalysisExecutionVersion diagnosisVersion, String failureCode) {
-        jdbcTemplate.update(
-                "UPDATE ai_usage_ledger SET status = ?, diagnosis_model_name = ?, diagnosis_prompt_version = ?, "
-                        + "failure_code = ?, updated_at = CURRENT_TIMESTAMP WHERE usage_id = ?",
-                "FAILED",
-                diagnosisVersion == null ? null : diagnosisVersion.modelName(),
-                diagnosisVersion == null ? null : diagnosisVersion.promptVersion(),
-                failureCode,
-                usageId
-        );
-    }
-    private void updateStatus(String usageId, String status) { jdbcTemplate.update("UPDATE ai_usage_ledger SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE usage_id = ?", status, usageId); }
+
     private void ensureQuotaRow(String userId, LocalDate usageDate, int dailyLimit, String endpoint) {
         if (postgres) {
             jdbcTemplate.update(

@@ -35,15 +35,4 @@ final class AnalysisHistoryTestSupport {
         return session;
     }
 
-    static String createRequest() {
-        return """
-                {
-                  "resumeText": "%s",
-                  "jd": {
-                    "inputType": "TEXT",
-                    "text": "%s"
-                  }
-                }
-                """.formatted(RESUME_TEXT, JD_TEXT);
-    }
 }

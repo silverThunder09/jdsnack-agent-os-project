@@ -16,7 +16,8 @@ import java.util.Base64;
 public class GoogleAuthService {
 
     static final String SESSION_STATE = GoogleAuthService.class.getName() + ".oauth-state";
-    public static final String SESSION_USER_ID = GoogleAuthService.class.getName() + ".user-id";
+    public static final String SESSION_USER_ID = "com.jdsnack.auth.GoogleAuthService.user-id";
+    static final String SESSION_PROFILE = GoogleAuthService.class.getName() + ".profile";
 
     private final GoogleAuthProperties properties;
     private final GoogleOAuthClient googleOAuthClient;
@@ -64,8 +65,10 @@ public class GoogleAuthService {
         }
 
         try {
-            UserRecord user = userService.upsertGoogleUser(googleOAuthClient.authenticate(code));
+            GoogleUserProfile profile = googleOAuthClient.authenticate(code);
+            UserRecord user = userService.upsertGoogleUser(profile);
             session.setAttribute(SESSION_USER_ID, user.id());
+            session.setAttribute(SESSION_PROFILE, new AuthenticatedUserResponse(user.id(), profile.email(), profile.displayName()));
             return redirectTo(properties.frontendSuccessRedirectUri(), "auth", "success", null);
         } catch (ApiException exception) {
             return redirectToFailure(exception.errorCode());
@@ -81,9 +84,14 @@ public class GoogleAuthService {
         }
 
         return userService.findById(userId)
-                .map(AuthSessionResponse::authenticated)
+                .map(user -> {
+                    var profile = (AuthenticatedUserResponse) session.getAttribute(SESSION_PROFILE);
+                    return profile == null ? AuthSessionResponse.authenticated(user)
+                            : new AuthSessionResponse(true, profile);
+                })
                 .orElseGet(() -> {
                     session.removeAttribute(SESSION_USER_ID);
+                    session.removeAttribute(SESSION_PROFILE);
                     return AuthSessionResponse.unauthenticated();
                 });
     }

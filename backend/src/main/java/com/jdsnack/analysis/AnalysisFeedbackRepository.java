@@ -3,7 +3,6 @@ package com.jdsnack.analysis;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.sql.Timestamp;
 import java.util.Optional;
 
 @Repository
@@ -34,43 +33,6 @@ public class AnalysisFeedbackRepository {
                 )
                 .stream()
                 .findFirst();
-    }
-
-    public AnalysisFeedback upsert(AnalysisFeedback feedback) {
-        int updated = jdbcTemplate.update(
-                "UPDATE analysis_feedback SET rating = ?, comment = ?, updated_at = ? "
-                        + "WHERE history_id = ? AND user_id = ?",
-                feedback.rating().name(),
-                feedback.comment(),
-                Timestamp.from(feedback.updatedAt()),
-                feedback.historyId(),
-                feedback.userId()
-        );
-
-        if (updated == 0) {
-            jdbcTemplate.update(
-                    """
-                            INSERT INTO analysis_feedback (
-                                feedback_id,
-                                history_id,
-                                user_id,
-                                rating,
-                                comment,
-                                created_at,
-                                updated_at
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                            """,
-                    feedback.id(),
-                    feedback.historyId(),
-                    feedback.userId(),
-                    feedback.rating().name(),
-                    feedback.comment(),
-                    Timestamp.from(feedback.createdAt()),
-                    Timestamp.from(feedback.updatedAt())
-            );
-        }
-
-        return findByHistoryIdAndUserId(feedback.historyId(), feedback.userId()).orElseThrow();
     }
 
     public boolean deleteByHistoryIdAndUserId(String historyId, String userId) {

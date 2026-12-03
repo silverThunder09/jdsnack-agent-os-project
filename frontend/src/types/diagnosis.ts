@@ -141,16 +141,6 @@ export interface JdFetchResult {
 export type JdInputType = 'TEXT' | 'SARAMIN_URL' | 'JOBKOREA_URL'
 export type JdSourceSite = 'saramin' | 'jobkorea'
 
-export interface AnalysisHistoryCreateRequest {
-  resumeText: string
-  jd: {
-    inputType: JdInputType
-    text?: string
-    sourceUrl?: string | null
-    sourceSite?: string | null
-  }
-}
-
 export interface AnalysisHistorySummary {
   id: string
   status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'
@@ -182,16 +172,10 @@ export interface AnalysisHistoryDetail {
 
 export type AnalysisFeedbackRating = 'LIKE' | 'DISLIKE'
 
-export const FEEDBACK_COMMENT_MAX_LENGTH = 500
-
 export interface AnalysisHistoryFeedback {
   rating: AnalysisFeedbackRating
   comment: string | null
   updatedAt: string
-}
-
-export interface AnalysisFeedbackDetail extends AnalysisHistoryFeedback {
-  historyId: string
 }
 
 export interface ApiError {
@@ -294,4 +278,23 @@ export interface ResultState {
   atsPreview?: AtsPreviewResult
   sentencePreview?: SentencePreviewResult
   interviewPreview?: InterviewPreviewResult
+}
+
+export interface AnalysisInput {
+  resumeText?: string
+  jdText: string
+  jdUrl: string
+  options: { jdMatch: boolean; ats: boolean; sentence: boolean; keyword: boolean }
+}
+
+interface AnalysisTask<T> {
+  result: T | null
+  error: ApiError | null
+}
+
+export interface AnalysisResult {
+  resumeText: string
+  match: AnalysisTask<MatchPreviewResult> | null
+  ats: AnalysisTask<AtsPreviewResult> | null
+  sentence: AnalysisTask<SentencePreviewResult> | null
 }

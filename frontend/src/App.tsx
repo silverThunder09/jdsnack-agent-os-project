@@ -3,11 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { AppShell } from './components/AppShell'
 import { AuthGate, AuthLoginAction, AuthLogoutAction } from './components/AuthGate'
 import { useAuthGate } from './components/AuthGateContext'
-import { useAtsPreview } from './hooks/useAtsPreview'
-import { useDiagnose } from './hooks/useDiagnose'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
 import { useMatchPreview } from './hooks/useMatchPreview'
-import { useSentencePreview } from './hooks/useSentencePreview'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
@@ -15,7 +12,7 @@ import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
-import { ApiContractError, createAnalysisHistory, createAnalysisHistoryFile } from './services/api'
+import { ApiContractError, analyzeResume } from './services/api'
 import {
   ANALYSIS_OPTIONS,
   ANALYSIS_OPTION_REQUIRED_MESSAGE,
@@ -25,23 +22,22 @@ import {
   buildResultMarkdown,
   buildAnalysisHistoryMarkdown,
   analysisHistoryExportFileName,
-  clearSavedInput,
+  clearSavedOptions,
   getPrevalidationReasons,
-  inferJdSourceMetadata,
   inferResumeMode,
-  loadSavedInput,
-  saveInput,
+  loadSavedOptions,
+  saveOptions,
   todayStamp,
   type AnalysisOptionKey,
   type AnalysisPhase,
   type JdTab,
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
-import type { AnalysisTaskKey } from './features/analysis/analysisProgressState'
-import type { ApiErrorCode } from './types/diagnosis'
+import { getAnalysisTaskKeys } from './features/analysis/analysisProgressState'
+import type { AnalysisResult, ApiErrorCode, ResultState } from './types/diagnosis'
 import './App.css'
 
-const HISTORY_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
+const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
   EMPTY_RESUME: '이력서 내용을 다시 입력해주세요.',
   TEXT_TOO_SHORT: '이력서 내용을 50자 이상 입력해주세요.',
   TEXT_TOO_LONG: '이력서 내용을 10,000자 이내로 줄여주세요.',
@@ -95,13 +91,13 @@ function AuthenticatedApp() {
   const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('input')
   const [jdTab, setJdTab] = useState<JdTab>('link')
   const [jdUrl, setJdUrl] = useState('')
-  const [jdText, setJdText] = useState(() => loadSavedInput()?.jdText ?? '')
+  const [jdText, setJdText] = useState('')
   const [resumeInputTab, setResumeInputTab] = useState<ResumeInputTab>('file')
   const [resumeText, setResumeText] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [options, setOptions] = useState<Record<AnalysisOptionKey, boolean>>(
-    () => loadSavedInput()?.options ?? { ...DEFAULT_OPTIONS },
+    () => loadSavedOptions() ?? { ...DEFAULT_OPTIONS },
   )
   const [formError, setFormError] = useState('')
   const [submittedOptions, setSubmittedOptions] = useState<Record<AnalysisOptionKey, boolean>>({
@@ -110,17 +106,26 @@ function AuthenticatedApp() {
   const [jobTitle, setJobTitle] = useState('')
   const resultRef = useRef<HTMLElement>(null)
 
-  const { result: diagnoseResult, submit, submitFile, resetResult: resetDiagnose } = useDiagnose()
-  const { fetchJd, isFetchingJd, isSubmitting: isPreviewSubmitting, jdFetchState, resetResult: resetPreview, result: previewResult, submit: submitPreview } = useMatchPreview()
-  const { isSubmitting: isAtsSubmitting, result: atsResult, resetResult: resetAts, submit: submitAts } = useAtsPreview()
-  const { isSubmitting: isSentenceSubmitting, resetResult: resetSentence, result: sentenceResult, submit: submitSentence } = useSentencePreview()
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
+  const { fetchJd, isFetchingJd, jdFetchState } = useMatchPreview()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview } = useInterviewPreview()
-  const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, retry: retryHistory, remove: removeHistory, submitFeedback: submitHistoryFeedback } = useAnalysisHistory()
+  const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
   const { reset: resetAnalysisProgress, start: startAnalysisProgress, state: analysisProgress, updateTask: updateAnalysisTask } = useAnalysisProgress()
   const analysisRunStarted = useRef(false)
 
   const trimmedJd = jdText.trim()
-  const hasResumeSource = Boolean(diagnoseResult.status === 'success' && diagnoseResult.diagnosis?.sourceText)
+  const hasResumeSource = Boolean(analysisResult?.resumeText)
+  const resultFor = (key: 'match' | 'ats' | 'sentence'): ResultState => {
+    const task = analysisProgress.tasks[key]
+    if (task?.status === 'failed' || task?.status === 'skipped') {
+      return { status: 'error', title: '분석을 완료하지 못했습니다', message: task.message ?? '', code: task.code }
+    }
+    if (task?.status === 'succeeded') return { status: 'success', title: '', message: '' }
+    return { status: 'loading', title: '분석 결과를 기다리고 있습니다', message: '' }
+  }
+  const previewResult = { ...resultFor('match'), matchPreview: analysisResult?.match?.result ?? undefined }
+  const atsResult = { ...resultFor('ats'), atsPreview: analysisResult?.ats?.result ?? undefined }
+  const sentenceResult = { ...resultFor('sentence'), sentencePreview: analysisResult?.sentence?.result ?? undefined }
   const selectedOptionKeys = ANALYSIS_OPTIONS.filter((option) => options[option.key]).map((option) => option.key)
   const prevalidationReasons = getPrevalidationReasons({ resumeFile: resumeInputTab === 'file' ? resumeFile : null, resumeText: resumeInputTab === 'text' ? resumeText : '', jdText, selectedOptionCount: selectedOptionKeys.length })
   const canStart = prevalidationReasons.length === 0
@@ -131,21 +136,22 @@ function AuthenticatedApp() {
 
   useEffect(() => {
     try {
-      saveInput(jdText, options)
+      saveOptions(options)
     } catch {
       // localStorage 비가용 시 무시
     }
-  }, [jdText, options])
+  }, [options])
 
   const handleResetInput = () => {
     setJdText('')
     setJdUrl('')
     setResumeText('')
+    setResumeFile(null)
     setResumeInputTab('file')
     setOptions({ ...DEFAULT_OPTIONS })
     setFormError('')
     try {
-      clearSavedInput()
+      clearSavedOptions()
     } catch {
       // localStorage 비가용 시 무시
     }
@@ -205,109 +211,50 @@ function AuthenticatedApp() {
     setFormError('')
     analysisRunStarted.current = true
     setSubmittedOptions({ ...options })
-    resetDiagnose()
-    resetPreview()
-    resetAts()
-    resetSentence()
-    const runId = startAnalysisProgress({ ...options })
+    setAnalysisResult(null)
+    const runId = startAnalysisProgress(options)
+    const featureKeys = getAnalysisTaskKeys(options).filter((key) => key !== 'resume')
     setAnalysisPhase('result')
     updateAnalysisTask(runId, 'resume', 'running')
-    const outcome = resumeInputTab === 'text'
-      ? await submit(resumeText)
-      : await submitFile(mode!, resumeFile)
-    const historyInput = {
-      jd: {
-        ...inferJdSourceMetadata(jdUrl),
-        text: trimmedJd,
-        sourceUrl: jdUrl.trim() || null,
-      },
-    }
-    const idempotencyKey = globalThis.crypto?.randomUUID?.()
-    const hasExtractedResume = outcome.ok && Boolean(outcome.diagnosis?.sourceText)
-    const runHistoryRequest = () => hasExtractedResume
-      ? createAnalysisHistory({ resumeText: outcome.diagnosis!.sourceText, ...historyInput }, idempotencyKey)
-      : resumeInputTab === 'text'
-        ? createAnalysisHistory({ resumeText, ...historyInput }, idempotencyKey)
-        : createAnalysisHistoryFile(resumeFile!, historyInput, idempotencyKey)
-
-    const saveHistory = async () => {
-      updateAnalysisTask(runId, 'history', 'running')
-      try {
-        await runHistoryRequest()
-        updateAnalysisTask(runId, 'history', 'succeeded')
-      } catch (error) {
-        if (error instanceof ApiContractError && error.code === 'AI_QUOTA_EXCEEDED') {
-          updateAnalysisTask(runId, 'history', 'failed', {
-            message: quotaExceededMessage(error),
-            code: error.code,
-          })
-          return
-        }
-
-        const message = error instanceof ApiContractError
-          ? HISTORY_ERROR_GUIDANCE[error.code] ?? error.message
-          : '분석 결과를 분석 내역에 저장하지 못했습니다.'
-        updateAnalysisTask(runId, 'history', 'failed', {
-          message,
-          code: error instanceof ApiContractError ? error.code : undefined,
+    try {
+      const response = await analyzeResume({
+        jdText: trimmedJd,
+        jdUrl: jdUrl.trim(),
+        options,
+        ...(resumeInputTab === 'text' ? { resumeText } : {}),
+      }, resumeInputTab === 'file' ? resumeFile : null)
+      setAnalysisResult(response)
+      updateAnalysisTask(runId, 'resume', 'succeeded')
+      for (const key of featureKeys) {
+        const task = response[key]
+        updateAnalysisTask(runId, key, task?.result ? 'succeeded' : 'failed', {
+          code: task?.error?.code,
+          message: task?.error?.message,
         })
       }
-    }
-
-    if (!outcome.ok || !outcome.diagnosis?.sourceText) {
-      updateAnalysisTask(runId, 'resume', 'failed', { message: outcome.message ?? '이력서 분석을 완료하지 못했습니다.', code: 'code' in outcome ? outcome.code : undefined })
-      for (const key of ['match', 'ats', 'sentence'] as AnalysisTaskKey[]) {
+    } catch (error) {
+      const code = error instanceof ApiContractError ? error.code : undefined
+      const message = error instanceof ApiContractError && code === 'AI_QUOTA_EXCEEDED'
+        ? quotaExceededMessage(error)
+        : (code && ANALYSIS_ERROR_GUIDANCE[code]) || (error instanceof Error ? error.message : '이력서를 분석하지 못했습니다.')
+      updateAnalysisTask(runId, 'resume', 'failed', { message, code })
+      for (const key of featureKeys) {
         updateAnalysisTask(runId, key, 'skipped', { message: '이력서 분석이 완료되지 않아 실행하지 못했습니다.' })
       }
-      await saveHistory()
-      return
     }
-    updateAnalysisTask(runId, 'resume', 'succeeded')
-    const request = { resumeSource: { type: 'FILE', value: outcome.diagnosis.sourceText }, jdText: trimmedJd, jdUrl: jdUrl.trim() } as const
-    const requests: Promise<void>[] = []
-    if (options.jdMatch || options.keyword) {
-      updateAnalysisTask(runId, 'match', 'running')
-      requests.push(submitPreview(request).then((taskOutcome) => {
-        updateAnalysisTask(runId, 'match', taskOutcome.ok ? 'succeeded' : 'failed', {
-          message: taskOutcome.message,
-          code: taskOutcome.code,
-        })
-      }))
-    }
-    if (options.ats) {
-      updateAnalysisTask(runId, 'ats', 'running')
-      requests.push(submitAts(request).then((taskOutcome) => {
-        updateAnalysisTask(runId, 'ats', taskOutcome.ok ? 'succeeded' : 'failed', {
-          message: taskOutcome.message,
-          code: taskOutcome.code,
-        })
-      }))
-    }
-    if (options.sentence) {
-      updateAnalysisTask(runId, 'sentence', 'running')
-      requests.push(submitSentence(request).then((taskOutcome) => {
-        updateAnalysisTask(runId, 'sentence', taskOutcome.ok ? 'succeeded' : 'failed', {
-          message: taskOutcome.message,
-          code: taskOutcome.code,
-        })
-      }))
-    }
-    requests.push(saveHistory())
-    await Promise.all(requests)
   }
 
   const handleNewAnalysis = () => {
     setAnalysisPhase('input')
-    resetDiagnose()
-    resetPreview()
-    resetAts()
-    resetSentence()
+    setAnalysisResult(null)
+    setResumeText('')
+    setResumeFile(null)
     analysisRunStarted.current = false
     resetAnalysisProgress()
   }
 
   const handleInterviewSubmit = async () => {
-    const resumeSource = diagnoseResult.status === 'success' && diagnoseResult.diagnosis?.sourceText ? diagnoseResult.diagnosis.sourceText : ''
+    const resumeSource = analysisResult?.resumeText ?? ''
     await submitInterview({ resumeSource: { type: 'FILE', value: resumeSource }, jobTitle: jobTitle.trim(), jdText: trimmedJd })
   }
 
@@ -321,7 +268,7 @@ function AuthenticatedApp() {
     >
       {currentView === 'home' ? (
         analysisPhase === 'input' ? (
-        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, isPreviewSubmitting, isAtsSubmitting, isSentenceSubmitting, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput }} />
+        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput }} />
         ) : (
           <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress }} />
         )
@@ -335,10 +282,8 @@ function AuthenticatedApp() {
           error={historyError}
           onLoad={loadHistories}
           onSelect={selectHistory}
-          onRetry={retryHistory}
           onDelete={removeHistory}
           onExport={handleExportHistory}
-          onSubmitFeedback={submitHistoryFeedback}
         />
       )}
     </AppShell>

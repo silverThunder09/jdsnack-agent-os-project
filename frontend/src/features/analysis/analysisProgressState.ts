@@ -1,10 +1,10 @@
 import type { ApiErrorCode } from '../../types/diagnosis'
 import type { AnalysisOptionKey } from './analysisUtils'
 
-export type AnalysisTaskKey = 'resume' | 'match' | 'ats' | 'sentence' | 'history'
+export type AnalysisTaskKey = 'resume' | 'match' | 'ats' | 'sentence'
 export type AnalysisTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
 export type AnalysisRunStatus = 'idle' | 'running' | 'succeeded' | 'partial-failure' | 'failed'
-export type AnalysisProgressStage = 'preparing' | 'analyzing' | 'saving' | 'terminal'
+export type AnalysisProgressStage = 'preparing' | 'analyzing' | 'terminal'
 
 export interface AnalysisProgressTask {
   status: AnalysisTaskStatus
@@ -26,7 +26,6 @@ export const ANALYSIS_TASK_LABELS: Record<AnalysisTaskKey, string> = {
   match: 'JD 적합도·키워드 분석',
   ats: 'ATS 분석',
   sentence: '문장 첨삭',
-  history: '결과 저장',
 }
 
 const FEATURE_TASK_KEYS: AnalysisTaskKey[] = ['match', 'ats', 'sentence']
@@ -45,7 +44,6 @@ export function getAnalysisTaskKeys(options: AnalysisProgressOptions): AnalysisT
   if (options.jdMatch || options.keyword) keys.push('match')
   if (options.ats) keys.push('ats')
   if (options.sentence) keys.push('sentence')
-  keys.push('history')
   return keys
 }
 
@@ -82,7 +80,6 @@ function deriveStage(state: AnalysisProgressState): AnalysisProgressStage {
     return 'analyzing'
   }
 
-  if (isPendingOrRunning(state.tasks.history)) return 'saving'
   return 'terminal'
 }
 
@@ -95,7 +92,7 @@ function deriveStatus(state: AnalysisProgressState): AnalysisRunStatus {
   const featureTasks = FEATURE_TASK_KEYS
     .map((key) => state.tasks[key])
     .filter((task): task is AnalysisProgressTask => Boolean(task))
-  const hasFailure = [...featureTasks, state.tasks.history]
+  const hasFailure = featureTasks
     .some((task) => task?.status === 'failed')
 
   if (hasFailure) {

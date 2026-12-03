@@ -25,83 +25,30 @@ async function mockFixtureFlow(page: import('@playwright/test').Page) {
     })
   })
 
-  await page.route('**/api/analysis-histories', async (route) => {
-    if (route.request().method() === 'POST') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: {
-            id: 'e2e-history',
-            status: 'SUCCEEDED',
-            createdAt: '2026-07-19T12:00:00Z',
-            input: { resumeText: 'resume', jdInputType: 'TEXT', jdText, sourceUrl: null, sourceSite: null },
-            result: { diagnosis: null, match: null },
-            failure: null,
-          },
-        }),
-      })
-      return
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: [] }) })
-  })
-
-  await page.route('**/api/diagnose/file', async (route) => {
+  await page.route('**/api/analysis', async (route) => {
     await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
+      json: {
         success: true,
         data: {
-          score: 78,
-          summary: '백엔드 중심 경험은 분명하지만 성과 수치가 더 필요합니다.',
-          strengths: ['Spring Boot API 구현 경험이 보입니다.'],
-          improvements: ['프로젝트 결과를 수치로 보강해 주세요.'],
-          sourceText:
-            'Experienced backend engineer with Spring Boot REST API development, validation handling, and test automation delivery across projects.',
+          resumeText: 'Experienced backend engineer with Spring Boot REST API development and test automation delivery.',
+          match: { result: {
+            matchingScore: 76,
+            summary: 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.',
+            strengths: ['Spring Boot 관련 표현이 JD와 겹칩니다.'],
+            gaps: ['배포 관련 경험 또는 성과 근거가 이력서에서 약하게 보입니다.'],
+            suggestions: ['배포 경험이 있다면 프로젝트 맥락, 사용 기술, 결과를 함께 적어 보세요.'],
+            matchedKeywords: ['Spring Boot', 'REST API'],
+            partialKeywords: [],
+            missingKeywords: ['Kubernetes'],
+          } },
+          ats: { result: { atsScore: 72, summary: 'ATS 진단', formatChecks: [], matchedKeywords: [], missingKeywords: [], strengths: [], risks: [], suggestions: [] } },
+          sentence: { result: { edits: [{
+            original: 'Spring Boot 기반 API를 개발했습니다.',
+            improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.',
+            reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
+          }] } },
         },
-      }),
-    })
-  })
-
-  await page.route('**/api/match/preview', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        success: true,
-        data: {
-          matchingScore: 76,
-          summary:
-            'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.',
-          strengths: ['Spring Boot 관련 표현이 JD와 겹칩니다.'],
-          gaps: ['배포 관련 경험 또는 성과 근거가 이력서에서 약하게 보입니다.'],
-          suggestions: ['배포 경험이 있다면 프로젝트 맥락, 사용 기술, 결과를 함께 적어 보세요.'],
-          matchedKeywords: ['Spring Boot', 'REST API'],
-          partialKeywords: [],
-          missingKeywords: ['Kubernetes'],
-        },
-      }),
-    })
-  })
-
-  await page.route('**/api/sentence/preview', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        success: true,
-        data: {
-          edits: [
-            {
-              original: 'Spring Boot 기반 API를 개발했습니다.',
-              improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.',
-              reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
-            },
-          ],
-        },
-      }),
+      },
     })
   })
 
@@ -188,6 +135,7 @@ test('키워드 분석만 선택해도 매칭 요청과 키워드 결과를 제�
   await page.locator('#resume-file').setInputFiles(fixturePdf)
   await page.getByRole('checkbox', { name: /JD 적합도/ }).uncheck()
   await page.getByRole('checkbox', { name: /문장 첨삭/ }).uncheck()
+  await page.getByRole('checkbox', { name: /ATS 분석/ }).uncheck()
   await page.getByRole('button', { name: '분석 시작하기 →' }).click()
 
   await expect(page.getByRole('heading', { name: '키워드 분석' })).toBeVisible()
@@ -197,7 +145,7 @@ test('키워드 분석만 선택해도 매칭 요청과 키워드 결과를 제�
   await expect(page.getByRole('button', { name: '내보내기' })).toBeVisible()
 })
 
-test('문장 첨삭만 선택해도 독립 호출과 Before→After 결과를 제공한다', async ({ page }) => {
+test('문장 첨삭만 선택하면 Before→After 결과를 제공한다', async ({ page }) => {
   await mockFixtureFlow(page)
   await page.goto('/')
 
@@ -216,22 +164,10 @@ test('문장 첨삭만 선택해도 독립 호출과 Before→After 결과를 �
 })
 
 test('짧은 JD에서는 분석 시작 전 업로드와 매칭 요청을 차단한다', async ({ page }) => {
-  let diagnoseFileRequests = 0
-  let matchPreviewRequests = 0
-  let sentencePreviewRequests = 0
-
+  let analysisRequests = 0
   await mockFixtureFlow(page)
-
-  await page.route('**/api/diagnose/file', async (route) => {
-    diagnoseFileRequests += 1
-    await route.abort()
-  })
-  await page.route('**/api/match/preview', async (route) => {
-    matchPreviewRequests += 1
-    await route.abort()
-  })
-  await page.route('**/api/sentence/preview', async (route) => {
-    sentencePreviewRequests += 1
+  await page.route('**/api/analysis', async (route) => {
+    analysisRequests += 1
     await route.abort()
   })
   await page.goto('/')
@@ -244,9 +180,7 @@ test('짧은 JD에서는 분석 시작 전 업로드와 매칭 요청을 차단�
   await expect(
     page.getByText('JD 내용이 너무 짧습니다. 핵심 자격요건이 드러나도록 더 입력해주세요.'),
   ).toBeVisible()
-  expect(diagnoseFileRequests).toBe(0)
-  expect(matchPreviewRequests).toBe(0)
-  expect(sentencePreviewRequests).toBe(0)
+  expect(analysisRequests).toBe(0)
 })
 
 test('분석 후 모의 면접 목적지에서 질문을 생성한다', async ({ page }) => {
