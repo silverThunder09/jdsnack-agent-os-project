@@ -4,14 +4,16 @@ set -euo pipefail
 WORKTREE=""
 BRANCH=""
 BASE_SHA=""
+CREATE_ONLY=false
 MAX_ATTEMPTS="${CODEX_PUSH_ATTEMPTS:-3}"
 RETRY_DELAY="${CODEX_PUSH_RETRY_DELAY_SECONDS:-5}"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/publish-codex-branch.sh --worktree PATH --branch codex/... [--base-sha SHA]
+Usage: scripts/publish-codex-branch.sh --worktree PATH --branch codex/... [--base-sha SHA] [--create-only]
 
 Publishes the worktree HEAD to origin and verifies the remote branch SHA.
+With --create-only, an existing remote branch is left untouched.
 Exit codes:
   0  push and remote verification succeeded
   20 push or remote verification failed
@@ -58,6 +60,10 @@ while [ "$#" -gt 0 ]; do
             BASE_SHA="$2"
             shift 2
             ;;
+        --create-only)
+            CREATE_ONLY=true
+            shift
+            ;;
         --help|-h)
             usage
             exit 0
@@ -97,11 +103,17 @@ if ! git -C "$WORKTREE" merge-base --is-ancestor refs/remotes/origin/main "$loca
     fail "origin/main advanced; rebase the branch before publishing"
 fi
 
+push_options=()
+if [ "$CREATE_ONLY" = true ]; then
+    # The empty expected value requires the remote ref to be absent.
+    push_options+=("--force-with-lease=refs/heads/$BRANCH:")
+fi
+
 last_error=""
 attempt=1
 while [ "$attempt" -le "$MAX_ATTEMPTS" ]; do
     push_output=""
-    if push_output="$(git_with_github_auth -C "$WORKTREE" push origin "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>&1)"; then
+    if push_output="$(git_with_github_auth -C "$WORKTREE" push "${push_options[@]}" origin "refs/heads/$BRANCH:refs/heads/$BRANCH" 2>&1)"; then
         printf '%s\n' "$push_output" >&2
         remote_payload=""
         if remote_payload="$(git_with_github_auth -C "$WORKTREE" ls-remote --exit-code origin "refs/heads/$BRANCH" 2>&1)"; then

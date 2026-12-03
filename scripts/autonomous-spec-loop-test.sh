@@ -241,13 +241,12 @@ test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 4
 test "$(cat "$dirty_file")" = 'draft to recover'
 test "$(git -C "$runner_repo" rev-parse "$ticket_branch")" = "$stale_sha"
 
-# A divergent remote ticket branch must remain intact, and an unpublished commit
-# from the failed push must remain recoverable in its standalone clone.
-git -C "$runner_repo" commit --allow-empty -qm 'existing remote work'
-published_sha="$(git -C "$runner_repo" rev-parse HEAD)"
-git -C "$runner_repo" push -q origin "HEAD:refs/heads/$ticket_branch"
+# Even a fast-forwardable remote ticket branch belongs to a previous dispatch.
+# Keep its SHA and make the rejected local commit available for recovery.
+published_sha="$(git -C "$runner_repo" rev-parse refs/remotes/origin/main)"
+git -C "$runner_repo" push -q origin "$published_sha:refs/heads/$ticket_branch"
 TICKET_EVENT_KEY=ticket:published CODEX_FIXTURE_CHANGE=commit run_ticket "$TEST_ROOT/bin/codex-fixture" 20
-grep -Eq 'fetch first|non-fast-forward' "$TEST_ROOT/ticket-output"
+grep -Fq 'stale info' "$TEST_ROOT/ticket-output"
 generated_file="$(find "$runner_worktrees" -name generated.txt -print -quit)"
 recovered_clone="$(dirname "$generated_file")"
 recovered_sha="$(git -C "$recovered_clone" rev-parse HEAD)"
