@@ -1,6 +1,6 @@
 # API·데이터 계약
 
-## 데이터 (Flyway V5)
+## 데이터 (Flyway V5 `ai_call_log`, V6 `app_user.role`)
 
 `ai_call_log`
 
@@ -35,7 +35,7 @@
 | `jdsnack.ai-cost.krw-per-usd` | 없음 | 원화 환산 환율. 없으면 원화 미표시 |
 | `jdsnack.ai-cost.log-retention-days` | 90 | 로그 보관 기간 |
 
-`gemini-2.5-flash` 단가 기본값은 구현 시점의 Google 공식 가격 페이지 값으로 채우고 출처 URL과 확인 날짜를 주석으로 남긴다.
+모델명에 점이 있어 실제 키는 `jdsnack.ai-cost.prices.[gemini-2.5-flash].input-per-million-usd`처럼 대괄호로 쓴다. `gemini-2.5-flash` 기본값은 입력 0.30, 캐시 입력 0.03, 출력 2.50 USD per 1M(https://ai.google.dev/gemini-api/docs/pricing Standard 유료 등급, 2026-12-03 확인)이며 `application.properties`에 출처를 주석으로 남겼다. 환율은 `JDSNACK_AI_COST_KRW_PER_USD`, 보관 기간은 `JDSNACK_AI_COST_LOG_RETENTION_DAYS`로 바꾼다.
 
 비용 계산: `((prompt - cached) × input + cached × cachedInput + (output + thinking) × output단가) / 1,000,000`. 토큰이 null이면 0으로 본다.
 
@@ -63,4 +63,4 @@
 
 ## 보관 정리
 
-`@Scheduled` 작업이 매일 1회 `created_at < now - retentionDays`인 행을 삭제한다.
+`@Scheduled` 작업이 매일 04:30 KST(`jdsnack.ai-cost.log-retention-cron`)에 `created_at < now - retentionDays`인 행을 삭제한다. `created_at`은 JVM 시간대와 무관하게 UTC 벽시계 값으로 저장하고, 관리자 API가 Asia/Seoul로 변환해 `+09:00` 시각으로 응답한다.
