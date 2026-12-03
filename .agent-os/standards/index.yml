@@ -69,6 +69,9 @@ documents:
     - .agent-os/operations/worker-backends.md
     - backends.json
     - scripts/smoke-test.sh
+    - scripts/real-url-e2e.sh
+    - scripts/real-url-e2e-test.sh
+    - scripts/real-url-e2e-cases.json
     - scripts/google-test.sh
     - scripts/check-ai-readiness.py
     - scripts/README.md
@@ -99,8 +102,7 @@ documents:
     - scripts/autonomous-spec-loop.sh
     - scripts/autonomous-spec-loop-test.sh
     - .github/workflows/autonomous-loop.yml
-active_specs:
-  - .agent-os/specs/2026-11-27-ui-redesign
+active_specs: []
 # 상세 pending Spec을 미리 만들지 않는다. 후보는 제품 백로그에만 둔다.
 pending_specs: []
 candidate_backlog: .agent-os/product/spec-backlog.md

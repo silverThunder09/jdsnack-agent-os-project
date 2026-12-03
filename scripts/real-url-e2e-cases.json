@@ -1,0 +1,21 @@
+[
+  {
+    "id": "wanted-text",
+    "url": "https://www.wanted.co.kr/wd/400228",
+    "sourceSite": "wanted",
+    "minChars": 500,
+    "mustContain": ["주요업무", "자격요건"]
+  },
+  {
+    "id": "saramin-text",
+    "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=list&rec_idx=55162648",
+    "sourceSite": "saramin",
+    "minChars": 500
+  },
+  {
+    "id": "jobkorea-detail",
+    "url": "https://www.jobkorea.co.kr/Recruit/GI_Read/48881958",
+    "sourceSite": "jobkorea",
+    "minChars": 300
+  }
+]

@@ -61,6 +61,20 @@ docker compose -f compose.local.yaml down
 - 실패 원인이 문서-구현 불일치면 spec 문서를 먼저 갱신한다.
 - compose 기반 스모크 환경에서는 백엔드를 `fixture` 모드로 올린다.
 
+## 실제 공고 URL e2e
+
+CI smoke와 Playwright smoke는 fixture·route mock만 쓰므로 실제 채용 사이트 구조 변경이나 실제 Gemini OCR 실패를 잡지 못합니다. 이를 막기 위해 리뷰 PASS 뒤, 자동 머지 전에 실제 공고 URL e2e를 실행합니다.
+
+- 실행 위치: `codex-branch-review.yml`의 `real_url_e2e` job. `[self-hosted, jdsnack]` 로컬 runner에서 리뷰한 PR head를 별도 worktree로 checkout합니다. 스크립트와 케이스 목록은 trusted base의 것을 사용합니다.
+- 실행 조건: 리뷰 PASS 4점 이상이고 review check 게시가 성공한 경우. PR에 JD 추출 패키지(`backend/src/main/java/com/jdsnack/jd/`) 변경이 없으면 건너뛰고 통과합니다.
+- 내용: [scripts/real-url-e2e.sh](../../scripts/real-url-e2e.sh)가 PR head 백엔드 jar를 빌드해 임시 포트(기본 18080)로 띄우고, [scripts/real-url-e2e-cases.json](../../scripts/real-url-e2e-cases.json)의 원티드·사람인·잡코리아 실제 공고로 `/api/jd/fetch`를 호출합니다. 성공 여부, `sourceSite`, 본문 최소 길이, 필수 문구, 허용 `fetchMode`를 확인합니다.
+- Gemini 호출: 백엔드는 분석 `stub` 모드로 띄우므로 매칭 분석 호출은 없습니다. Gemini는 공고 본문이 이미지라 OCR 폴백이 일어날 때만, 공고 1건당 이미지 수(최대 10장)만큼 호출됩니다. 텍스트 공고만 있는 케이스 목록은 정상 추출 시 호출이 없습니다.
+- 비밀값: runner의 로컬 env 파일 경로를 저장소 변수 `JDSNACK_REAL_E2E_ENV_FILE`로 지정합니다. `GEMINI_API_KEY`는 백엔드 프로세스에만 전달하고 로그에 출력하지 않습니다. 키가 없으면 건너뛰지 않고 실패합니다.
+- runner 전제: Git Bash, `jq`, `curl`, JDK 17.
+- 결과: step summary에 케이스별 결과표(본문 원문 제외)를 남깁니다. 하나라도 실패하면 `queue_squash`가 실행되지 않습니다.
+- 케이스 관리: 공고가 마감·삭제되면 실패하므로 `real-url-e2e-cases.json`의 URL을 살아 있는 공고로 교체합니다. 이미지형 공고 OCR을 고정하려면 해당 케이스에 `"fetchModes": ["image-ocr"]`를 둡니다.
+- 로컬 수동 실행: 실행 중인 백엔드에는 `bash scripts/real-url-e2e.sh --base-url http://localhost:8080`, PR checkout에는 `bash scripts/real-url-e2e.sh --worktree . --env-file .env`를 사용합니다. Claude 폴백 등 자동 리뷰를 거치지 않는 PR도 PR 생성 전에 이 명령을 실행하고 결과표를 PR 본문에 남깁니다.
+
 ## 향후 확장
 
 - Playwright smoke를 CI 필수 체크로 승격

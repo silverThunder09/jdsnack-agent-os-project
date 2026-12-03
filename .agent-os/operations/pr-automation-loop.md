@@ -30,7 +30,7 @@ JDSnack 기능 구현 해줘.
 - **Feature 완료**: 마지막 티켓과 전체 수용 기준이 통과한 PR을 main에 반영하면 `autonomous-loop.yml`이 완료 Spec을 archive하고 `active_specs`를 비운 뒤 `spec-queue.json`의 첫 eligible 후보를 자동 승격합니다. Windows self-hosted runner에서는 checkout 직후 추적된 `.sh` 파일 목록을 NUL 구분으로 읽어 PowerShell로 LF로 정규화하고, PowerShell이 Windows 경로 구분자를 정규화하고 `wsl.exe wslpath`로 runner 경로를 변환한 뒤 Bash coordinator를 호출합니다. 이 워크플로의 `main` push trigger는 `.agent-os/standards/index.yml`, `.agent-os/product/spec-queue.json`, `.agent-os/specs/**/plan.md` 변경 경로로 한정해 Feature 티켓 진행과 큐 상태 변경만 확인합니다. 자동 판정 가능한 후보가 없을 때는 정책대로 `needs-human`으로 중단합니다.
 - **Spec 순환**: Codex가 자동 승격된 후보의 문서 필수 세트와 traceability를 생성·검증한 뒤 Spec promotion PR을 만들고, 통과하면 T1을 Codex에 디스패치합니다. 한 시점에 active Spec은 하나만 유지합니다.
 - 변경요청(`리뷰 반려: <branch>` 또는 `리뷰 후속: <branch>` 이슈)이 있으면 같은 `codex/*` 브랜치에서 반영합니다.
-- **PR 리뷰-머지 루프는 GitHub 이벤트로 기동합니다.** [.github/workflows/codex-branch-review.yml](../../.github/workflows/codex-branch-review.yml)은 `PR CI Router` 성공 이벤트 뒤에 리뷰를 시작하고 trusted base만 checkout하며 PR head는 실행하지 않습니다. 현재 설정된 Codex가 PR diff와 검토 기준만 받아 저장소 밖의 빈 작업공간에서 도구 없이 리뷰합니다. Claude가 기본 reviewer일 때 실행 불가·누락·형식 오류는 Codex로 넘기며, Codex의 실행 실패나 잘못된 결과는 `needs-human`으로 중단합니다. PASS와 4점 이상, Validate PR contract, PR CI Gate, 현재 head의 모든 branch-required check를 확인합니다. 위험도는 라벨만 정하며 사람 승인 수를 추가하지 않습니다. approval job은 최신 base/head SHA, review check, 필수 check, 미해결 변경요청 부재를 다시 확인한 뒤 Squash auto-merge를 큐에 넣습니다. 경로 라우터가 생략한 체크는 PR CI Gate가 통과했을 때 허용합니다.
+- **PR 리뷰-머지 루프는 GitHub 이벤트로 기동합니다.** [.github/workflows/codex-branch-review.yml](../../.github/workflows/codex-branch-review.yml)은 `PR CI Router` 성공 이벤트 뒤에 리뷰를 시작하고 trusted base만 checkout하며 PR head는 실행하지 않습니다. 현재 설정된 Codex가 PR diff와 검토 기준만 받아 저장소 밖의 빈 작업공간에서 도구 없이 리뷰합니다. Claude가 기본 reviewer일 때 실행 불가·누락·형식 오류는 Codex로 넘기며, Codex의 실행 실패나 잘못된 결과는 `needs-human`으로 중단합니다. PASS와 4점 이상, Validate PR contract, PR CI Gate, 현재 head의 모든 branch-required check를 확인합니다. 위험도는 라벨만 정하며 사람 승인 수를 추가하지 않습니다. 리뷰 PASS 뒤에는 `real_url_e2e` job이 같은 self-hosted runner에서 리뷰한 PR head를 별도 worktree로 띄우고 실제 공고 URL e2e([실제 공고 URL e2e](browser-smoke-checks.md#실제-공고-url-e2e))를 실행합니다. JD 추출 패키지(`backend/src/main/java/com/jdsnack/jd/`) 변경이 없으면 건너뛰고 통과합니다. 이 job이 성공해야 approval job이 실행되며, approval job은 최신 base/head SHA, review check, 필수 check, 미해결 변경요청 부재를 다시 확인한 뒤 Squash auto-merge를 큐에 넣습니다. 실제 URL e2e가 실패하면 머지 큐에 넣지 않고, 공고 만료·사이트 차단·러너 설정 문제처럼 코드로 고칠 수 없는 실패는 `needs-human`으로 멈춥니다. 경로 라우터가 생략한 체크는 PR CI Gate가 통과했을 때 허용합니다.
 - 리뷰 결과는 [review-routing.md](review-routing.md)의 고정 위험도 산식과 Security·Performance·Test Coverage·Architecture 라벨을 사용합니다. PASS는 요약·점수·위험도·head SHA를 PR 코멘트로 공개하고 라벨을 붙입니다. `dryRun=false`이며 모든 위험도에서 PASS 4점 이상과 현재 필수 게이트 통과 시 동일하게 auto-merge를 허용합니다. GitHub branch protection에 실제 설정된 승인과 check-provider 조건은 그대로 존중합니다.
 - Windows self-hosted runner에서는 Git Bash의 `C:\...` 임시 스크립트 경로 변환 문제가 생길 수 있으므로 review step은 Windows PowerShell로 실행하고, Claude 절차 파일과 fallback script는 trusted base의 `$GITHUB_WORKSPACE`에서 해석합니다. PR head는 파일로 checkout하지 않고 검증된 base/head SHA의 diff만 evidence로 전달합니다. PR Review는 runner에 로그인된 `gh` 계정을 사용하며, workflow가 `gh api user`와 `github.repository_owner` 일치를 먼저 확인합니다. Actions 기본 `github.token`을 `GH_TOKEN`으로 주입하지 않습니다.
 - Windows self-hosted runner의 PR feedback detector는 PowerShell에서 `jq.exe`를 찾아 `GITHUB_PATH`에 추가한 뒤 공백이 없는 8.3 절대 경로 `C:\PROGRA~1\Git\bin\bash.exe`로 Git Bash를 명시적으로 실행합니다. Git Bash가 runner의 Chocolatey 경로를 자동 상속하지 않을 수 있기 때문입니다. `.gitattributes`의 `*.sh text eol=lf`를 적용합니다. autonomous loop는 `JQ_BIN`·`GH_BIN`·`PYTHON_BIN`·`CODEX_BIN`으로 런타임 의존성을 주입할 수 있으며, 누락 시 구조화된 `needs_human` 결과를 출력합니다.
@@ -142,7 +142,8 @@ resume_phase: test
 4. 관련 로컬 테스트를 통과시킵니다.
 5. 현재 기획 스레드에서 변경 범위와 테스트 결과를 확인합니다.
 6. 커밋 후 PR을 생성합니다.
-7. configured reviewer의 PASS 4점 이상과 필수 게이트를 통과하면 trusted approval job이 자동 병합을 큐에 넣습니다.
+7. configured reviewer의 PASS 4점 이상과 필수 게이트를 통과하면 실제 공고 URL e2e를 실행합니다.
+8. 실제 공고 URL e2e가 통과하면 trusted approval job이 자동 병합을 큐에 넣습니다.
 
 ## `High-risk` 흐름
 
@@ -155,7 +156,7 @@ resume_phase: test
 7. PR 검사 또는 리뷰가 실패하면 GitHub Issue를 생성합니다.
 8. Issue를 기준으로 같은 브랜치에서 수정합니다.
 9. 다시 테스트하고 자체 리뷰를 반복합니다.
-10. PASS 4점 이상과 필수 게이트가 통과하면 trusted approval job이 Squash auto-merge를 큐에 넣습니다. 위험도만으로 사람 승인을 추가하지 않습니다.
+10. PASS 4점 이상과 필수 게이트, 실제 공고 URL e2e가 통과하면 trusted approval job이 Squash auto-merge를 큐에 넣습니다. 위험도만으로 사람 승인을 추가하지 않습니다.
 11. `main`에 반영되면 GitHub Actions가 최종 워크플로우를 실행합니다.
 
 ## 변경 범위별 확인 기준

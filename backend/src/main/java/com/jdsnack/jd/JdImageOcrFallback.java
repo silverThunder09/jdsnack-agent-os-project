@@ -13,9 +13,11 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Optional image fallback for supported job boards. It owns source-specific
@@ -27,6 +29,9 @@ final class JdImageOcrFallback {
     private static final int MAX_IMAGE_BODY_LENGTH = 8 * 1024 * 1024;
     private static final int MAX_IMAGE_REDIRECTS = 3;
     private static final String IMAGE_OCR_FETCH_MODE = "image-ocr";
+    private static final int MAX_OCR_IMAGES = 10;
+    private static final long MAX_TOTAL_IMAGE_BYTES = 24L * 1024 * 1024;
+    private static final long MIN_CONTENT_IMAGE_AREA = 200L * 200;
     private static final List<String> SARAMIN_IMAGE_CONTAINER_SELECTORS = List.of(
             ".user_content",
             ".wrap_jv_cont",
@@ -37,6 +42,7 @@ final class JdImageOcrFallback {
             ".jobkorea-job-description",
             "[data-jobkorea-description]"
     );
+    private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private static final List<String> WANTED_IMAGE_CONTAINER_SELECTORS = List.of(
             "main article[class*=JobDescription]",
             "section[class*=descriptionWrapper] article"
@@ -57,63 +63,109 @@ final class JdImageOcrFallback {
             return Optional.empty();
         }
 
-        Optional<ImageCandidate> candidate = findImageCandidate(fetchedPages, sourceSite);
-        if (candidate.isEmpty()) {
+        List<ImageCandidate> candidates = findImageCandidates(fetchedPages, sourceSite);
+        if (candidates.isEmpty()) {
             return Optional.empty();
         }
 
-        try {
-            Optional<DownloadedImage> image = downloadImage(candidate.get().uri(), sourceSite);
-            if (image.isEmpty()) {
+        List<String> texts = new ArrayList<>();
+        long totalBytes = 0;
+        for (ImageCandidate candidate : candidates) {
+            try {
+                Optional<DownloadedImage> image = downloadImage(candidate.uri(), sourceSite);
+                if (image.isEmpty()) {
+                    continue;
+                }
+                totalBytes += image.get().bytes().length;
+                if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+                    break;
+                }
+                String text = htmlExtractor.normalizeOcrText(
+                        imageOcr.extractText(image.get().bytes(), image.get().mimeType())
+                );
+                if (!text.isBlank()) {
+                    texts.add(text);
+                }
+            } catch (IOException | RuntimeException exception) {
+                // One unreadable image must not discard the text read from the others.
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
                 return Optional.empty();
             }
+        }
 
-            String jdText = htmlExtractor.normalizeOcrText(
-                    imageOcr.extractText(image.get().bytes(), image.get().mimeType())
-            );
-            if (!htmlExtractor.isValidOcrText(jdText)) {
-                return Optional.empty();
-            }
-            if ("wanted".equals(sourceSite) && !WantedJdSourceAdapter.hasJobSections(jdText)) {
-                return Optional.empty();
-            }
-
-            return Optional.of(new JdFetchResponse(
-                    jdText,
-                    jdUrl,
-                    candidate.get().title(),
-                    IMAGE_OCR_FETCH_MODE,
-                    sourceSite
-            ));
-        } catch (IOException | RuntimeException exception) {
-            return Optional.empty();
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
+        String jdText = String.join("\n", texts);
+        if (!htmlExtractor.isValidOcrText(jdText)) {
             return Optional.empty();
         }
+        if ("wanted".equals(sourceSite) && !WantedJdSourceAdapter.hasJobSections(jdText)) {
+            return Optional.empty();
+        }
+
+        return Optional.of(new JdFetchResponse(
+                jdText,
+                jdUrl,
+                candidates.get(0).title(),
+                IMAGE_OCR_FETCH_MODE,
+                sourceSite
+        ));
     }
 
-    private Optional<ImageCandidate> findImageCandidate(List<FetchedHtml> fetchedPages, String sourceSite) {
-        List<String> selectors = imageContainerSelectors(sourceSite);
-        if (selectors.isEmpty()) {
-            return Optional.empty();
-        }
-
+    /**
+     * Returns the description images of the page holding the best-scored image, in document order.
+     * Posting bodies are often split into one image per section, so every such image is read.
+     */
+    private List<ImageCandidate> findImageCandidates(List<FetchedHtml> fetchedPages, String sourceSite) {
         List<ImageCandidate> candidates = new ArrayList<>();
         for (int pageIndex = 0; pageIndex < fetchedPages.size(); pageIndex++) {
             FetchedHtml page = fetchedPages.get(pageIndex);
-            int candidatePageIndex = pageIndex;
+            List<String> selectors = imageContainerSelectors(sourceSite, page.uri());
+            if (selectors.isEmpty()) {
+                continue;
+            }
+            String imageSelector = String.join(", ", selectors.stream().map(selector -> selector + " img[src]").toList());
             Document document = Jsoup.parse(page.html(), page.uri().toString());
             String title = extractPageTitle(document);
-            for (String selector : selectors) {
-                for (Element image : document.select(selector + " img[src]")) {
-                    resolveImageUri(page.uri(), image.attr("src")).ifPresent(uri -> candidates.add(
-                            new ImageCandidate(uri, title, imageScore(image, candidatePageIndex))
-                    ));
-                }
+            for (Element image : document.select(imageSelector)) {
+                int candidatePageIndex = pageIndex;
+                resolveImageUri(page.uri(), image.attr("src")).ifPresent(uri -> candidates.add(
+                        new ImageCandidate(uri, title, imageScore(image, candidatePageIndex),
+                                candidatePageIndex, isDecorative(image))
+                ));
             }
         }
-        return candidates.stream().max(Comparator.comparingLong(ImageCandidate::score));
+        Optional<ImageCandidate> best = candidates.stream().max(Comparator.comparingLong(ImageCandidate::score));
+        if (best.isEmpty()) {
+            return List.of();
+        }
+
+        List<ImageCandidate> selected = new ArrayList<>();
+        Set<URI> seen = new HashSet<>();
+        for (ImageCandidate candidate : candidates) {
+            if (candidate.pageIndex() != best.get().pageIndex()
+                    || (candidate.decorative() && candidate != best.get())
+                    || !seen.add(candidate.uri())) {
+                continue;
+            }
+            selected.add(candidate);
+            if (selected.size() == MAX_OCR_IMAGES) {
+                break;
+            }
+        }
+        if (!selected.contains(best.get())) {
+            selected.set(selected.size() - 1, best.get());
+        }
+        return selected;
+    }
+
+    /** Images declared smaller than an icon or banner strip are logos and dividers, not posting text. */
+    private boolean isDecorative(Element image) {
+        String width = image.attr("width").replaceAll("[^0-9]", "");
+        String height = image.attr("height").replaceAll("[^0-9]", "");
+        if (width.isBlank() || height.isBlank()) {
+            return false;
+        }
+        return positiveDimension(image, "width") * positiveDimension(image, "height") < MIN_CONTENT_IMAGE_AREA;
     }
 
     private Optional<URI> resolveImageUri(URI pageUri, String source) {
@@ -302,6 +354,15 @@ final class JdImageOcrFallback {
         return false;
     }
 
+    private List<String> imageContainerSelectors(String sourceSite, URI pageUri) {
+        if ("jobkorea".equals(sourceSite) && pageUri != null
+                && JOBKOREA_DETAIL_PATH.equalsIgnoreCase(pageUri.getPath())) {
+            // The GI_Read_Comt_Ifrm document contains only the posting body.
+            return List.of("body");
+        }
+        return imageContainerSelectors(sourceSite);
+    }
+
     private List<String> imageContainerSelectors(String sourceSite) {
         if ("saramin".equals(sourceSite)) {
             return SARAMIN_IMAGE_CONTAINER_SELECTORS;
@@ -375,7 +436,7 @@ final class JdImageOcrFallback {
         return value == null ? "" : value.replaceAll("\\s+", " ").trim();
     }
 
-    private record ImageCandidate(URI uri, String title, long score) {
+    private record ImageCandidate(URI uri, String title, long score, int pageIndex, boolean decorative) {
     }
 
     private record DownloadedImage(byte[] bytes, String mimeType) {

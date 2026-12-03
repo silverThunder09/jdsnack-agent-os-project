@@ -84,6 +84,126 @@ class JdFetchImageOcrTest {
     }
 
     @Test
+    void multiImagePostingReadsEveryContentImageInDocumentOrder() throws Exception {
+        String html = """
+                <html><head><title>백엔드 개발자 채용</title></head><body>
+                  <div class="user_content">
+                    <img src="/images/logo.png" width="120" height="40">
+                    <img src="/images/01_role.png" width="860" height="1200">
+                    <img src="/images/02_requirements.png" width="860" height="1600">
+                    <img src="/images/03_benefits.png">
+                  </div>
+                </body></html>
+                """;
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(ocr.isAvailable()).thenReturn(true);
+        when(ocr.extractText(any(), any())).thenAnswer(invocation -> switch (((byte[]) invocation.getArgument(0))[0]) {
+            case 1 -> "주요업무 Java Spring Boot 기반 API를 개발하고 운영합니다.";
+            case 2 -> "자격요건 테스트 자동화와 장애 대응 경험이 필요합니다.";
+            case 3 -> "복리후생 점심 식대와 교육비를 지원합니다.";
+            default -> "로고";
+        });
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    String path = request.uri().getPath();
+                    if (path.endsWith("01_role.png")) {
+                        return imageResponse("image/png", new byte[]{1}, request.uri());
+                    }
+                    if (path.endsWith("02_requirements.png")) {
+                        return imageResponse("image/png", new byte[]{2}, request.uri());
+                    }
+                    if (path.endsWith("03_benefits.png")) {
+                        return imageResponse("image/png", new byte[]{3}, request.uri());
+                    }
+                    if (path.endsWith(".png")) {
+                        return imageResponse("image/png", new byte[]{9}, request.uri());
+                    }
+                    return htmlResponse(html, URI.create(JOB_URL));
+                });
+
+        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(new JdFetchRequest(JOB_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("image-ocr");
+        assertThat(result.jdText()).isEqualTo(
+                "주요업무 Java Spring Boot 기반 API를 개발하고 운영합니다.\n"
+                        + "자격요건 테스트 자동화와 장애 대응 경험이 필요합니다.\n"
+                        + "복리후생 점심 식대와 교육비를 지원합니다.");
+        verify(ocr, never()).extractText(new byte[]{9}, "image/png");
+    }
+
+    @Test
+    void multiImagePostingKeepsTextWhenOneImageFails() throws Exception {
+        String html = """
+                <html><head><title>백엔드 개발자 채용</title></head><body>
+                  <div class="user_content">
+                    <img src="/images/01_role.png" width="860" height="1200">
+                    <img src="/images/02_broken.png" width="860" height="1200">
+                    <img src="/images/03_requirements.png" width="860" height="1200">
+                  </div>
+                </body></html>
+                """;
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(ocr.isAvailable()).thenReturn(true);
+        when(ocr.extractText(any(), any())).thenAnswer(invocation -> ((byte[]) invocation.getArgument(0))[0] == 1
+                ? "주요업무 Java Spring Boot 기반 API를 개발하고 운영합니다."
+                : "자격요건 테스트 자동화와 장애 대응 경험이 필요합니다.");
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    String path = request.uri().getPath();
+                    if (path.endsWith("01_role.png")) {
+                        return imageResponse("image/png", new byte[]{1}, request.uri());
+                    }
+                    if (path.endsWith("02_broken.png")) {
+                        return imageResponse("text/html", new byte[]{0}, request.uri());
+                    }
+                    if (path.endsWith("03_requirements.png")) {
+                        return imageResponse("image/png", new byte[]{3}, request.uri());
+                    }
+                    return htmlResponse(html, URI.create(JOB_URL));
+                });
+
+        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(new JdFetchRequest(JOB_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("image-ocr");
+        assertThat(result.jdText()).isEqualTo(
+                "주요업무 Java Spring Boot 기반 API를 개발하고 운영합니다.\n"
+                        + "자격요건 테스트 자동화와 장애 대응 경험이 필요합니다.");
+        verify(ocr, times(2)).extractText(any(), any());
+    }
+
+    @Test
+    void multiImagePostingStopsAtTenImages() throws Exception {
+        StringBuilder images = new StringBuilder();
+        for (int index = 0; index < 12; index++) {
+            images.append("<img src=\"/images/part-").append(index).append(".png\" width=\"860\" height=\"1200\">");
+        }
+        String html = "<html><head><title>백엔드 개발자 채용</title></head><body><div class=\"user_content\">"
+                + images + "</div></body></html>";
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(ocr.isAvailable()).thenReturn(true);
+        when(ocr.extractText(any(), any())).thenReturn(OCR_TEXT);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    if (request.uri().getPath().endsWith(".png")) {
+                        return imageResponse("image/png", new byte[]{1}, request.uri());
+                    }
+                    return htmlResponse(html, URI.create(JOB_URL));
+                });
+
+        new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOB_URL));
+
+        verify(ocr, times(10)).extractText(any(), any());
+    }
+
+    @Test
     void jobKoreaImageOnlyPostingUsesSourceSpecificOcrAndPreservesMetadata() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
@@ -111,6 +231,88 @@ class JdFetchImageOcrTest {
         verify(httpClient, times(2)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
         assertThat(requestCaptor.getAllValues().get(1).uri())
                 .isEqualTo(URI.create("https://img.jobkorea.co.kr/job-description/backend-engineer.png"));
+    }
+
+    @Test
+    void jobKoreaPostingReadsDetailIframeTextInsteadOfOuterSummary() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> jobKoreaPage(invocation.getArgument(0),
+                        "jd/fixtures/jobkorea-gi-read-main.html", "jd/fixtures/jobkorea-gi-read-detail-text.html"));
+
+        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("static-html");
+        assertThat(result.sourceSite()).isEqualTo("jobkorea");
+        assertThat(result.sourceUrl()).isEqualTo(JOBKOREA_URL);
+        assertThat(result.title()).isEqualTo("플랫폼 백엔드 개발자 모집 | 잡코리아");
+        assertThat(result.jdText())
+                .contains("[주요업무]", "플랫폼 백엔드 API를 설계하고 운영합니다.", "[자격요건]",
+                        "RDBMS 설계와 SQL 튜닝 경험", "[우대사항]", "Kafka 등 메시지 큐 운영 경험",
+                        "[전형절차]", "서류전형 - 1차 면접 - 2차 면접 - 최종합격")
+                .doesNotContain("요약정보");
+        var requestCaptor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, times(2)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
+        HttpRequest detailRequest = requestCaptor.getAllValues().get(1);
+        assertThat(detailRequest.uri().getHost()).isEqualTo("www.jobkorea.co.kr");
+        assertThat(detailRequest.uri().getPath()).isEqualTo("/Recruit/GI_Read_Comt_Ifrm");
+        assertThat(detailRequest.uri().getQuery()).startsWith("Gno=777777");
+        assertThat(detailRequest.headers().firstValue("Referer")).contains(JOBKOREA_URL);
+        verify(ocr, never()).extractText(any(), any());
+    }
+
+    @Test
+    void jobKoreaImageDetailIframeIsReadByOcrBeforeOuterSummary() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(ocr.isAvailable()).thenReturn(true);
+        when(ocr.extractText(any(), any())).thenReturn(OCR_TEXT);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    if ("file2.jobkorea.co.kr".equals(request.uri().getHost())) {
+                        return imageResponse("image/png", new byte[]{6, 6, 6}, request.uri());
+                    }
+                    return jobKoreaPage(request,
+                            "jd/fixtures/jobkorea-gi-read-main.html", "jd/fixtures/jobkorea-gi-read-detail-images.html");
+                });
+
+        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("image-ocr");
+        assertThat(result.sourceSite()).isEqualTo("jobkorea");
+        assertThat(result.jdText()).isEqualTo(OCR_TEXT);
+        verify(ocr).extractText(new byte[]{6, 6, 6}, "image/png");
+        var requestCaptor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, times(3)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
+        assertThat(requestCaptor.getAllValues().get(2).uri())
+                .isEqualTo(URI.create("https://file2.jobkorea.co.kr/Net/Mng/DownImage/CorpEditor?file_No=1660560"));
+    }
+
+    @Test
+    void jobKoreaIgnoresDetailIframeForAnotherPostingOrHost() throws Exception {
+        for (String iframeSource : List.of(
+                "/Recruit/GI_Read_Comt_Ifrm?Gno=123&amp;blnKeepInLink=0",
+                "https://evil.example.com/Recruit/GI_Read_Comt_Ifrm?Gno=777777",
+                "https://www.jobkorea.co.kr/Recruit/Other?Gno=777777")) {
+            HttpClient httpClient = mock(HttpClient.class);
+            String mainHtml = fixture("jd/fixtures/jobkorea-gi-read-main.html")
+                    .replace("/Recruit/GI_Read_Comt_Ifrm?Gno=777777&amp;blnKeepInLink=0&amp;rPageCode=", iframeSource);
+            when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                    .thenAnswer(invocation -> htmlResponse(mainHtml, URI.create(JOBKOREA_URL)));
+
+            try {
+                new JdFetchService(httpClient, new JdHtmlExtractor(), mock(JdImageOcr.class))
+                        .fetch(new JdFetchRequest(JOBKOREA_URL));
+            } catch (ApiException ignored) {
+                // The outer page alone may not pass the JD quality check; only the request count matters.
+            }
+
+            verify(httpClient, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        }
     }
 
     @Test
@@ -496,6 +698,14 @@ class JdFetchImageOcrTest {
             return imageResponse(mimeType, bytes, request.uri());
         }
         return htmlResponse(IMAGE_HTML, URI.create(JOB_URL));
+    }
+
+    private HttpResponse<InputStream> jobKoreaPage(HttpRequest request, String mainFixture, String detailFixture)
+            throws Exception {
+        if ("/Recruit/GI_Read_Comt_Ifrm".equals(request.uri().getPath())) {
+            return htmlResponse(fixture(detailFixture), request.uri());
+        }
+        return htmlResponse(fixture(mainFixture), URI.create(JOBKOREA_URL));
     }
 
     private String imageHtml(String source) {

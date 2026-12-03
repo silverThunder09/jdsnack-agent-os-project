@@ -17,6 +17,7 @@
 - `pre-push-git-invocation-test.sh`: 로컬 bare remote에 대한 실제 `git push --dry-run`으로 hook 인자와 ref stdin 전달을 검증합니다.
 - `review-risk.ps1`: PR 위험도 점수, 보호 정책, Security/Performance/Test Coverage/Architecture 라우팅을 결정론적으로 계산합니다.
 - `smoke-test.sh`: 실행 중인 서비스의 기본 API smoke test를 수행합니다.
+- `real-url-e2e.sh`: 리뷰 PASS 뒤 자동 머지 전에 PR head 백엔드를 띄우고 `real-url-e2e-cases.json`의 실제 공고 URL로 `/api/jd/fetch`를 검증합니다. `real-url-e2e-test.sh`가 mock 서버로 판정 계약을 확인합니다.
 - `pr-review-gate.sh`: PR 리뷰 게이트 결과를 확인합니다.
 - `review-backend-fallback.ps1`: Claude review backend 장애 시 Codex read-only reviewer로 위임하고 결과를 보호 규칙에 맞게 반영합니다.
 - `../.github/workflows/pr-ci-router.yml`: PR 변경 경로에 맞는 CI만 선택적으로 실행합니다.

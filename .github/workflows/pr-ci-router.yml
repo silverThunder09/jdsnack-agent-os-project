@@ -56,6 +56,9 @@ jobs:
             workflow:
               - '.github/workflows/**'
               - 'scripts/codex-branch-review-workflow-test.sh'
+              - 'scripts/real-url-e2e.sh'
+              - 'scripts/real-url-e2e-test.sh'
+              - 'scripts/real-url-e2e-cases.json'
               - 'scripts/review-backend-fallback.ps1'
 
   pr_contract:
