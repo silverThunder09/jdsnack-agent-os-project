@@ -97,12 +97,39 @@ jobs:
           if (-not [string]::IsNullOrWhiteSpace($ghPath)) {
             $wslGhPath = Convert-ToWslPath $ghPath
           }
-          # Codex handles Spec planning and ticket implementation in the WSL coordinator.
-          # Pass its exact Windows-installed path for the same reason as GitHub CLI.
-          $codexPath = (Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          $codexPath = $env:JDSNACK_CODEX_BIN
+          $codexSource = 'JDSNACK_CODEX_BIN'
+          if (-not [string]::IsNullOrWhiteSpace($codexPath)) {
+            if ($codexPath -notmatch '^(?:[A-Za-z]:[\\/]|\\\\)' -or
+                [System.IO.Path]::GetExtension($codexPath) -ine '.exe' -or
+                -not (Test-Path -LiteralPath $codexPath -PathType Leaf)) {
+              Write-Warning "JDSNACK_CODEX_BIN must point to an existing Windows .exe: $codexPath"
+              Write-Output '{"status":"needs_human","reason":"invalid_jdsnack_codex_bin"}'
+              exit 20
+            }
+          } else {
+            $codexPath = (Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+            $codexSource = 'Windows PATH'
+            if ([string]::IsNullOrWhiteSpace($codexPath)) {
+              $localAppData = $env:LOCALAPPDATA
+              if ([string]::IsNullOrWhiteSpace($localAppData)) {
+                $localAppData = [Environment]::GetFolderPath('LocalApplicationData')
+              }
+              if (-not [string]::IsNullOrWhiteSpace($localAppData)) {
+                $installedCodex = Join-Path $localAppData 'Programs/OpenAI/Codex/bin/codex.exe'
+                if (Test-Path -LiteralPath $installedCodex -PathType Leaf) {
+                  $codexPath = $installedCodex
+                  $codexSource = 'LocalApplicationData'
+                }
+              }
+            }
+          }
           $wslCodexPath = ''
           if (-not [string]::IsNullOrWhiteSpace($codexPath)) {
             $wslCodexPath = Convert-ToWslPath $codexPath
+            Write-Host "Codex CLI ($codexSource): $codexPath -> $wslCodexPath"
+          } else {
+            Write-Warning 'Windows Codex CLI was not found via JDSNACK_CODEX_BIN, PATH, or LocalApplicationData. The coordinator will check WSL PATH before dispatch.'
           }
           $env:GH_BIN = $wslGhPath
           $env:CODEX_BIN = $wslCodexPath

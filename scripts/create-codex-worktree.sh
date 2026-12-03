@@ -4,15 +4,15 @@ set -euo pipefail
 REPO_ROOT="${REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
 BRANCH=""
 WORKTREE=""
-CODEX_WINDOWS_WORKTREE="${CODEX_WINDOWS_WORKTREE:-false}"
+STANDALONE="${CODEX_WINDOWS_WORKTREE:-false}"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/create-codex-worktree.sh --branch codex/...|automation/spec-... --worktree PATH
+Usage: scripts/create-codex-worktree.sh --branch codex/...|automation/spec-... --worktree PATH [--standalone]
 
 Fetches origin/main and creates a new Codex worktree from that exact remote base.
-The branch must not already exist. Windows Codex uses a standalone clone so its
-Git metadata remains readable outside WSL.
+Use --standalone to keep the branch and Git metadata in a separate clone.
+Without --standalone, the branch must not already exist in the source repository.
 USAGE
 }
 
@@ -50,6 +50,10 @@ while [ "$#" -gt 0 ]; do
             WORKTREE="$2"
             shift 2
             ;;
+        --standalone)
+            STANDALONE=true
+            shift
+            ;;
         --help|-h)
             usage
             exit 0
@@ -77,7 +81,7 @@ if [ -e "$WORKTREE" ] && [ "$(find "$WORKTREE" -mindepth 1 -maxdepth 1 -print -q
     fail "worktree path is not empty: $WORKTREE"
 fi
 
-if [ "$CODEX_WINDOWS_WORKTREE" = true ]; then
+if [ "$STANDALONE" = true ]; then
     origin_url="$(git -C "$REPO_ROOT" remote get-url origin 2>/dev/null || true)"
     origin_push_url="$(git -C "$REPO_ROOT" remote get-url --push origin 2>/dev/null || true)"
     [ -n "$origin_url" ] || fail "origin URL is unavailable"
@@ -88,7 +92,8 @@ if [ "$CODEX_WINDOWS_WORKTREE" = true ]; then
     fi
     base_sha="$(git -C "$REPO_ROOT" rev-parse refs/remotes/origin/main)"
     git -C "$WORKTREE" update-ref refs/remotes/origin/main "$base_sha" || fail "could not copy origin/main to standalone clone"
-    git -C "$WORKTREE" switch -c "$BRANCH" "$base_sha" >&2 || fail "standalone Codex branch creation failed"
+    # The clone can inherit the source checkout's current branch name.
+    git -C "$WORKTREE" switch -C "$BRANCH" "$base_sha" >&2 || fail "standalone Codex branch creation failed"
 else
     git -C "$REPO_ROOT" worktree add -b "$BRANCH" "$WORKTREE" refs/remotes/origin/main >&2 || fail "git worktree add failed"
 fi

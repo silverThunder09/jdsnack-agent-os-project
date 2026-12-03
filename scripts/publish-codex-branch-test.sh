@@ -110,6 +110,33 @@ for operation in fetch push ls-remote; do
 done > "$expected_auth_log"
 diff -u "$expected_auth_log" "$auth_log"
 
+# The first push creates the ref, but verification loses its connection and the
+# next create-only attempt rejects the now-existing ref.
+git -C "$TEST_ROOT/work" switch -q -c codex/retry
+retry_base_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
+git -C "$TEST_ROOT/work" commit --allow-empty -qm 'publish with retry'
+retry_head="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
+mkdir -p "$TEST_ROOT/retry-bin"
+cat > "$TEST_ROOT/retry-bin/git" <<'EOF'
+#!/bin/sh
+case "$3" in
+    push|ls-remote)
+        printf '%s\n' "$3" >> "$GIT_RETRY_LOG"
+        case "$3:$(grep -cx "$3" "$GIT_RETRY_LOG")" in
+            ls-remote:1) echo 'fixture: connection lost during verification' >&2; exit 128 ;;
+            push:2) echo 'fixture: remote ref already exists' >&2; exit 1 ;;
+        esac
+        ;;
+esac
+exec "$GIT_REAL_BIN" "$@"
+EOF
+chmod +x "$TEST_ROOT/retry-bin/git"
+retry_output="$(PATH="$TEST_ROOT/retry-bin:$PATH" GIT_RETRY_LOG="$TEST_ROOT/git-retry.log" \
+    GIT_REAL_BIN="$real_git" GH_TOKEN= CODEX_PUSH_ATTEMPTS=2 CODEX_PUSH_RETRY_DELAY_SECONDS=0 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/retry --base-sha "$retry_base_sha" --create-only)"
+assert_eq "codex push verified: $retry_head -> origin/codex/retry" "$retry_output" "create-only retry verification"
+assert_eq "$(printf '%s\n' push ls-remote push ls-remote)" "$(cat "$TEST_ROOT/git-retry.log")" "create-only retry operations"
+
 set +e
 mismatched_output="$(CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/other 2>&1)"
 mismatched_code=$?

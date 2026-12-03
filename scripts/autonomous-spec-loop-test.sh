@@ -146,4 +146,115 @@ printf '%s\n' "$feature_output"
 grep -q '"status": "promote_spec"' "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
 ! grep -q 'issue-88' "$TEST_ROOT/.agent-os/runtime/autonomous-loop-state.json"
 
+runner_repo="$TEST_ROOT/runner"
+runner_remote="$TEST_ROOT/runner-origin.git"
+runner_worktrees="$TEST_ROOT/.jdsnack-worktrees/runner"
+ticket_branch=codex/current-T1
+git init --bare -q "$runner_remote"
+git init -q -b main "$runner_repo"
+git -C "$runner_repo" config core.autocrlf false
+git -C "$runner_repo" config user.name test
+git -C "$runner_repo" config user.email test@example.com
+mkdir -p "$runner_repo/.agent-os/standards" "$runner_repo/.agent-os/product" \
+  "$runner_repo/.agent-os/specs/current" "$runner_repo/scripts"
+printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/standards/index.yml"
+printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n' > "$runner_repo/.agent-os/specs/current/plan.md"
+cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
+cp "$ROOT_DIR/backends.json" "$runner_repo/"
+cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
+git -C "$runner_repo" add .
+git -C "$runner_repo" commit -qm fixture
+git -C "$runner_repo" remote add origin "$runner_remote"
+git -C "$runner_repo" push -q -u origin main
+
+cat > "$TEST_ROOT/bin/codex-fixture" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = exec
+test "$2" = --cd
+test "$(git -C "$3" branch --show-current)" = codex/current-T1
+printf '%s\n' "$3" >> "$CODEX_EXEC_LOG"
+case "$CODEX_FIXTURE_CHANGE" in
+  dirty)
+    printf '%s\n' 'draft to recover' > "$3/draft.txt"
+    ;;
+  commit)
+    printf '%s\n' 'commit to recover' > "$3/generated.txt"
+    git -C "$3" add generated.txt
+    git -C "$3" -c user.name=test -c user.email=test@example.com commit -qm 'generated work'
+    ;;
+esac
+exit "$CODEX_FIXTURE_EXIT"
+EOF
+chmod +x "$TEST_ROOT/bin/codex-fixture"
+
+run_ticket() {
+  local codex_binary="$1"
+  local expected_exit="$2"
+  local fixture_exit="${3:-0}"
+  local actual_exit=0
+  GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
+    CODEX_BIN="$codex_binary" CODEX_FIXTURE_EXIT="$fixture_exit" CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
+    CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-}" CODEX_PUSH_ATTEMPTS=1 \
+    JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+      --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
+      --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
+  if [ "$actual_exit" -ne "$expected_exit" ]; then
+    cat "$TEST_ROOT/ticket-output" >&2
+    printf 'expected ticket exit %s, got %s\n' "$expected_exit" "$actual_exit" >&2
+    return 1
+  fi
+}
+
+run_ticket "$TEST_ROOT/bin/missing-codex" 20
+grep -q '"reason":"codex_unavailable_for_ticket"' "$TEST_ROOT/ticket-output"
+if grep -q 'created codex/current-T1' "$TEST_ROOT/ticket-output"; then
+  echo 'missing Codex must stop before creating a worktree' >&2
+  exit 1
+fi
+if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
+  echo 'missing Codex left a branch in the runner repository' >&2
+  exit 1
+fi
+test ! -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json"
+test ! -e "$runner_worktrees"
+
+run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
+  echo 'failed Codex exec left a branch in the runner repository' >&2
+  exit 1
+fi
+test -z "$(find "$runner_worktrees" -mindepth 1 -maxdepth 1 -print -quit)"
+
+# A branch left by an older runner must not block a retry or be reset.
+git -C "$runner_repo" branch "$ticket_branch"
+stale_sha="$(git -C "$runner_repo" rev-parse "$ticket_branch")"
+run_ticket "$TEST_ROOT/bin/codex-fixture" 20
+grep -q 'Codex did not create a new commit' "$TEST_ROOT/ticket-output"
+CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+grep -Fq 'Retained failed Codex worktree:' "$TEST_ROOT/ticket-output"
+dirty_file="$(find "$runner_worktrees" -name draft.txt -print -quit)"
+test "$(cat "$dirty_file")" = 'draft to recover'
+run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 4
+test "$(cat "$dirty_file")" = 'draft to recover'
+test "$(git -C "$runner_repo" rev-parse "$ticket_branch")" = "$stale_sha"
+
+# Even a fast-forwardable remote ticket branch belongs to a previous dispatch.
+# Keep its SHA and make the rejected local commit available for recovery.
+published_sha="$(git -C "$runner_repo" rev-parse refs/remotes/origin/main)"
+git -C "$runner_repo" push -q origin "$published_sha:refs/heads/$ticket_branch"
+TICKET_EVENT_KEY=ticket:published CODEX_FIXTURE_CHANGE=commit run_ticket "$TEST_ROOT/bin/codex-fixture" 20
+grep -Fq 'stale info' "$TEST_ROOT/ticket-output"
+generated_file="$(find "$runner_worktrees" -name generated.txt -print -quit)"
+recovered_clone="$(dirname "$generated_file")"
+recovered_sha="$(git -C "$recovered_clone" rev-parse HEAD)"
+test "$(git -C "$recovered_clone" log -1 --format=%s)" = 'generated work'
+grep -Fq "Retained failed Codex worktree: $recovered_clone (HEAD $recovered_sha)" "$TEST_ROOT/ticket-output"
+test "$(git -C "$runner_repo" ls-remote --exit-code origin "refs/heads/$ticket_branch" | cut -f1)" = "$published_sha"
+TICKET_EVENT_KEY=ticket:published run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -q 'in_flight_branch_already_published' "$TEST_ROOT/ticket-output"
+test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 5
+
 printf 'Autonomous Spec loop tests passed\n'
