@@ -9,10 +9,15 @@ import com.jdsnack.diagnose.ResumeExtractionService;
 import com.jdsnack.match.MatchPreviewRequest;
 import com.jdsnack.match.MatchPreviewService;
 import com.jdsnack.sentence.SentencePreviewRequest;
+import com.jdsnack.sentence.SentencePreviewResponse;
 import com.jdsnack.sentence.SentencePreviewService;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 @Service
@@ -24,6 +29,7 @@ public class AnalysisService {
     private final AtsPreviewService atsService;
     private final SentencePreviewService sentenceService;
     private final AiUsageQuotaService quotaService;
+    private final Executor analysisExecutor;
 
     public AnalysisService(
             DiagnoseService diagnoseService,
@@ -31,7 +37,8 @@ public class AnalysisService {
             MatchPreviewService matchService,
             AtsPreviewService atsService,
             SentencePreviewService sentenceService,
-            AiUsageQuotaService quotaService
+            AiUsageQuotaService quotaService,
+            @Qualifier("analysisExecutor") Executor analysisExecutor
     ) {
         this.diagnoseService = diagnoseService;
         this.resumeExtractionService = resumeExtractionService;
@@ -39,6 +46,7 @@ public class AnalysisService {
         this.atsService = atsService;
         this.sentenceService = sentenceService;
         this.quotaService = quotaService;
+        this.analysisExecutor = analysisExecutor;
     }
 
     public AnalysisResponse analyze(String userId, AnalysisRequest request) {
@@ -63,18 +71,33 @@ public class AnalysisService {
         var options = request.options();
         String jdText = request.jdText().trim();
         String jdUrl = request.jdUrl();
+        boolean matchSelected = options.jdMatch() || options.keyword();
+        Supplier<AnalysisResponse.Task<SentencePreviewResponse>> sentence = () -> run(options.sentence(),
+                () -> sentenceService.preview(new SentencePreviewRequest(
+                        new SentencePreviewRequest.ResumeSource(type, resumeText), jdText, jdUrl
+                )));
+        var pendingSentence = matchSelected && options.sentence() ? submitSentence(sentence) : null;
         return new AnalysisResponse(
                 resumeText,
-                run(options.jdMatch() || options.keyword(), () -> matchService.preview(
+                run(matchSelected, () -> matchService.preview(
                         new MatchPreviewRequest(new MatchPreviewRequest.ResumeSource(type, resumeText), jdText, jdUrl)
                 )),
                 run(options.ats(), () -> atsService.preview(
                         new AtsPreviewRequest(new AtsPreviewRequest.ResumeSource(type, resumeText), jdText, jdUrl)
                 )),
-                run(options.sentence(), () -> sentenceService.preview(
-                        new SentencePreviewRequest(new SentencePreviewRequest.ResumeSource(type, resumeText), jdText, jdUrl)
-                ))
+                pendingSentence == null ? sentence.get() : pendingSentence.join()
         );
+    }
+
+    private CompletableFuture<AnalysisResponse.Task<SentencePreviewResponse>> submitSentence(
+            Supplier<AnalysisResponse.Task<SentencePreviewResponse>> sentence
+    ) {
+        try {
+            return CompletableFuture.supplyAsync(sentence, analysisExecutor);
+        } catch (RejectedExecutionException exception) {
+            // Process this task on the request thread when all analysis workers are busy.
+            return null;
+        }
     }
 
     private <T> AnalysisResponse.Task<T> run(boolean selected, Supplier<T> analysis) {
