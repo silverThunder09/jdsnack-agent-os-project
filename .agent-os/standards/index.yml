@@ -41,6 +41,7 @@ documents:
   operations:
     - .agent-os/operations/release-checklist.md
     - .agent-os/operations/pr-automation-loop.md
+    - .agent-os/operations/loop-worker.md
     - .agent-os/operations/ci-checklist.md
     - .agent-os/operations/cd-checklist.md
     - .agent-os/operations/container-workflow.md
@@ -101,6 +102,12 @@ documents:
     - scripts/autonomous_spec_loop.py
     - scripts/autonomous-spec-loop.sh
     - scripts/autonomous-spec-loop-test.sh
+    - scripts/loop-common.sh
+    - scripts/loop-dispatcher.sh
+    - scripts/loop-dispatcher-test.sh
+    - scripts/loop-worker.sh
+    - scripts/loop-worker-test.sh
+    - scripts/install-loop-worker.ps1
     - .github/workflows/autonomous-loop.yml
 active_specs:
   - .agent-os/specs/2026-12-03-ai-cost-admin-dashboard

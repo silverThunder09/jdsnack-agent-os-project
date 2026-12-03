@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Loop worker. Runs on the owner's PC (Windows Task Scheduler -> WSL) under
+# the owner's own GitHub and Codex sign-ins. It takes one `loop:queued` work
+# item at a time, runs it through autonomous-spec-loop.sh without a time limit,
+# and reports start, progress, and result in one issue comment.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/loop-common.sh
+. "$SCRIPT_DIR/loop-common.sh"
+
+LOOP_HOME="${JDSNACK_LOOP_HOME:-$HOME/.jdsnack-loop}"
+REPO="${JDSNACK_LOOP_REPO:-$LOOP_HOME/repo}"
+POLL_SECONDS="${JDSNACK_LOOP_POLL_SECONDS:-60}"
+HEARTBEAT_SECONDS="${JDSNACK_LOOP_HEARTBEAT_SECONDS:-300}"
+MAX_ATTEMPTS="${JDSNACK_LOOP_MAX_ATTEMPTS:-3}"
+EXECUTOR_SCRIPT="${JDSNACK_LOOP_EXECUTOR_SCRIPT:-}"
+DISPATCH_WORKFLOW="${JDSNACK_LOOP_DISPATCH_WORKFLOW:-autonomous-loop.yml}"
+MODE=once
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/loop-worker.sh [--once | --loop] [--repo PATH]
+
+  --once   process at most one queued item, then exit (default)
+  --loop   keep polling; refreshes the worker clone to origin/main each cycle
+
+Environment: GITHUB_REPOSITORY, GH_BIN, CODEX_BIN, JDSNACK_LOOP_HOME,
+JDSNACK_LOOP_POLL_SECONDS, JDSNACK_LOOP_HEARTBEAT_SECONDS, JDSNACK_LOOP_MAX_ATTEMPTS.
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --once) MODE=once; shift ;;
+    --loop) MODE=loop; shift ;;
+    --loop-internal) MODE=loop-internal; shift ;;
+    --repo) REPO="$2"; shift 2 ;;
+    --help|-h) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+STATE_DIR="$LOOP_HOME/state"
+LOG_DIR="$LOOP_HOME/logs"
+WORKTREE_ROOT="$LOOP_HOME/worktrees"
+mkdir -p "$STATE_DIR" "$LOG_DIR" "$WORKTREE_ROOT"
+
+log() {
+  printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2
+}
+
+ensure_token() {
+  if [ -z "${GH_TOKEN:-}" ]; then
+    GH_TOKEN="$(loop_gh auth token 2>/dev/null || true)"
+    [ -n "$GH_TOKEN" ] || { log "gh is not signed in; run 'gh auth login' on this PC"; return 1; }
+    export GH_TOKEN
+  fi
+}
+
+git_with_github_auth() {
+  local basic_credential
+  basic_credential="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')"
+  GIT_TERMINAL_PROMPT=0 \
+  GIT_CONFIG_COUNT=2 \
+  GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+  GIT_CONFIG_VALUE_0='' \
+  GIT_CONFIG_KEY_1='http.https://github.com/.extraheader' \
+  GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $basic_credential" \
+  git "$@"
+}
+
+# ---------------------------------------------------------------- loop mode
+if [ "$MODE" = loop ]; then
+  # Bash reads scripts lazily; refreshing the clone would rewrite this file
+  # while it runs. Run the polling loop from a private copy instead.
+  runner_copy="$STATE_DIR/loop-runner.sh"
+  cp "$0" "$runner_copy"
+  exec bash "$runner_copy" --loop-internal --repo "$REPO"
+fi
+
+if [ "$MODE" = loop-internal ]; then
+  log "loop worker started for $(loop_repo); clone $REPO; poll ${POLL_SECONDS}s"
+  while true; do
+    if ensure_token &&
+      git_with_github_auth -C "$REPO" fetch -q origin main &&
+      git -C "$REPO" checkout -q --detach -f refs/remotes/origin/main; then
+      bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" || log "worker cycle exited with $?"
+    else
+      log "could not refresh worker clone; retrying next cycle"
+    fi
+    unset GH_TOKEN
+    sleep "$POLL_SECONDS"
+  done
+fi
+
+# ---------------------------------------------------------------- once mode
+ensure_token
+EXECUTOR_SCRIPT="${EXECUTOR_SCRIPT:-$REPO/scripts/autonomous-spec-loop.sh}"
+
+LOCK="$STATE_DIR/worker.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    log "another worker cycle is running (pid $holder)"
+    exit 0
+  fi
+  rm -rf "$LOCK"
+  mkdir "$LOCK"
+fi
+printf '%s\n' "$$" > "$LOCK/pid"
+HEARTBEAT_PID=""
+cleanup() {
+  [ -z "$HEARTBEAT_PID" ] || kill "$HEARTBEAT_PID" 2>/dev/null || true
+  rm -rf "$LOCK"
+}
+trap cleanup EXIT
+
+item_state_file() { printf '%s/item-%s.json\n' "$STATE_DIR" "$1"; }
+
+item_state_get() {
+  local file
+  file="$(item_state_file "$1")"
+  [ -f "$file" ] && "$JQ_BIN" -r "$2 // empty" "$file" 2>/dev/null || true
+}
+
+item_state_set() {
+  # $1 issue, $2 jq filter with $v, $3 value
+  local file tmp
+  file="$(item_state_file "$1")"
+  [ -f "$file" ] || printf '{}\n' > "$file"
+  tmp="$file.tmp"
+  "$JQ_BIN" --arg v "$3" "$2" "$file" > "$tmp" && mv "$tmp" "$file"
+}
+
+status_body() {
+  # $1 issue, $2 headline, $3 details (markdown)
+  printf '<!-- %s -->\n**자율 루프 워커** · %s\n\n%s\n\n_갱신: %s (UTC)_' \
+    "$LOOP_STATUS_MARKER" "$2" "$3" "$(date -u '+%Y-%m-%d %H:%M')"
+}
+
+update_status() {
+  # One comment per item, edited in place, so progress does not spam notifications.
+  local number="$1" headline="$2" details="$3" comment_id body
+  body="$(status_body "$number" "$headline" "$details")"
+  comment_id="$(item_state_get "$number" '.comment_id')"
+  if [ -n "$comment_id" ] &&
+    loop_gh api -X PATCH "repos/$(loop_repo)/issues/comments/$comment_id" -f body="$body" >/dev/null 2>&1; then
+    return 0
+  fi
+  comment_id="$(loop_gh api -X POST "repos/$(loop_repo)/issues/$number/comments" -f body="$body" --jq '.id')"
+  item_state_set "$number" '.comment_id = $v' "$comment_id"
+}
+
+set_labels() {
+  # $1 issue, $2 label to add, remaining: labels to remove
+  local number="$1" add="$2" label
+  shift 2
+  for label in "$@"; do
+    loop_remove_label "$number" "$label"
+  done
+  loop_add_label "$number" "$add"
+}
+
+wake_dispatcher() {
+  loop_gh api -X POST "repos/$(loop_repo)/actions/workflows/$DISPATCH_WORKFLOW/dispatches" -f ref=main >/dev/null 2>&1 ||
+    log "could not wake the dispatcher; it runs again on the next GitHub event"
+}
+
+newest_clone() {
+  # Prints the newest recoverable clone for an item, if any.
+  local dir
+  dir="$(ls -1dt "$WORKTREE_ROOT/item-$1"/jdsnack-* 2>/dev/null | head -n 1 || true)"
+  [ -n "$dir" ] && printf '%s\n' "$dir"
+}
+
+progress_details() {
+  local number="$1" started="$2" clone commits files elapsed
+  elapsed=$(( ($(date -u +%s) - started) / 60 ))
+  clone="$(newest_clone "$number" || true)"
+  commits=0
+  files=0
+  if [ -n "$clone" ] && [ -d "$clone/.git" ]; then
+    commits="$(git -C "$clone" rev-list --count refs/remotes/origin/main..HEAD 2>/dev/null || printf 0)"
+    files="$(git -C "$clone" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+  fi
+  printf -- '- 경과: %s분\n- 새 커밋: %s개\n- 커밋 안 된 변경 파일: %s개' "$elapsed" "$commits" "$files"
+}
+
+classify_failure() {
+  # Codex quota and sign-in failures block the queue until the owner clears them.
+  if grep -Eiq 'usage limit|rate limit|quota|insufficient_quota|401 Unauthorized|not logged in|please log in|login required|refresh token' "$1"; then
+    printf 'blocked\n'
+  else
+    printf 'failed\n'
+  fi
+}
+
+finish_item() {
+  # $1 issue, $2 outcome (done|failed|blocked), $3 headline, $4 details, $5 item kind
+  local number="$1" outcome="$2" headline="$3" details="$4" kind="$5"
+  update_status "$number" "$headline" "$details"
+  case "$outcome" in
+    done)
+      set_labels "$number" "$LOOP_LABEL_DONE" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
+      if [ "$kind" != issue ]; then
+        loop_gh api -X PATCH "repos/$(loop_repo)/issues/$number" -f state=closed -f state_reason=completed >/dev/null
+      fi
+      rm -f "$(item_state_file "$number")"
+      ;;
+    failed)
+      set_labels "$number" "$LOOP_LABEL_FAILED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
+      loop_add_label "$number" "$LOOP_LABEL_NEEDS_HUMAN"
+      ;;
+    blocked)
+      set_labels "$number" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
+      loop_add_label "$number" "$LOOP_LABEL_NEEDS_HUMAN"
+      ;;
+  esac
+  wake_dispatcher
+}
+
+# Resume an item whose worker stopped mid-run (PC off, crash, reboot).
+recover_running_item() {
+  local number="$1" payload kind branch clone ahead dirty attempts publish_log
+  payload="$(loop_item_payload "$number" || true)"
+  kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind // empty' 2>/dev/null || true)"
+  attempts="$(item_state_get "$number" '.attempts')"
+  attempts="${attempts:-1}"
+  clone="$(newest_clone "$number" || true)"
+  if [ -n "$clone" ] && [ "$kind" != spec ]; then
+    branch="$(git -C "$clone" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+    ahead="$(git -C "$clone" rev-list --count refs/remotes/origin/main..HEAD 2>/dev/null || printf 0)"
+    dirty="$(git -C "$clone" status --porcelain 2>/dev/null || true)"
+    if [ -n "$branch" ] && [ "$ahead" -gt 0 ] && [ -z "$dirty" ]; then
+      publish_log="$LOG_DIR/item-$number-recover-$(date -u +%Y%m%dT%H%M%SZ).log"
+      if bash "$REPO/scripts/publish-codex-branch.sh" --worktree "$clone" --branch "$branch" --create-only >"$publish_log" 2>&1; then
+        finish_item "$number" done "완료 (중단된 실행에서 복구)" \
+          "- 브랜치: \`$branch\`
+- 중단 전에 만든 커밋 ${ahead}개를 게시했습니다.
+- PR 만들기: https://github.com/$(loop_repo)/compare/main...$branch" "$kind"
+        return 0
+      fi
+    fi
+  fi
+  if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+    finish_item "$number" failed "실패: 재시도 한도 초과" \
+      "- 실행이 ${attempts}번 중단되어 더 이상 자동 재시도하지 않습니다.
+- 남은 작업 사본: \`${clone:-없음}\`
+- 다시 시도하려면 \`loop:failed\` 라벨을 지우고 \`loop:queued\`를 붙여 주세요." "$kind"
+    return 0
+  fi
+  log "re-queueing interrupted item #$number (attempt $attempts of $MAX_ATTEMPTS)"
+  update_status "$number" "중단된 실행을 다시 대기열에 넣었습니다" "- 지금까지 시도: ${attempts}번"
+  set_labels "$number" "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING"
+}
+
+blocked="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_BLOCKED" | head -n 1)"
+if [ -n "$blocked" ]; then
+  log "queue is blocked by #$blocked; remove the loop:blocked label to resume"
+  exit 0
+fi
+
+while IFS= read -r running; do
+  [ -n "$running" ] || continue
+  recover_running_item "$running"
+done < <(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")
+
+number="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_QUEUED" | head -n 1)"
+if [ -z "$number" ]; then
+  exit 0
+fi
+
+payload="$(loop_item_payload "$number" || true)"
+if [ -z "$payload" ]; then
+  log "item #$number has no trusted work marker"
+  update_status "$number" "실패: 작업 정보 없음" "- 디스패처가 남긴 작업 정보를 찾지 못했습니다. \`loop:queued\` 라벨은 디스패처만 붙여야 합니다."
+  set_labels "$number" "$LOOP_LABEL_FAILED" "$LOOP_LABEL_QUEUED"
+  exit 0
+fi
+kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind')"
+key="$(printf '%s' "$payload" | "$JQ_BIN" -r '.key')"
+
+# Claim: swap labels, then confirm nobody else changed them.
+set_labels "$number" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
+if ! loop_issue_labels "$number" | grep -qx "$LOOP_LABEL_RUNNING"; then
+  log "could not claim #$number"
+  exit 0
+fi
+attempts="$(item_state_get "$number" '.attempts')"
+attempts=$(( ${attempts:-0} + 1 ))
+item_state_set "$number" '.attempts = ($v | tonumber)' "$attempts"
+
+started="$(date -u +%s)"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+log_file="$LOG_DIR/item-$number-$stamp.log"
+decision_file="$STATE_DIR/item-$number-decision.json"
+printf '%s' "$payload" | "$JQ_BIN" '.decision' > "$decision_file"
+branch_hint="$(printf '%s' "$payload" | "$JQ_BIN" -r '
+  .decision | if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
+  elif .status == "dispatch_issue" then "codex/issue-\(.issue_number)"
+  else "automation/spec-\(.candidate.slug)-<시각>" end')"
+implementation_model="$("$JQ_BIN" -r 'if "'"$kind"'" == "spec" then .workers.codex["documentation-planning"].model else .workers.codex.implementation.model end // "unknown"' "$REPO/backends.json" 2>/dev/null || printf unknown)"
+
+update_status "$number" "실행 시작" "- 작업: \`$key\` (시도 ${attempts}번째)
+- 브랜치: \`$branch_hint\`
+- 모델: \`$implementation_model\`
+- 기준: \`$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || printf unknown)\`
+- 로그(PC): \`$log_file\`"
+
+issue_title=""
+issue_body=""
+if [ "$kind" = issue ]; then
+  issue_title="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.title')"
+  issue_body="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.body // ""')"
+fi
+
+(
+  while sleep "$HEARTBEAT_SECONDS"; do
+    update_status "$number" "실행 중" "$(progress_details "$number" "$started")
+- 작업: \`$key\`
+- 브랜치: \`$branch_hint\`" || true
+  done
+) &
+HEARTBEAT_PID=$!
+
+exit_code=0
+JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
+JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
+JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
+GITHUB_REPOSITORY="$(loop_repo)" \
+  bash "$EXECUTOR_SCRIPT" --repo "$REPO" --decision-file "$decision_file" \
+    --event-key "item:$number:$attempts" --apply >"$log_file" 2>&1 || exit_code=$?
+
+kill "$HEARTBEAT_PID" 2>/dev/null || true
+wait "$HEARTBEAT_PID" 2>/dev/null || true
+HEARTBEAT_PID=""
+
+elapsed=$(( ($(date -u +%s) - started) / 60 ))
+tail_text="$(tail -n 40 "$log_file" | sed -e 's/```/` ` `/g')"
+if [ "$exit_code" -eq 0 ]; then
+  published="$(grep -o 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
+  details="- 소요: ${elapsed}분
+- 작업: \`$key\`"
+  if [ -n "$published" ]; then
+    details="$details
+- 브랜치: \`$published\`
+- PR 만들기: https://github.com/$(loop_repo)/compare/main...$published"
+  fi
+  finish_item "$number" done "완료" "$details" "$kind"
+  exit 0
+fi
+
+outcome="$(classify_failure "$log_file")"
+headline="실패 (종료 코드 $exit_code)"
+[ "$outcome" = blocked ] && headline="중단: Codex 한도 또는 로그인 문제"
+retained="$(grep -o 'Retained failed Codex worktree: .*' "$log_file" | tail -n 1 | sed 's/^Retained failed Codex worktree: //' || true)"
+finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
+- 작업: \`$key\`
+- 남은 작업 사본: \`${retained:-없음}\`
+- 전체 로그(PC): \`$log_file\`
+$( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
+
+<details><summary>로그 마지막 40줄</summary>
+
+\`\`\`
+$tail_text
+\`\`\`
+</details>" "$kind"
+exit 0

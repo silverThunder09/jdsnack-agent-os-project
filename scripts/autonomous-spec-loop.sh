@@ -16,6 +16,7 @@ EVENT="${GITHUB_EVENT_NAME:-manual}"
 EVENT_KEY="${GITHUB_EVENT_NAME:-manual}:${GITHUB_SHA:-local}"
 EVENT_PATH="${GITHUB_EVENT_PATH:-}"
 APPLY=false
+DECISION_FILE=""
 STATE_DIR="${JDSNACK_LOOP_STATE_DIR:-$ROOT_DIR/.agent-os/runtime}"
 ENGINE="$ROOT_DIR/scripts/autonomous_spec_loop.py"
 NOTIFY="$ROOT_DIR/scripts/notify-needs-human.sh"
@@ -36,6 +37,8 @@ Options:
   --event-path PATH    GitHub event JSON path
   --apply              create worktree, invoke model, push/merge as allowed
   --dry-run            print the decision without invoking a model
+  --decision-file PATH execute a decision prepared by the loop dispatcher
+                       (used by scripts/loop-worker.sh; skips event parsing)
 USAGE
 }
 
@@ -47,6 +50,7 @@ while [ "$#" -gt 0 ]; do
     --event-path) EVENT_PATH="$2"; shift 2 ;;
     --apply) APPLY=true; shift ;;
     --dry-run) APPLY=false; shift ;;
+    --decision-file) DECISION_FILE="$2"; shift 2 ;;
     --help|-h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -172,90 +176,99 @@ ISSUE_KIND=""
 ISSUE_NUMBER=""
 ISSUE_TITLE=""
 ISSUE_BODY=""
-if [ -n "$EVENT_PATH" ] && [ -f "$EVENT_PATH" ]; then
-  while IFS= read -r label; do
-    [ -n "$label" ] && signals+=(--signal "$label")
-  done < <("$JQ_BIN" -r '.issue.labels[]?.name // empty' "$EVENT_PATH" 2>/dev/null | grep '^product-signal:' || true)
-
-  if [[ "$EVENT" == "issues" || "$EVENT" == "issue_comment" ]]; then
-    if [[ "$EVENT" == "issue_comment" ]]; then
-      comment_body="$("$JQ_BIN" -r '.comment.body // empty' "$EVENT_PATH" 2>/dev/null || true)"
-      case "$comment_body" in
-        */codex*|*@codex*) ;;
-        *)
-          printf '%s\n' '{"status":"no_action","reason":"issue_comment_has_no_codex_command"}'
-          exit 0
-          ;;
-      esac
-    fi
-    auto_label="$("$JQ_BIN" -r '[.issue.labels[]?.name // empty] | any(. == "codex-auto" or startswith("product-signal:"))' "$EVENT_PATH" 2>/dev/null || printf 'false')"
-    if [ "$auto_label" != true ]; then
-      printf '%s\n' '{"status":"no_action","reason":"issue_is_not_an_autonomous_work_request"}'
-      exit 0
-    fi
-    if [ "$auto_label" = true ] && "$JQ_BIN" -e '[.issue.labels[]?.name // empty] | index("codex-auto")' "$EVENT_PATH" >/dev/null 2>&1; then
-      ISSUE_NUMBER="$("$JQ_BIN" -r '.issue.number // empty' "$EVENT_PATH")"
-      ISSUE_TITLE="$("$JQ_BIN" -r '.issue.title // empty' "$EVENT_PATH")"
-      ISSUE_BODY="$("$JQ_BIN" -r '.issue.body // empty' "$EVENT_PATH")"
-      case "$ISSUE_TITLE\n$ISSUE_BODY" in
-        *"[Bug]"*|*"type: bug"*|*"type:bug"*) ISSUE_KIND="bug" ;;
-        *"[Feat]"*|*"[Feature]"*|*"type: feature"*|*"type:feature"*) ISSUE_KIND="feature" ;;
-        *)
-          printf '%s\n' '{"status":"needs_human","reason":"codex_auto_issue_missing_type"}'
-          exit 20
-          ;;
-      esac
-    fi
+if [ -n "$DECISION_FILE" ]; then
+  # The dispatcher already chose this work item; the worker only executes it.
+  if ! decision_json="$("$JQ_BIN" -c . "$DECISION_FILE" 2>/dev/null)" || [ -z "$decision_json" ]; then
+    emit_needs_human "decision_file_invalid"
   fi
-elif [[ "$EVENT" == "issues" || "$EVENT" == "issue_comment" ]]; then
-  emit_needs_human "jq_unavailable"
-fi
-
-if [ "$ISSUE_KIND" = "feature" ]; then
-  require_binary "$PYTHON_BIN" "python_unavailable"
-  "$PYTHON_BIN" "$ENGINE" ingest-issue \
-    --repo "$REPO" \
-    --issue-number "$ISSUE_NUMBER" \
-    --issue-title "$ISSUE_TITLE" >/dev/null
-  if [ "${#signals[@]}" -gt 0 ]; then
-    if ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
-      --repo "$REPO" \
-      --event "$EVENT" \
-      --event-key "$EVENT_KEY" \
-      "${signals[@]}" 2>/dev/null)"; then
-      printf '%s\n' '{"status":"needs_human","reason":"issue_queue_decision_failed"}'
-      exit 20
-    fi
-  elif ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
-    --repo "$REPO" \
-    --event "$EVENT" \
-    --event-key "$EVENT_KEY" 2>/dev/null)"; then
-    printf '%s\n' '{"status":"needs_human","reason":"issue_queue_decision_failed"}'
-    exit 20
-  fi
-elif [ "$ISSUE_KIND" = "bug" ]; then
-  decision_json="$("$JQ_BIN" -n \
-    --arg issue "$ISSUE_NUMBER" \
-    --arg title "$ISSUE_TITLE" \
-    '{status:"dispatch_issue", reason:"trusted_bug_issue", event:"issues", issue_number:$issue, issue_title:$title}')"
-elif [ "${#signals[@]}" -gt 0 ]; then
-  require_binary "$PYTHON_BIN" "python_unavailable"
-  if ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
-      --repo "$REPO" \
-      --event "$EVENT" \
-      --event-key "$EVENT_KEY" \
-      "${signals[@]}" 2>/dev/null)"; then
-    printf '%s\n' '{"status":"needs_human","reason":"loop_decision_failed"}'
-    exit 20
-  fi
+  ISSUE_TITLE="${JDSNACK_ISSUE_TITLE:-}"
+  ISSUE_BODY="${JDSNACK_ISSUE_BODY:-}"
 else
-  require_binary "$PYTHON_BIN" "python_unavailable"
-  if ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
+  if [ -n "$EVENT_PATH" ] && [ -f "$EVENT_PATH" ]; then
+    while IFS= read -r label; do
+      [ -n "$label" ] && signals+=(--signal "$label")
+    done < <("$JQ_BIN" -r '.issue.labels[]?.name // empty' "$EVENT_PATH" 2>/dev/null | grep '^product-signal:' || true)
+
+    if [[ "$EVENT" == "issues" || "$EVENT" == "issue_comment" ]]; then
+      if [[ "$EVENT" == "issue_comment" ]]; then
+        comment_body="$("$JQ_BIN" -r '.comment.body // empty' "$EVENT_PATH" 2>/dev/null || true)"
+        case "$comment_body" in
+          */codex*|*@codex*) ;;
+          *)
+            printf '%s\n' '{"status":"no_action","reason":"issue_comment_has_no_codex_command"}'
+            exit 0
+            ;;
+        esac
+      fi
+      auto_label="$("$JQ_BIN" -r '[.issue.labels[]?.name // empty] | any(. == "codex-auto" or startswith("product-signal:"))' "$EVENT_PATH" 2>/dev/null || printf 'false')"
+      if [ "$auto_label" != true ]; then
+        printf '%s\n' '{"status":"no_action","reason":"issue_is_not_an_autonomous_work_request"}'
+        exit 0
+      fi
+      if [ "$auto_label" = true ] && "$JQ_BIN" -e '[.issue.labels[]?.name // empty] | index("codex-auto")' "$EVENT_PATH" >/dev/null 2>&1; then
+        ISSUE_NUMBER="$("$JQ_BIN" -r '.issue.number // empty' "$EVENT_PATH")"
+        ISSUE_TITLE="$("$JQ_BIN" -r '.issue.title // empty' "$EVENT_PATH")"
+        ISSUE_BODY="$("$JQ_BIN" -r '.issue.body // empty' "$EVENT_PATH")"
+        case "$ISSUE_TITLE\n$ISSUE_BODY" in
+          *"[Bug]"*|*"type: bug"*|*"type:bug"*) ISSUE_KIND="bug" ;;
+          *"[Feat]"*|*"[Feature]"*|*"type: feature"*|*"type:feature"*) ISSUE_KIND="feature" ;;
+          *)
+            printf '%s\n' '{"status":"needs_human","reason":"codex_auto_issue_missing_type"}'
+            exit 20
+            ;;
+        esac
+      fi
+    fi
+  elif [[ "$EVENT" == "issues" || "$EVENT" == "issue_comment" ]]; then
+    emit_needs_human "jq_unavailable"
+  fi
+
+  if [ "$ISSUE_KIND" = "feature" ]; then
+    require_binary "$PYTHON_BIN" "python_unavailable"
+    "$PYTHON_BIN" "$ENGINE" ingest-issue \
+      --repo "$REPO" \
+      --issue-number "$ISSUE_NUMBER" \
+      --issue-title "$ISSUE_TITLE" >/dev/null
+    if [ "${#signals[@]}" -gt 0 ]; then
+      if ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
+        --repo "$REPO" \
+        --event "$EVENT" \
+        --event-key "$EVENT_KEY" \
+        "${signals[@]}" 2>/dev/null)"; then
+        printf '%s\n' '{"status":"needs_human","reason":"issue_queue_decision_failed"}'
+        exit 20
+      fi
+    elif ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
       --repo "$REPO" \
       --event "$EVENT" \
       --event-key "$EVENT_KEY" 2>/dev/null)"; then
-    printf '%s\n' '{"status":"needs_human","reason":"loop_decision_failed"}'
-    exit 20
+      printf '%s\n' '{"status":"needs_human","reason":"issue_queue_decision_failed"}'
+      exit 20
+    fi
+  elif [ "$ISSUE_KIND" = "bug" ]; then
+    decision_json="$("$JQ_BIN" -n \
+      --arg issue "$ISSUE_NUMBER" \
+      --arg title "$ISSUE_TITLE" \
+      '{status:"dispatch_issue", reason:"trusted_bug_issue", event:"issues", issue_number:$issue, issue_title:$title}')"
+  elif [ "${#signals[@]}" -gt 0 ]; then
+    require_binary "$PYTHON_BIN" "python_unavailable"
+    if ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
+        --repo "$REPO" \
+        --event "$EVENT" \
+        --event-key "$EVENT_KEY" \
+        "${signals[@]}" 2>/dev/null)"; then
+      printf '%s\n' '{"status":"needs_human","reason":"loop_decision_failed"}'
+      exit 20
+    fi
+  else
+    require_binary "$PYTHON_BIN" "python_unavailable"
+    if ! decision_json="$("$PYTHON_BIN" "$ENGINE" decide \
+        --repo "$REPO" \
+        --event "$EVENT" \
+        --event-key "$EVENT_KEY" 2>/dev/null)"; then
+      printf '%s\n' '{"status":"needs_human","reason":"loop_decision_failed"}'
+      exit 20
+    fi
   fi
 fi
 printf '%s\n' "$decision_json"

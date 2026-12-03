@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-worker-test.XXXXXX")"
+trap '[ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"' EXIT
+
+FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
+export GH_BIN="$FAKE_GH" GITHUB_REPOSITORY=fixture/repo GH_TOKEN=fixture-token
+export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
+export JDSNACK_LOOP_HOME="$TEST_ROOT/home"
+export JDSNACK_LOOP_EXECUTOR_SCRIPT="$TEST_ROOT/executor.sh"
+export JDSNACK_LOOP_HEARTBEAT_SECONDS=1
+
+fail() { printf 'loop worker test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >&2 || true; exit 1; }
+
+# Worker clone: only backends.json and scripts are read from it.
+REPO="$TEST_ROOT/repo"
+mkdir -p "$REPO/scripts"
+cp "$ROOT_DIR/backends.json" "$REPO/"
+cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-worker.sh,publish-codex-branch.sh} "$REPO/scripts/"
+git -C "$REPO" init -q -b main
+git -C "$REPO" -c user.name=t -c user.email=t@example.com add -A
+git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm fixture
+
+cat > "$JDSNACK_LOOP_EXECUTOR_SCRIPT" <<'SH'
+#!/usr/bin/env bash
+set -eu
+decision_file=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --decision-file) decision_file="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf 'decision=%s\n' "$(jq -c . "$decision_file")"
+printf 'issue_title=%s\n' "${JDSNACK_ISSUE_TITLE:-}"
+case "${EXECUTOR_MODE:-ok}" in
+  ok) sleep "${EXECUTOR_SLEEP:-0}"; echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
+  fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
+  quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
+esac
+SH
+chmod +x "$JDSNACK_LOOP_EXECUTOR_SCRIPT"
+
+marker() {
+  printf '<!-- jdsnack-loop-item:%s -->' "$(printf '%s' "$1" | base64 | tr -d '\r\n')"
+}
+ticket_payload='{"version":1,"kind":"ticket","key":"ticket:current:T1","decision":{"status":"dispatch_codex","spec_slug":"current","ticket_id":"T1"}}'
+issue_payload='{"version":1,"kind":"issue","key":"issue:20","decision":{"status":"dispatch_issue","issue_number":"20"}}'
+
+ticket_issue() {
+  # $1 number, $2 labels JSON, $3 author
+  jq -cn --argjson n "$1" --argjson labels "$2" --arg author "${3:-github-actions[bot]}" \
+    --arg body "item $(marker "$ticket_payload")" \
+    '{number:$n, title:"[Loop] current T1 구현", body:$body, labels:$labels, state:"open", author:$author}'
+}
+
+set_state() { printf '%s\n' "$1" > "$FAKE_GH_STATE"; }
+labels_of() { jq -c --argjson n "$1" '.issues[] | select(.number == $n) | .labels' "$FAKE_GH_STATE"; }
+status_of() { jq -r --argjson n "$1" '[.comments[] | select(.issue == $n and (.body | contains("jdsnack-loop-status")))] | last | .body' "$FAKE_GH_STATE"; }
+run_worker() { bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err"; }
+
+# 1. Success: claim, heartbeat, done label, close, wake the dispatcher.
+set_state "{\"issues\":[$(ticket_issue 100 '["loop:queued"]')]}"
+EXECUTOR_SLEEP=3 run_worker
+[ "$(labels_of 100)" = '["loop:done"]' ] || fail "success labels: $(labels_of 100)"
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
+status_of 100 | grep -q '완료' || fail 'final status must say done'
+status_of 100 | grep -q 'compare/main...codex/current-T1' || fail 'final status must link the branch'
+[ "$(jq '[.comments[] | select(.issue == 100)] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'status must be one edited comment'
+[ "$(grep -c 'issues/comments/' "$FAKE_GH_LOG")" -ge 2 ] || fail 'heartbeat must edit the status comment'
+[ "$(jq -r '.dispatches[0]' "$FAKE_GH_STATE")" = autonomous-loop.yml ] || fail 'worker must wake the dispatcher'
+grep -q '"spec_slug":"current"' "$JDSNACK_LOOP_HOME"/logs/item-100-*.log || fail 'executor must receive the decision'
+
+# 2. Bug issue item: title is passed, the user issue stays open.
+set_state "{\"issues\":[{\"number\":20,\"title\":\"[Bug] crash\",\"body\":\"steps\",\"labels\":[\"codex-auto\",\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
+ \"comments\":[{\"id\":1,\"issue\":20,\"body\":\"$(marker "$issue_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}]}"
+run_worker
+[ "$(labels_of 20)" = '["codex-auto","loop:done"]' ] || fail "bug labels: $(labels_of 20)"
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'bug issue must stay open for its PR'
+grep -q 'issue_title=\[Bug\] crash' "$JDSNACK_LOOP_HOME"/logs/item-20-*.log || fail 'bug title must reach executor'
+
+# 3. Failure: failed + needs-human, retained clone reported.
+set_state "{\"issues\":[$(ticket_issue 101 '["loop:queued"]')]}"
+EXECUTOR_MODE=fail run_worker
+[ "$(labels_of 101)" = '["loop:failed","needs-human"]' ] || fail "failure labels: $(labels_of 101)"
+status_of 101 | grep -q '/work/clone' || fail 'failure status must name the retained clone'
+status_of 101 | grep -q '종료 코드 42' || fail 'failure status must give the exit code'
+
+# 4. Quota: blocked, and the queue stops until the label is removed.
+set_state "{\"issues\":[$(ticket_issue 102 '["loop:queued"]'),$(ticket_issue 103 '["loop:queued"]')]}"
+EXECUTOR_MODE=quota run_worker
+[ "$(labels_of 102)" = '["loop:blocked","needs-human"]' ] || fail "quota labels: $(labels_of 102)"
+run_worker
+[ "$(labels_of 103)" = '["loop:queued"]' ] || fail 'blocked queue must not take new items'
+
+# 5. A queued label without a dispatcher marker is refused.
+set_state "{\"issues\":[$(ticket_issue 104 '["loop:queued"]' silverThunder09)]}"
+run_worker
+[ "$(labels_of 104)" = '["loop:failed"]' ] || fail "untrusted marker labels: $(labels_of 104)"
+
+# 6. An interrupted item without work is re-queued, and fails after the attempt limit.
+set_state "{\"issues\":[$(ticket_issue 105 '["loop:running"]')]}"
+printf '{"attempts":1}\n' > "$JDSNACK_LOOP_HOME/state/item-105.json"
+EXECUTOR_MODE=ok run_worker
+[ "$(labels_of 105)" = '["loop:done"]' ] || fail "requeued item must run again: $(labels_of 105)"
+set_state "{\"issues\":[$(ticket_issue 106 '["loop:running"]')]}"
+printf '{"attempts":3}\n' > "$JDSNACK_LOOP_HOME/state/item-106.json"
+run_worker
+[ "$(labels_of 106)" = '["loop:failed","needs-human"]' ] || fail "attempt limit labels: $(labels_of 106)"
+
+# 7. An interrupted item with committed work is published instead of re-run.
+remote="$TEST_ROOT/origin.git"
+git init -q --bare -b main "$remote"
+seed="$TEST_ROOT/seed"
+git init -q -b main "$seed"
+git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qm base --allow-empty
+git -C "$seed" push -q "$remote" main
+clone="$JDSNACK_LOOP_HOME/worktrees/item-107/jdsnack-ticket.abc"
+git clone -q -b main "$remote" "$clone"
+git -C "$clone" switch -qc codex/current-T1
+git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm work --allow-empty
+set_state "{\"issues\":[$(ticket_issue 107 '["loop:running"]')]}"
+printf '{"attempts":1}\n' > "$JDSNACK_LOOP_HOME/state/item-107.json"
+CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 107)" = '["loop:done"]' ] || fail "recovered labels: $(labels_of 107)"
+[ "$(git -C "$remote" rev-parse codex/current-T1)" = "$(git -C "$clone" rev-parse HEAD)" ] || fail 'recovered work must be published'
+status_of 107 | grep -q '복구' || fail 'recovery must be reported'
+
+printf 'Loop worker tests passed\n'

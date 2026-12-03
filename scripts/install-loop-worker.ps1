@@ -1,0 +1,117 @@
+<#
+.SYNOPSIS
+  Installs the JDSnack autonomous loop worker on the owner's Windows PC.
+
+.DESCRIPTION
+  Registers a Task Scheduler task ("JDSnack Loop Worker") that starts at logon,
+  runs scripts/loop-worker.sh --loop inside WSL under the current user, and
+  restarts after failures. The worker uses this user's `gh` sign-in and Codex
+  sign-in. No token is stored by this script.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninstall
+#>
+param(
+  [string] $Repository = 'silverThunder09/jdsnack-agent-os-project',
+  [string] $LoopHome = (Join-Path $env:LOCALAPPDATA 'jdsnack-loop'),
+  [string] $CodexPath = $env:JDSNACK_CODEX_BIN,
+  [int] $PollSeconds = 60,
+  [switch] $Uninstall,
+  [switch] $NoStart
+)
+
+$ErrorActionPreference = 'Stop'
+$TaskName = 'JDSnack Loop Worker'
+
+if ($Uninstall) {
+  Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+  wsl.exe bash -lc "pkill -f 'loop-runner.sh --loop-internal' || true" | Out-Null
+  Write-Host "Removed '$TaskName'. Logs and clone remain in $LoopHome."
+  exit 0
+}
+
+function Convert-ToWslPath([string] $windowsPath) {
+  $normalizedPath = [System.IO.Path]::GetFullPath($windowsPath) -replace '\\', '/'
+  $convertedPath = wsl.exe wslpath -a $normalizedPath
+  $convertedPathText = if ($null -eq $convertedPath) { '' } else { ($convertedPath -join "`n").Trim() }
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($convertedPathText)) {
+    throw "WSL path conversion failed for '$windowsPath'"
+  }
+  return $convertedPathText
+}
+
+function Resolve-CodexPath([string] $explicitPath) {
+  if (-not [string]::IsNullOrWhiteSpace($explicitPath)) {
+    if (-not (Test-Path -LiteralPath $explicitPath -PathType Leaf)) { throw "Codex not found at $explicitPath" }
+    return $explicitPath
+  }
+  $onPath = (Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+  if (-not [string]::IsNullOrWhiteSpace($onPath)) { return $onPath }
+  $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenAI/Codex/bin/codex.exe'
+  if (Test-Path -LiteralPath $installed -PathType Leaf) { return $installed }
+  throw 'codex.exe was not found. Pass -CodexPath or set JDSNACK_CODEX_BIN.'
+}
+
+if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { throw 'WSL is required.' }
+foreach ($tool in @('git', 'jq', 'python3', 'base64')) {
+  wsl.exe bash -lc "command -v $tool >/dev/null"
+  if ($LASTEXITCODE -ne 0) { throw "WSL is missing '$tool'. Install it (for example: sudo apt install $tool)." }
+}
+
+$ghPath = (Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+if ([string]::IsNullOrWhiteSpace($ghPath)) { throw 'GitHub CLI (gh.exe) is required.' }
+& $ghPath auth status *> $null
+if ($LASTEXITCODE -ne 0) { throw "gh is not signed in. Run 'gh auth login' first." }
+
+$codexExe = Resolve-CodexPath $CodexPath
+Write-Host "Codex CLI: $codexExe"
+Write-Host "GitHub CLI: $ghPath"
+
+New-Item -ItemType Directory -Force -Path $LoopHome | Out-Null
+$repoPath = Join-Path $LoopHome 'repo'
+if (-not (Test-Path -LiteralPath (Join-Path $repoPath '.git'))) {
+  & $ghPath repo clone $Repository $repoPath
+  if ($LASTEXITCODE -ne 0) { throw "Could not clone $Repository" }
+}
+
+$wslHome = Convert-ToWslPath $LoopHome
+$wslRepo = Convert-ToWslPath $repoPath
+$envLines = @(
+  "export GITHUB_REPOSITORY='$Repository'",
+  "export GH_BIN='$(Convert-ToWslPath $ghPath)'",
+  "export CODEX_BIN='$(Convert-ToWslPath $codexExe)'",
+  "export JDSNACK_LOOP_HOME='$wslHome'",
+  "export JDSNACK_LOOP_REPO='$wslRepo'",
+  "export JDSNACK_LOOP_POLL_SECONDS='$PollSeconds'"
+)
+$utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText((Join-Path $LoopHome 'worker.env'), (($envLines -join "`n") + "`n"), $utf8NoBom)
+
+# The worker writes its own log; the launcher only keeps WSL alive.
+$bashCommand = "source '$wslHome/worker.env' && mkdir -p '$wslHome/logs' && " +
+  "exec bash '$wslRepo/scripts/loop-worker.sh' --loop >> '$wslHome/logs/worker.log' 2>&1"
+$launcherPath = Join-Path $LoopHome 'start-worker.ps1'
+$launcher = @(
+  "`$ErrorActionPreference = 'Stop'",
+  ('wsl.exe bash -lc "{0}"' -f $bashCommand),
+  'exit $LASTEXITCODE'
+)
+[System.IO.File]::WriteAllText($launcherPath, (($launcher -join "`r`n") + "`r`n"), $utf8NoBom)
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
+  -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $launcherPath)
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
+  -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
+  -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
+  -Principal $principal -Description 'Runs queued JDSnack loop work items with Codex (scripts/loop-worker.sh).' -Force | Out-Null
+Write-Host "Registered '$TaskName'. Worker log: $LoopHome\logs\worker.log"
+
+if (-not $NoStart) {
+  Start-ScheduledTask -TaskName $TaskName
+  Write-Host "Started '$TaskName'."
+}

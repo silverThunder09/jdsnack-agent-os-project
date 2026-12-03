@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Minimal GitHub CLI stand-in for loop dispatcher/worker tests.
+
+State lives in the JSON file named by FAKE_GH_STATE. Only the REST calls the
+loop scripts make are implemented. Every call is appended to FAKE_GH_LOG.
+"""
+import json
+import os
+import subprocess
+import sys
+from urllib.parse import parse_qs, urlparse
+
+STATE_PATH = os.environ["FAKE_GH_STATE"]
+LOG_PATH = os.environ.get("FAKE_GH_LOG")
+ACTOR = os.environ.get("FAKE_GH_ACTOR", "silverThunder09")
+
+
+def load():
+    with open(STATE_PATH, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def save(state):
+    with open(STATE_PATH, "w", encoding="utf-8") as handle:
+        json.dump(state, handle, ensure_ascii=False, indent=2)
+
+
+def label_objects(names):
+    return [{"name": name} for name in names]
+
+
+def issue_view(issue):
+    view = dict(issue)
+    view["labels"] = label_objects(issue.get("labels", []))
+    view["user"] = {"login": issue.get("author", ACTOR)}
+    return view
+
+
+def main(argv):
+    if LOG_PATH:
+        with open(LOG_PATH, "a", encoding="utf-8") as handle:
+            handle.write(" ".join(argv) + "\n")
+    if argv[:2] == ["auth", "token"]:
+        print("fake-token")
+        return 0
+    if not argv or argv[0] != "api":
+        print(f"fake gh: unsupported command {argv}", file=sys.stderr)
+        return 2
+    method = "GET"
+    fields = {}
+    list_fields = {}
+    jq_expr = None
+    path = None
+    args = argv[1:]
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        if arg == "-X":
+            method = args[index + 1]
+            index += 2
+        elif arg in ("-f", "-F", "--raw-field", "--field"):
+            key, _, value = args[index + 1].partition("=")
+            if key.endswith("[]"):
+                list_fields.setdefault(key[:-2], []).append(value)
+            else:
+                fields[key] = value
+            index += 2
+        elif arg == "--jq":
+            jq_expr = args[index + 1]
+            index += 2
+        elif arg.startswith("-"):
+            index += 1
+        else:
+            path = arg
+            index += 1
+    if (fields or list_fields) and method == "GET":
+        method = "POST"
+    state = load()
+    parsed = urlparse(path)
+    parts = parsed.path.strip("/").split("/")
+    query = parse_qs(parsed.query)
+    result = None
+    status = 0
+    issues = state.setdefault("issues", [])
+    comments = state.setdefault("comments", [])
+    by_number = {issue["number"]: issue for issue in issues}
+
+    if parts[:1] == ["repos"]:
+        rest = parts[3:]
+        if rest == ["issues"] and method == "GET":
+            wanted_state = query.get("state", ["open"])[0]
+            labels = [name for name in query.get("labels", [""])[0].split(",") if name]
+            result = [
+                issue_view(issue)
+                for issue in sorted(issues, key=lambda item: item["number"])
+                if (wanted_state == "all" or issue.get("state", "open") == wanted_state)
+                and all(name in issue.get("labels", []) for name in labels)
+            ]
+        elif rest == ["issues"] and method == "POST":
+            number = max([issue["number"] for issue in issues] + [state.get("next_number", 1000) - 1]) + 1
+            issue = {
+                "number": number,
+                "title": fields.get("title", ""),
+                "body": fields.get("body", ""),
+                "labels": list_fields.get("labels", []),
+                "state": "open",
+                "author": ACTOR,
+            }
+            issues.append(issue)
+            result = issue_view(issue)
+        elif len(rest) == 2 and rest[0] == "issues" and rest[1].isdigit():
+            issue = by_number.get(int(rest[1]))
+            if issue is None:
+                status = 1
+            elif method == "PATCH":
+                for key in ("state", "title", "body", "state_reason"):
+                    if key in fields:
+                        issue[key] = fields[key]
+                result = issue_view(issue)
+            else:
+                result = issue_view(issue)
+        elif len(rest) == 3 and rest[0] == "issues" and rest[2] == "comments":
+            number = int(rest[1])
+            if method == "POST":
+                comment = {
+                    "id": state.get("next_comment_id", 5000),
+                    "issue": number,
+                    "body": fields.get("body", ""),
+                    "user": {"login": ACTOR},
+                    "updated_at": state.get("now", "2026-12-03T00:00:00Z"),
+                }
+                state["next_comment_id"] = comment["id"] + 1
+                comments.append(comment)
+                result = comment
+            else:
+                result = [comment for comment in comments if comment["issue"] == number]
+        elif len(rest) == 3 and rest[:2] == ["issues", "comments"] and method == "PATCH":
+            for comment in comments:
+                if str(comment["id"]) == rest[2]:
+                    comment["body"] = fields.get("body", comment["body"])
+                    comment["updated_at"] = state.get("now", comment.get("updated_at"))
+                    result = comment
+            if result is None:
+                status = 1
+        elif len(rest) == 3 and rest[0] == "issues" and rest[2] == "labels" and method == "POST":
+            issue = by_number[int(rest[1])]
+            for name in list_fields.get("labels", []):
+                if name not in issue["labels"]:
+                    issue["labels"].append(name)
+            result = label_objects(issue["labels"])
+        elif len(rest) == 4 and rest[0] == "issues" and rest[2] == "labels" and method == "DELETE":
+            issue = by_number[int(rest[1])]
+            if rest[3] in issue["labels"]:
+                issue["labels"].remove(rest[3])
+                result = label_objects(issue["labels"])
+            else:
+                status = 1
+        elif rest[:3] == ["git", "matching-refs", "heads"]:
+            prefix = "/".join(rest[3:])
+            result = [
+                {"ref": f"refs/heads/{branch}"}
+                for branch in state.get("branches", [])
+                if branch.startswith(prefix)
+            ]
+        elif rest[:2] == ["actions", "workflows"] and rest[-1] == "dispatches":
+            state.setdefault("dispatches", []).append(rest[2])
+            result = None
+        else:
+            print(f"fake gh: unsupported path {method} {path}", file=sys.stderr)
+            return 2
+    else:
+        print(f"fake gh: unsupported path {path}", file=sys.stderr)
+        return 2
+
+    save(state)
+    if status:
+        print(f"fake gh: {method} {path} failed", file=sys.stderr)
+        return status
+    if result is None:
+        return 0
+    payload = json.dumps(result, ensure_ascii=False)
+    if jq_expr:
+        completed = subprocess.run(["jq", "-r", jq_expr], input=payload, text=True, capture_output=True)
+        sys.stdout.write(completed.stdout)
+        sys.stderr.write(completed.stderr)
+        return completed.returncode
+    print(payload)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

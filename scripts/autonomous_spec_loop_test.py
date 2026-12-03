@@ -122,6 +122,25 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         self.assertEqual(recorded.returncode, 0, recorded.stderr)
         self.assertNotIn("in_flight", json.loads(state_path.read_text()))
 
+    def test_issue_already_in_queue_is_not_promoted_again(self):
+        queue = json.loads((self.temp / ".agent-os/product/spec-queue.json").read_text())
+        for candidate in queue["candidates"]:
+            candidate["status"] = "completed"
+        queue["candidates"].append(
+            {"id": "export", "slug": "export", "priority": 3, "status": "completed",
+             "auto_promote": True, "source_issue": "88", "start_condition": {"type": "issue"}}
+        )
+        (self.temp / ".agent-os/product/spec-queue.json").write_text(json.dumps(queue), encoding="utf-8")
+        ingested = self.run_engine("ingest-issue", "--issue-number", "88", "--issue-title", "[Feature] export")
+        self.assertEqual(ingested.returncode, 0, ingested.stderr)
+        fresh = self.run_engine("ingest-issue", "--issue-number", "89", "--issue-title", "[Feature] share")
+        self.assertEqual(fresh.returncode, 0, fresh.stderr)
+
+        result = self.run_engine("decide", "--event", "push", "--event-key", "merge:issues")
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "promote_spec")
+        self.assertEqual(payload["candidate"]["id"], "issue-89")
+
 
 if __name__ == "__main__":
     unittest.main()
