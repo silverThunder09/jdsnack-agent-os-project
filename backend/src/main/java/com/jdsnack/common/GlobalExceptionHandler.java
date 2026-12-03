@@ -1,6 +1,11 @@
 package com.jdsnack.common;
 
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -9,6 +14,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiResponse<Void>> handleApiException(ApiException exception) {
@@ -37,9 +44,20 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.failure(errorCode.toDetail()));
     }
 
+    @ExceptionHandler({HttpMessageNotReadableException.class, HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(Exception exception, HttpServletRequest request) {
+        ErrorCode errorCode = ErrorCode.INVALID_REQUEST;
+        log.warn("Invalid request {} {}: {}", request.getMethod(), request.getRequestURI(), exception.getClass().getSimpleName());
+
+        return ResponseEntity
+                .status(errorCode.status())
+                .body(ApiResponse.failure(errorCode.toDetail()));
+    }
+
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiResponse<Void>> handleException(Exception exception) {
+    public ResponseEntity<ApiResponse<Void>> handleException(Exception exception, HttpServletRequest request) {
         ErrorCode errorCode = ErrorCode.INTERNAL_ERROR;
+        log.error("Unhandled exception on {} {}", request.getMethod(), request.getRequestURI(), exception);
 
         return ResponseEntity
                 .status(errorCode.status())

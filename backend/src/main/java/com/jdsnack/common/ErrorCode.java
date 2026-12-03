@@ -127,6 +127,10 @@ public enum ErrorCode {
             HttpStatus.NOT_FOUND,
             "테스트 분석 결과를 찾지 못했습니다. 다른 샘플로 다시 시도해주세요."
     ),
+    INVALID_REQUEST(
+            HttpStatus.BAD_REQUEST,
+            "요청 형식을 확인해주세요."
+    ),
     NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "요청한 경로를 찾을 수 없습니다."
