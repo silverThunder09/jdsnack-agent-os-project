@@ -12,7 +12,7 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 - 프론트 컨테이너가 SPA를 제공
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
-- Gemini·사람인 수집은 백엔드 provider/adapter 경계에서만 호출
+- Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
 - ATS 점수·포맷 진단은 이력서 추출 텍스트와 JD를 서버의 결정론적 서비스에서 계산하며 외부 호출을 하지 않음
 - 새 분석은 요청 중에만 처리하고 선택한 항목의 결과를 응답으로 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
@@ -25,7 +25,7 @@ flowchart LR
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
   Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview"]
-  Backend --> Jd["JD fetch adapter\nSaramin fallback / OCR"]
+  Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea srcdoc\nimage OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Backend --> Legacy["Existing history\nowner read and delete"]
@@ -35,19 +35,22 @@ flowchart LR
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
 
-  MainPush["main push / product Issue"] --> AutoLoop["autonomous-loop.yml\nqueue selector + idempotency"]
-  AutoLoop --> Queue["spec-queue.json\npriority + start condition"]
-  Queue --> SpecPlanner["Claude Spec planner"]
+  MainPush["main push / product Issue"] --> Dispatcher["autonomous-loop.yml\nloop-dispatcher.sh (Actions, 5 min)"]
+  Dispatcher --> Queue["spec-queue.json + codex-auto Issues\npriority + start condition"]
+  Dispatcher --> Item["loop:queued Issue"]
+  Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
+  Worker --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
-  SpecPR --> AutoLoop
-  Queue --> Codex["Codex T1..Tn worker"]
+  Worker --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
   Codex --> Branch["codex/* push"]
   Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
-  PrContract --> Review["review job\nClaude / isolated Codex fallback\nPASS ≥ 4, non-High-risk"]
-  Review -->|PASS and gates pass| Approval["dependent approval job\nrecheck PR SHA + required checks"]
-  Approval -->|approve reviewed head + auto-merge| MainPush
-  Review -->|High-risk or failed gate| Human
-  AutoLoop --> Human["needs-human alert"]
+  SpecPR --> PrContract
+  PrContract --> Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
+  Review -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
+  RealUrl -->|pass| Approval["dependent approval job\nrecheck PR SHA + required checks"]
+  Approval -->|squash auto-merge| MainPush
+  Review -->|"fail / invalid result"| Human["needs-human alert"]
+  Worker -->|"loop:failed / loop:blocked"| Human
 ```
 
 ### Change impact guide
@@ -74,4 +77,4 @@ flowchart LR
 - Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
-- Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 큐 선택·Spec 승격·Codex 디스패치를 깨우며, 5분 폴링은 정상 트리거가 아닙니다.
+- Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨우고, 디스패처는 한 번에 하나의 `loop:queued` 작업 항목만 만듭니다. Codex 실행(Spec 승격·티켓·버그)은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.
