@@ -1,3 +1,5 @@
 # API 계약
 
-API 변경 없음. 기존 services 계층의 JD fetch, diagnose, match/ATS/sentence preview, analysis history 요청 및 응답/오류 계약을 유지한다. 새 endpoint, 인증 또는 저장 정책 변경 없음. 점수와 개선 제안은 기존 응답만 렌더링한다.
+JD 링크 수집은 기존 JD fetch API를 사용한다. 새 분석은 로그인 후 `POST /api/analysis`에 텍스트 또는 PDF·DOCX, JD 및 분석 항목을 전달한다. 성공 결과와 항목별 오류를 한 응답으로 표시하고, 유효한 요청마다 일일 사용량을 한 번 기록한다.
+
+새 분석의 입력과 결과는 이력에 저장하지 않는다. 이전 내역의 소유자 조회·삭제를 지원하고, 이력 생성·재시도·피드백 쓰기 요청은 410을 반환한다. 요청·응답 필드와 적용 순서는 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)을 따른다.
