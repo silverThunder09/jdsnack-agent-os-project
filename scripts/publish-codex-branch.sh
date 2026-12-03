@@ -26,12 +26,15 @@ fail() {
 
 git_with_github_auth() {
     if [ -n "${GH_TOKEN:-}" ]; then
-        # An empty extraheader clears headers inherited from actions/checkout.
+        local basic_credential
+        basic_credential="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\r\n')" || return $?
+        # Clear checkout headers before adding the Git HTTP Basic credential.
+        GIT_TERMINAL_PROMPT=0 \
         GIT_CONFIG_COUNT=2 \
         GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
         GIT_CONFIG_VALUE_0='' \
         GIT_CONFIG_KEY_1='http.https://github.com/.extraheader' \
-        GIT_CONFIG_VALUE_1="AUTHORIZATION: bearer $GH_TOKEN" \
+        GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $basic_credential" \
         git "$@"
     else
         git "$@"
