@@ -5,6 +5,9 @@ import com.jdsnack.common.ErrorCode;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.select.NodeVisitor;
 import org.jsoup.select.Elements;
 import org.springframework.stereotype.Component;
 
@@ -146,6 +149,24 @@ public class JdHtmlExtractor {
             "공고가 종료되었습니다", "접근이 제한되었습니다"
     );
 
+    private static final Set<String> LINE_BREAK_TAGS = Set.of(
+            "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption",
+            "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "ol",
+            "p", "pre", "section", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul"
+    );
+    private static final int SECTION_HEADING_MAX_LENGTH = 30;
+    private static final Set<String> SECTION_HEADING_HINTS = Set.of(
+            "주요업무", "담당업무", "업무", "자격", "요건", "우대", "복리후생", "복지", "혜택", "근무",
+            "채용절차", "채용 절차", "전형", "절차", "유의사항", "기술스택", "스택", "인재상", "소개",
+            "모집", "접수", "제출서류", "급여", "고용형태", "포지션", "공통질문",
+            "responsibilities", "requirements", "qualifications", "preferred", "benefits", "process"
+    );
+    private static final int JOB_BOARD_LINE_NOISE_MAX_LENGTH = 30;
+    private static final Set<String> JOB_BOARD_LINE_NOISE_HINTS = Set.of(
+            "추천공고", "추천 공고", "유사공고", "유사 공고", "관련공고", "관련 공고", "인기 공고",
+            "공유하기", "스크랩", "지원하기", "저장하기", "광고"
+    );
+
     private final JdCandidateSelector candidateSelector = new JdCandidateSelector();
     private final WantedJdSourceAdapter wantedAdapter = new WantedJdSourceAdapter();
 
@@ -225,39 +246,75 @@ public class JdHtmlExtractor {
         removeNestedNoise(sanitizedCandidate, sourceSite);
         removeDuplicatedHeadings(sanitizedCandidate, title);
 
-        String blockSelector = "p, li";
-        if ("saramin".equals(sourceSite) || "jobkorea".equals(sourceSite)) {
-            blockSelector = "dt, dd, pre, p, li, .jv_cont > div, .wrap_jv_cont > div, .cont";
+        boolean jobBoard = isJobBoard(sourceSite);
+        if (jobBoard) {
+            // The posting title is returned separately; keep it out of the description body.
+            sanitizedCandidate.select("h1").remove();
         }
-
-        List<String> paragraphParts = new ArrayList<>();
+        List<String> lines = collectLines(sanitizedCandidate);
         List<String> parts = new ArrayList<>();
-        for (Element block : sanitizedCandidate.select(blockSelector)) {
-            String text = normalize(block.text());
-            if (text.isBlank()) {
+        for (String line : lines) {
+            if (isLikelyNoiseText(line, jobBoard)) {
                 continue;
             }
-            paragraphParts.add(text);
-            if (isLikelyNoiseText(text)) {
-                continue;
-            }
-            parts.add(text);
+            parts.add(line);
         }
 
         if (!parts.isEmpty()) {
-            List<String> refinedParts = trimPromotionalLead(parts);
-            return normalize(String.join(" ", refinedParts));
+            return joinLines(jobBoard ? parts : trimPromotionalLead(parts));
         }
 
-        if (!paragraphParts.isEmpty() && hasMeaningfulJdSignals(paragraphParts)) {
-            return normalize(String.join(" ", trimPromotionalLead(paragraphParts)));
+        if (!lines.isEmpty() && hasMeaningfulJdSignals(lines)) {
+            return joinLines(jobBoard ? lines : trimPromotionalLead(lines));
         }
 
         if ("saramin".equals(sourceSite)) {
             return "";
         }
 
-        return normalize(sanitizedCandidate.text());
+        return joinLines(lines);
+    }
+
+    /**
+     * Collects visible text in document order, one entry per block or line break, so that
+     * headings and text outside p/li (div, td, br-separated) are kept without duplication.
+     */
+    static List<String> collectLines(Element root) {
+        StringBuilder buffer = new StringBuilder();
+        root.traverse(new NodeVisitor() {
+            @Override
+            public void head(Node node, int depth) {
+                if (node instanceof TextNode textNode) {
+                    buffer.append(textNode.getWholeText().replace('\n', ' ').replace('\r', ' '));
+                } else if (node instanceof Element element && LINE_BREAK_TAGS.contains(element.normalName())) {
+                    buffer.append('\n');
+                }
+            }
+
+            @Override
+            public void tail(Node node, int depth) {
+                if (node instanceof Element element && LINE_BREAK_TAGS.contains(element.normalName())) {
+                    buffer.append('\n');
+                }
+            }
+        });
+
+        List<String> lines = new ArrayList<>();
+        for (String rawLine : buffer.toString().split("\n")) {
+            String line = normalize(rawLine);
+            if (!line.isBlank()) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    static String joinLines(List<String> lines) {
+        return String.join("\n", lines).trim();
+    }
+
+    private boolean isJobBoard(String sourceSite) {
+        return "saramin".equals(sourceSite) || "jobkorea".equals(sourceSite);
     }
 
     private void removeNestedNoise(Element candidate, String sourceSite) {
@@ -272,10 +329,23 @@ public class JdHtmlExtractor {
         candidate.select("h1, h2").removeIf(element -> normalize(element.text()).equalsIgnoreCase(title));
     }
 
-    private boolean isLikelyNoiseText(String text) {
+    private boolean isLikelyNoiseText(String text, boolean jobBoard) {
         String normalized = text.toLowerCase(Locale.ROOT);
-        if (normalized.length() <= 4) {
+        if (isSectionHeading(normalized)) {
+            return false;
+        }
+        if (normalized.length() <= (jobBoard ? 1 : 4)) {
             return true;
+        }
+
+        for (String hint : SARAMIN_NOISE_HINTS) {
+            if (normalized.contains(hint) && normalized.length() < 160) {
+                return true;
+            }
+        }
+
+        if (jobBoard) {
+            return isJobBoardLineNoise(normalized);
         }
 
         int separatorCount = normalized.split("[|·/]").length - 1;
@@ -285,11 +355,6 @@ public class JdHtmlExtractor {
 
         for (String hint : NOISE_HINTS) {
             if (normalized.contains(hint) && normalized.length() < 120) {
-                return true;
-            }
-        }
-        for (String hint : SARAMIN_NOISE_HINTS) {
-            if (normalized.contains(hint) && normalized.length() < 160) {
                 return true;
             }
         }
@@ -304,6 +369,30 @@ public class JdHtmlExtractor {
             return true;
         }
 
+        return false;
+    }
+
+    private boolean isSectionHeading(String normalized) {
+        if (normalized.length() > SECTION_HEADING_MAX_LENGTH) {
+            return false;
+        }
+        for (String hint : SECTION_HEADING_HINTS) {
+            if (containsHint(normalized, hint)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isJobBoardLineNoise(String normalized) {
+        if (normalized.length() > JOB_BOARD_LINE_NOISE_MAX_LENGTH || hasJdContentHint(normalized)) {
+            return false;
+        }
+        for (String hint : JOB_BOARD_LINE_NOISE_HINTS) {
+            if (normalized.contains(hint)) {
+                return true;
+            }
+        }
         return false;
     }
 
@@ -414,9 +503,9 @@ public class JdHtmlExtractor {
             return text;
         }
 
-        String prefix = title + " ";
-        if (text.startsWith(prefix)) {
-            String trimmed = text.substring(prefix.length()).trim();
+        if (text.length() > title.length() && text.startsWith(title)
+                && Character.isWhitespace(text.charAt(title.length()))) {
+            String trimmed = text.substring(title.length()).trim();
             if (trimmed.length() >= MIN_CONTENT_LENGTH) {
                 return trimmed;
             }
