@@ -31,6 +31,13 @@ class PostgresMigrationTest {
     void appliesSchemaAndSeedOnceAndIsIdempotentOnPostgres() {
         assertMigrationHistory();
         assertSeedRows();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT is_nullable
+                FROM information_schema.columns
+                WHERE table_schema = current_schema()
+                  AND table_name = 'app_user'
+                  AND column_name = 'email'
+                """, String.class)).isEqualTo("YES");
 
         flyway.migrate();
 
@@ -44,7 +51,7 @@ class PostgresMigrationTest {
                 String.class
         );
 
-        assertThat(versions).containsExactly("1", "2", "3");
+        assertThat(versions).containsExactly("1", "2", "3", "4");
     }
 
     private void assertSeedRows() {

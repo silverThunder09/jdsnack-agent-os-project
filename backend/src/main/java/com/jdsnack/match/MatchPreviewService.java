@@ -66,8 +66,12 @@ public class MatchPreviewService {
         }
 
         validateResumeSource(request.resumeSource());
-        validateJdText(request.jdText());
-        validateJdUrl(request.jdUrl());
+        validateJd(request.jdText(), request.jdUrl());
+    }
+
+    public static void validateJd(String jdText, String jdUrl) {
+        validateJdText(jdText);
+        validateJdUrl(jdUrl);
     }
 
     private void validateResumeSource(MatchPreviewRequest.ResumeSource resumeSource) {
@@ -92,7 +96,7 @@ public class MatchPreviewService {
         }
     }
 
-    private void validateJdText(String jdText) {
+    private static void validateJdText(String jdText) {
         String normalizedText = normalized(jdText);
 
         if (normalizedText == null || normalizedText.isBlank()) {
@@ -109,7 +113,7 @@ public class MatchPreviewService {
         }
     }
 
-    private void validateJdUrl(String jdUrl) {
+    private static void validateJdUrl(String jdUrl) {
         String normalizedUrl = normalized(jdUrl);
         if (normalizedUrl == null || normalizedUrl.isBlank()) {
             return;
@@ -251,7 +255,7 @@ public class MatchPreviewService {
         return String.join(", ", keywords);
     }
 
-    private String normalized(String value) {
+    private static String normalized(String value) {
         return value == null ? null : value.trim();
     }
 }

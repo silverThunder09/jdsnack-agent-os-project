@@ -37,71 +37,46 @@ function makeResumeFile() {
   return new File([resumeSourceText], 'resume.pdf', { type: 'application/pdf' })
 }
 
-function diagnosePayload() {
+function matchResult() {
+  return {
+    matchingScore: 79,
+    summary: 'JD 적합도 요약입니다.',
+    strengths: ['Spring Boot 운영 경험이 JD와 맞습니다.'],
+    gaps: ['테스트 자동화 사례를 더 드러내면 좋습니다.'],
+    suggestions: ['협업 개선 사례를 한 줄 더 보강해 보세요.'],
+    matchedKeywords: ['Spring Boot', 'REST API'],
+    partialKeywords: [],
+    missingKeywords: ['Kubernetes'],
+  }
+}
+
+function atsResult() {
+  return {
+    atsScore: 72,
+    summary: 'ATS 진단 요약입니다.',
+    strengths: ['연락처 단서가 확인됩니다.'],
+    risks: ['Kubernetes 키워드가 누락되었습니다.'],
+    suggestions: ['Kubernetes 경험과 성과를 추가해 보세요.'],
+    matchedKeywords: ['Spring Boot'],
+    missingKeywords: ['Kubernetes'],
+    formatChecks: [{ label: '연락처 단서', passed: true, message: '연락처가 확인됩니다.' }],
+  }
+}
+
+const edits = [{
+  original: 'Spring Boot 기반 API를 개발했습니다.',
+  improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 배포 안정성을 높였습니다.',
+  reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
+}]
+
+function analysisPayload(options = { match: true, ats: true, sentence: true }, sentenceEdits = edits) {
   return mockJsonResponse({
     success: true,
     data: {
-      score: 84,
-      summary: '이력서 진단 요약입니다.',
-      strengths: ['Spring Boot 경험이 잘 보입니다.'],
-      improvements: ['성과 수치를 더 보강해 주세요.'],
-      sourceText: resumeSourceText,
-    },
-  })
-}
-
-function matchPayload() {
-  return mockJsonResponse({
-    success: true,
-    data: {
-      matchingScore: 79,
-      summary: 'JD 적합도 요약입니다.',
-      strengths: ['Spring Boot 운영 경험이 JD와 맞습니다.'],
-      gaps: ['테스트 자동화 사례를 더 드러내면 좋습니다.'],
-      suggestions: ['협업 개선 사례를 한 줄 더 보강해 보세요.'],
-      matchedKeywords: ['Spring Boot', 'REST API'],
-      partialKeywords: [],
-      missingKeywords: ['Kubernetes'],
-    },
-  })
-}
-
-function atsPayload() {
-  return mockJsonResponse({
-    success: true,
-    data: {
-      atsScore: 72,
-      summary: 'ATS 진단 요약입니다.',
-      strengths: ['연락처 단서가 확인됩니다.'],
-      risks: ['Kubernetes 키워드가 누락되었습니다.'],
-      suggestions: ['Kubernetes 경험과 성과를 추가해 보세요.'],
-      matchedKeywords: ['Spring Boot'],
-      missingKeywords: ['Kubernetes'],
-      formatChecks: [{ label: '연락처 단서', passed: true, message: '연락처가 확인됩니다.' }],
-    },
-  })
-}
-
-function sentencePayload(edits = [
-  {
-    original: 'Spring Boot 기반 API를 개발했습니다.',
-    improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 배포 안정성을 높였습니다.',
-    reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
-  },
-  ]) {
-  return mockJsonResponse({ success: true, data: { edits } })
-}
-
-function historyPayload(id = 'history-1') {
-  return mockJsonResponse({
-    success: true,
-    data: {
-      id,
-      status: 'SUCCEEDED',
-      createdAt: '2026-07-19T12:00:00Z',
-      input: { resumeText: resumeSourceText, jdInputType: 'TEXT', jdText: validJdText, sourceUrl: null, sourceSite: null, fetchMode: null },
-      result: { diagnosis: null, match: null },
-      failure: null,
+      resumeText: resumeSourceText,
+      match: options.match ? { result: matchResult(), error: null } : null,
+      ats: options.ats ? { result: atsResult(), error: null } : null,
+      sentence: options.sentence ? { result: { edits: sentenceEdits }, error: null } : null,
     },
   })
 }
@@ -262,17 +237,19 @@ describe('새로운 분석 시작 페이지', () => {
   it('분석 시작하기는 JD 적합도와 ATS 결과 패널을 보여준다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(matchPayload())
-      .mockResolvedValueOnce(atsPayload())
-      .mockResolvedValueOnce(sentencePayload())
-      .mockResolvedValueOnce(historyPayload())
+      .mockResolvedValueOnce(analysisPayload())
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
     expect(await screen.findByText('79점')).toBeInTheDocument()
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({
+      method: 'POST',
+      body: expect.any(FormData),
+    }))
+
     expect(await screen.findByText('72점')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'AI 분석 품질' })).not.toBeInTheDocument()
     expect(screen.getByText('ATS 진단 요약입니다.')).toBeInTheDocument()
@@ -287,13 +264,9 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByText('준비 중인 분석입니다')).not.toBeInTheDocument()
   })
 
-  it('quota 초과 시 분석 이력 저장 안내와 metadata를 표시한다', async () => {
+  it('quota 초과 시 결과 없이 남은 횟수와 초기화 시각을 표시한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(matchPayload())
-      .mockResolvedValueOnce(atsPayload())
-      .mockResolvedValueOnce(sentencePayload())
       .mockResolvedValueOnce({
         ok: false,
         status: 429,
@@ -313,20 +286,17 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
-    expect((await screen.findAllByText(/남은 횟수: 0\/20회/)).length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText(/다음 이용 가능 시각/).length).toBeGreaterThanOrEqual(2)
+    expect(await screen.findByText(/남은 횟수: 0\/20회/)).toBeInTheDocument()
+    expect(screen.getByText(/다음 이용 가능 시각/)).toBeInTheDocument()
     expect(screen.queryByText('분석 결과를 분석 내역에 저장하지 못했습니다.')).not.toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis-histories', expect.objectContaining({
-      headers: expect.objectContaining({ 'Idempotency-Key': expect.any(String) }),
-    }))
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({ body: expect.any(FormData) }))
+    expect(screen.queryByRole('button', { name: '내보내기' })).not.toBeInTheDocument()
   })
 
   it('키워드만 선택해도 매칭을 호출하고 JD 적합도 패널 없이 키워드 결과를 보여준다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(matchPayload())
-      .mockResolvedValueOnce(historyPayload())
+      .mockResolvedValueOnce(analysisPayload({ match: true, ats: false, sentence: false }))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
@@ -339,16 +309,14 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText('Spring Boot', { selector: 'li' })).toBeInTheDocument()
     expect(screen.queryByText('79점')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'JD 적합도' })).not.toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(4)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('button', { name: '내보내기' })).toBeInTheDocument()
   })
 
-  it('문장 첨삭만 선택하면 독립 API를 호출하고 Before→After 결과를 보여준다', async () => {
+  it('문장 첨삭만 선택하면 Before→After 결과를 보여준다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(sentencePayload())
-      .mockResolvedValueOnce(historyPayload())
+      .mockResolvedValueOnce(analysisPayload({ match: false, ats: false, sentence: true }))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
@@ -361,18 +329,14 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText('Spring Boot 기반 API를 개발했습니다.')).toBeInTheDocument()
     expect(screen.getByText('Spring Boot REST API를 설계하고 테스트 자동화로 배포 안정성을 높였습니다.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'JD 적합도' })).not.toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(4)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('button', { name: '내보내기' })).toBeInTheDocument()
   })
 
   it('문장 첨삭 결과가 비어 있으면 빈 상태를 표시한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(matchPayload())
-      .mockResolvedValueOnce(atsPayload())
-      .mockResolvedValueOnce(sentencePayload([]))
-      .mockResolvedValueOnce(historyPayload())
+      .mockResolvedValueOnce(analysisPayload(undefined, []))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
@@ -423,11 +387,7 @@ describe('새로운 분석 시작 페이지', () => {
   it('분석 후 모의 면접 뷰에서 질문을 생성한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(matchPayload())
-      .mockResolvedValueOnce(atsPayload())
-      .mockResolvedValueOnce(sentencePayload())
-      .mockResolvedValueOnce(historyPayload())
+      .mockResolvedValueOnce(analysisPayload())
       .mockResolvedValueOnce(
         mockJsonResponse({
           success: true,
@@ -461,11 +421,7 @@ describe('새로운 분석 시작 페이지', () => {
   it('결과를 마크다운으로 내보내고 인쇄할 수 있다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(diagnosePayload())
-      .mockResolvedValueOnce(matchPayload())
-      .mockResolvedValueOnce(atsPayload())
-      .mockResolvedValueOnce(sentencePayload())
-      .mockResolvedValueOnce(historyPayload())
+      .mockResolvedValueOnce(analysisPayload())
     const createObjectURL = vi.fn(() => 'blob:mock')
     URL.createObjectURL = createObjectURL
     URL.revokeObjectURL = vi.fn()
@@ -501,7 +457,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(printSpy).toHaveBeenCalled()
   })
 
-  it('JD 입력은 재마운트(새로고침) 후 복원된다', async () => {
+  it('JD 입력은 새로고침 후 복원되지 않는다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
     await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
@@ -511,7 +467,7 @@ describe('새로운 분석 시작 페이지', () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(authSessionPayload())
     await renderAuthenticatedApp()
     await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
+    expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue('')
   })
 
   it('입력 초기화는 JD 본문을 비운다', async () => {

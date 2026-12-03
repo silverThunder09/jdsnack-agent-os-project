@@ -20,7 +20,7 @@ describe('analysis progress state', () => {
   it('selects one shared match task for JD match and keyword analysis', () => {
     const state = createAnalysisProgressState(1, allOptions)
 
-    expect(Object.keys(state.tasks)).toEqual(['resume', 'match', 'ats', 'sentence', 'history'])
+    expect(Object.keys(state.tasks)).toEqual(['resume', 'match', 'ats', 'sentence'])
   })
 
   it('stays running until every selected task is terminal', () => {
@@ -40,7 +40,6 @@ describe('analysis progress state', () => {
     let state = createAnalysisProgressState(1, allOptions)
     for (const key of ['resume', 'match', 'ats'] as const) state = completeTask(state, key)
     state = updateAnalysisTask(state, 'sentence', 'failed', { message: '문장 첨삭 요청이 실패했습니다.' })
-    state = completeTask(state, 'history')
 
     expect(state.status).toBe('partial-failure')
     expect(state.tasks.match?.status).toBe('succeeded')
@@ -51,7 +50,6 @@ describe('analysis progress state', () => {
     let state = createAnalysisProgressState(1, allOptions)
     state = updateAnalysisTask(state, 'resume', 'failed', { message: '이력서 분석 실패' })
     for (const key of ['match', 'ats', 'sentence'] as const) state = updateAnalysisTask(state, key, 'skipped')
-    state = completeTask(state, 'history')
 
     expect(state.status).toBe('failed')
     expect(state.currentStage).toBe('terminal')

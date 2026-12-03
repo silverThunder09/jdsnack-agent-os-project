@@ -20,7 +20,7 @@ class AnalysisInputSnapshotRepositoryTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void savesSnapshotAndAppliesUserOwnershipFilter() {
+    void readsAnExistingSnapshotOnlyForItsOwner() {
         String userId = UUID.randomUUID().toString();
         String otherUserId = UUID.randomUUID().toString();
         createUser(userId);
@@ -39,9 +39,15 @@ class AnalysisInputSnapshotRepositoryTest {
                     Instant.parse("2026-07-19T00:00:00Z")
             );
 
-            AnalysisInputSnapshot saved = repository.save(snapshot);
+            jdbcTemplate.update("""
+                    INSERT INTO analysis_input_snapshot
+                        (snapshot_id, user_id, resume_text, jd_input_type, jd_text, jd_source_url,
+                         jd_source_site, jd_fetch_mode, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, snapshot.id(), snapshot.userId(), snapshot.resumeText(), snapshot.jdInputType().name(),
+                    snapshot.jdText(), snapshot.sourceUrl(), snapshot.sourceSite(), snapshot.fetchMode(),
+                    java.sql.Timestamp.from(snapshot.createdAt()));
 
-            assertThat(saved).isEqualTo(snapshot);
             assertThat(repository.findByIdAndUserId(snapshot.id(), userId)).contains(snapshot);
             assertThat(repository.findByIdAndUserId(snapshot.id(), otherUserId)).isEmpty();
         } finally {

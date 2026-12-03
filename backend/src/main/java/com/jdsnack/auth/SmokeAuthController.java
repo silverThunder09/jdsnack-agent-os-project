@@ -20,12 +20,15 @@ public class SmokeAuthController {
 
     @PostMapping("/internal/test-auth/session")
     public ResponseEntity<Void> createSmokeSession(HttpSession session) {
-        UserRecord user = userService.upsertGoogleUser(new GoogleUserProfile(
+        var profile = new GoogleUserProfile(
                 SMOKE_PROVIDER_SUBJECT,
                 "smoke-test@jdsnack.local",
                 "JDSnack Smoke Test"
-        ));
+        );
+        UserRecord user = userService.upsertGoogleUser(profile);
         session.setAttribute(GoogleAuthService.SESSION_USER_ID, user.id());
+        session.setAttribute(GoogleAuthService.SESSION_PROFILE,
+                new AuthenticatedUserResponse(user.id(), profile.email(), profile.displayName()));
         return ResponseEntity.noContent().build();
     }
 }

@@ -1,8 +1,7 @@
 import type {
   ApiErrorCode,
-  AnalysisFeedbackDetail,
-  AnalysisFeedbackRating,
-  AnalysisHistoryCreateRequest,
+  AnalysisInput,
+  AnalysisResult,
   AnalysisHistoryDetail,
   AnalysisHistorySummary,
   ApiError,
@@ -74,6 +73,28 @@ const KNOWN_ERROR_CODES: ApiErrorCode[] = [
   'ANALYSIS_HISTORY_NOT_FOUND',
   'INTERNAL_ERROR',
 ]
+
+export async function analyzeResume(input: AnalysisInput, file: File | null): Promise<AnalysisResult> {
+  let body: BodyInit = JSON.stringify(input)
+  let headers: HeadersInit | undefined = { 'Content-Type': 'application/json' }
+  if (file) {
+    const form = new FormData()
+    form.append('resumeFile', file)
+    form.append('input', new Blob([body], { type: 'application/json' }))
+    body = form
+    headers = undefined
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/analysis`, { method: 'POST', credentials: 'include', headers, body })
+  } catch {
+    throw new NetworkError()
+  }
+  const payload = await parseJson<AnalysisResult>(response)
+  if (response.ok && payload?.success && payload.data) return payload.data
+  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
+}
 
 async function parseJson<T>(response: Response): Promise<ApiResponse<T> | null> {
   try {
@@ -465,70 +486,6 @@ export async function previewInterview(
   }
 }
 
-export async function createAnalysisHistory(
-  request: AnalysisHistoryCreateRequest,
-  idempotencyKey?: string,
-): Promise<AnalysisHistoryDetail> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(idempotencyKey?.trim() ? { 'Idempotency-Key': idempotencyKey.trim() } : {}),
-      },
-      body: JSON.stringify(request),
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<AnalysisHistoryDetail>(response)
-  if (payload?.success && payload.data) {
-    return payload.data
-  }
-
-  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function createAnalysisHistoryFile(
-  resumeFile: File,
-  request: Omit<AnalysisHistoryCreateRequest, 'resumeText'>,
-  idempotencyKey?: string,
-): Promise<AnalysisHistoryDetail> {
-  const formData = new FormData()
-  formData.append('resumeFile', resumeFile)
-  formData.append('inputType', request.jd.inputType)
-  if (request.jd.text) formData.append('text', request.jd.text)
-  if (request.jd.sourceUrl) formData.append('sourceUrl', request.jd.sourceUrl)
-  if (request.jd.sourceSite) formData.append('sourceSite', request.jd.sourceSite)
-
-  let response: Response
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories/file`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        Accept: 'application/json',
-        ...(idempotencyKey?.trim() ? { 'Idempotency-Key': idempotencyKey.trim() } : {}),
-      },
-      body: formData,
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<AnalysisHistoryDetail>(response)
-  if (payload?.success && payload.data) {
-    return payload.data
-  }
-
-  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
 export async function listAnalysisHistories(): Promise<AnalysisHistorySummary[]> {
   let response: Response
 
@@ -562,53 +519,6 @@ export async function getAnalysisHistory(historyId: string): Promise<AnalysisHis
   }
 
   const payload = await parseJson<AnalysisHistoryDetail>(response)
-  if (payload?.success && payload.data) {
-    return payload.data
-  }
-
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function retryAnalysisHistory(historyId: string): Promise<AnalysisHistoryDetail> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories/${historyId}/retry`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<AnalysisHistoryDetail>(response)
-  if (payload?.success && payload.data) {
-    return payload.data
-  }
-
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function submitAnalysisFeedback(
-  historyId: string,
-  rating: AnalysisFeedbackRating,
-  comment?: string | null,
-): Promise<AnalysisFeedbackDetail> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories/${historyId}/feedback`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rating, comment: comment?.trim() ? comment : null }),
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<AnalysisFeedbackDetail>(response)
   if (payload?.success && payload.data) {
     return payload.data
   }

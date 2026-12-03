@@ -76,24 +76,24 @@ export const DEFAULT_OPTIONS: Record<AnalysisOptionKey, boolean> = {
   keyword: true,
 }
 
-export function loadSavedInput(): { jdText: string; options: Record<AnalysisOptionKey, boolean> } | null {
+export function loadSavedOptions(): Record<AnalysisOptionKey, boolean> | null {
   if (typeof window === 'undefined') return null
   try {
     const raw = window.localStorage.getItem('jdsnack.analysis-input')
     if (!raw) return null
-    const parsed = JSON.parse(raw) as { jdText?: unknown; options?: unknown }
+    const parsed = JSON.parse(raw) as { options?: unknown }
     const savedOptions = (parsed.options ?? {}) as Partial<Record<AnalysisOptionKey, boolean>>
-    return { jdText: typeof parsed.jdText === 'string' ? parsed.jdText : '', options: { ...DEFAULT_OPTIONS, ...savedOptions } }
+    return { ...DEFAULT_OPTIONS, ...savedOptions }
   } catch {
     return null
   }
 }
 
-export function saveInput(jdText: string, options: Record<AnalysisOptionKey, boolean>) {
-  window.localStorage.setItem('jdsnack.analysis-input', JSON.stringify({ jdText, options }))
+export function saveOptions(options: Record<AnalysisOptionKey, boolean>) {
+  window.localStorage.setItem('jdsnack.analysis-input', JSON.stringify({ options }))
 }
 
-export function clearSavedInput() {
+export function clearSavedOptions() {
   window.localStorage.removeItem('jdsnack.analysis-input')
 }
 

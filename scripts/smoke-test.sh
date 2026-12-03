@@ -311,6 +311,26 @@ run_unknown_fixture_check() {
   assert_contains /tmp/jdsnack-unknown-docx.json '"code":"FIXTURE_NOT_FOUND"' "unknown docx must return FIXTURE_NOT_FOUND"
 }
 
+run_transient_analysis_check() {
+  python3 -c 'import json, sys; print(json.dumps({
+    "resumeText": sys.argv[1],
+    "jdText": "Experience building and operating Spring Boot REST APIs with automated validation and deployment tests.",
+    "options": {"ats": True}
+  }))' "${VALID_RESUME_TEXT}" |
+    curl -fsS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis" \
+      -H 'Content-Type: application/json' --data-binary @- >/tmp/jdsnack-analysis.json
+  assert_contains /tmp/jdsnack-analysis.json '"atsScore":' "transient analysis must return the selected result"
+
+  local status
+  status="$(curl -sS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis-histories" \
+      -H 'Content-Type: application/json' -d '{}' -o /tmp/jdsnack-history-disabled.json -w '%{http_code}')"
+  if [[ "${status}" != "410" ]]; then
+    echo "Expected 410 for the old analysis history write API, got ${status}"
+    return 1
+  fi
+  assert_contains /tmp/jdsnack-history-disabled.json '"code":"ANALYSIS_HISTORY_WRITE_DISABLED"' "history writes must be disabled"
+}
+
 run_protected_api_auth_check() {
   local path
   local http_code
@@ -322,6 +342,7 @@ run_protected_api_auth_check() {
     /api/sentence/preview \
     /api/jd/fetch \
     /api/interview/preview \
+    /api/analysis \
     /api/analysis-histories; do
     http_code="$(
       curl -sS -o /tmp/jdsnack-protected.json -w '%{http_code}' \
@@ -355,6 +376,7 @@ main() {
   run_protected_api_auth_check
   run_smoke_login
   run_authenticated_session_check
+  run_transient_analysis_check
   run_short_resume_check
   run_valid_resume_check
   prepare_upload_fixtures

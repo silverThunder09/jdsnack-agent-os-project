@@ -27,27 +27,16 @@ class AiUsageQuotaRepositoryTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Test
-    void reservesOnceAndRecordsTheLedgerEntry() {
+    void consumesOneUseWithoutWritingALedgerEntry() {
         String userId = createUser();
-        String historyId = UUID.randomUUID().toString();
         try {
-            AiUsageReservation reservation = reserve(userId, 2, historyId, 123L);
-            assertThat(reservation.reserved()).isTrue();
-            assertThat(reservation.used()).isEqualTo(1);
-            assertThat(reservation.limit()).isEqualTo(2);
-            assertThat(reservation.remaining()).isEqualTo(1);
-            assertThat(reservation.usageId()).isNotBlank();
+            AiUsageReservation usage = consume(userId, 2);
+            assertThat(usage.reserved()).isTrue();
+            assertThat(usage.used()).isEqualTo(1);
+            assertThat(usage.limit()).isEqualTo(2);
+            assertThat(usage.remaining()).isEqualTo(1);
             assertThat(count("ai_usage_quota", "used_count", userId)).isEqualTo(1);
-            Map<String, Object> ledger = jdbcTemplate.queryForMap("SELECT user_id, usage_date, history_id, endpoint, "
-                    + "daily_limit, used_count, status FROM ai_usage_ledger WHERE usage_id = ?", reservation.usageId());
-            assertThat(ledger)
-                    .containsEntry("USER_ID", userId)
-                    .containsEntry("USAGE_DATE", java.sql.Date.valueOf(USAGE_DATE))
-                    .containsEntry("HISTORY_ID", historyId)
-                    .containsEntry("ENDPOINT", "/api/analysis-histories")
-                    .containsEntry("DAILY_LIMIT", 2)
-                    .containsEntry("USED_COUNT", 1)
-                    .containsEntry("STATUS", "RESERVED");
+            assertThat(count("ai_usage_ledger", "COUNT(*)", userId)).isZero();
         } finally {
             deleteUser(userId);
         }
@@ -56,15 +45,14 @@ class AiUsageQuotaRepositoryTest {
     void rejectsReservationAfterTheDailyLimitWithoutIncreasingUsage() {
         String userId = createUser();
         try {
-            AiUsageReservation first = reserve(userId, 1);
-            AiUsageReservation second = reserve(userId, 1);
+            AiUsageReservation first = consume(userId, 1);
+            AiUsageReservation second = consume(userId, 1);
             assertThat(first.reserved()).isTrue();
             assertThat(second.reserved()).isFalse();
-            assertThat(second.usageId()).isNull();
             assertThat(second.used()).isEqualTo(1);
             assertThat(second.remaining()).isZero();
             assertThat(count("ai_usage_quota", "used_count", userId)).isEqualTo(1);
-            assertThat(count("ai_usage_ledger", "COUNT(*)", userId)).isEqualTo(1);
+            assertThat(count("ai_usage_ledger", "COUNT(*)", userId)).isZero();
         } finally {
             deleteUser(userId);
         }
@@ -80,11 +68,10 @@ class AiUsageQuotaRepositoryTest {
         List<Future<AiUsageReservation>> futures = new ArrayList<>();
         try {
             for (int index = 0; index < workerCount; index++) {
-                String historyId = UUID.randomUUID().toString();
                 futures.add(executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    return reserve(userId, dailyLimit, historyId);
+                    return consume(userId, dailyLimit);
                 }));
             }
             ready.await();
@@ -97,7 +84,8 @@ class AiUsageQuotaRepositoryTest {
             }
             assertThat(successfulReservations).isLessThanOrEqualTo(dailyLimit);
             assertThat(count("ai_usage_quota", "used_count", userId)).isLessThanOrEqualTo(dailyLimit);
-            assertThat(count("ai_usage_ledger", "COUNT(*)", userId)).isEqualTo((int) successfulReservations);
+            assertThat(count("ai_usage_quota", "used_count", userId)).isEqualTo((int) successfulReservations);
+            assertThat(count("ai_usage_ledger", "COUNT(*)", userId)).isZero();
         } finally {
             executor.shutdownNow();
             deleteUser(userId);
@@ -107,8 +95,8 @@ class AiUsageQuotaRepositoryTest {
     void serviceThrowsQuotaExceededWithRetryMetadata() {
         String userId = createUser();
         try {
-            service.reserve(userId, UUID.randomUUID().toString(), "/api/analysis-histories");
-            assertThatThrownBy(() -> service.reserve(userId, UUID.randomUUID().toString(), "/api/analysis-histories"))
+            service.consume(userId, "/api/analysis");
+            assertThatThrownBy(() -> service.consume(userId, "/api/analysis"))
                     .isInstanceOf(AiQuotaExceededException.class)
                     .satisfies(throwable -> {
                         AiQuotaExceededException exception = (AiQuotaExceededException) throwable;
@@ -133,15 +121,8 @@ class AiUsageQuotaRepositoryTest {
                 userId, "quota-subject-" + userId, "quota-" + userId + "@example.com");
         return userId;
     }
-    private AiUsageReservation reserve(String userId, int dailyLimit) {
-        return reserve(userId, dailyLimit, UUID.randomUUID().toString(), 60L);
-    }
-    private AiUsageReservation reserve(String userId, int dailyLimit, String historyId) {
-        return reserve(userId, dailyLimit, historyId, 60L);
-    }
-    private AiUsageReservation reserve(String userId, int dailyLimit, String historyId, long retryAfter) {
-        return repository.reserve(userId, USAGE_DATE, dailyLimit, historyId,
-                "/api/analysis-histories", retryAfter, RESET_AT);
+    private AiUsageReservation consume(String userId, int dailyLimit) {
+        return repository.consume(userId, USAGE_DATE, dailyLimit, "/api/analysis", 60L, RESET_AT);
     }
     private int count(String table, String expression, String userId) {
         return jdbcTemplate.queryForObject("SELECT " + expression + " FROM " + table

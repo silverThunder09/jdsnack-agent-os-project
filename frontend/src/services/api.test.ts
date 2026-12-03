@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiContractError,
-  createAnalysisHistoryFile,
-  createAnalysisHistory,
+  analyzeResume,
   deleteAnalysisHistory,
   diagnoseResume,
   diagnoseResumeFile,
@@ -13,8 +12,13 @@ import {
   previewMatch,
   previewAts,
   previewSentence,
-  retryAnalysisHistory,
 } from './api'
+
+const analysisInput = {
+  jdText: 'jd',
+  jdUrl: '',
+  options: { jdMatch: true, ats: false, sentence: false, keyword: false },
+}
 
 function successResponse() {
   return {
@@ -68,15 +72,8 @@ describe('보호 API 서비스 계층', () => {
         invoke: () => previewInterview({ resumeSource: { type: 'TEXT', value: 'resume' }, jdText: 'jd' }),
       },
       {
-        path: '/api/analysis-histories',
-        invoke: () => createAnalysisHistory({ resumeText: 'resume', jd: { inputType: 'TEXT', text: 'jd' } }),
-      },
-      {
-        path: '/api/analysis-histories/file',
-        invoke: () => createAnalysisHistoryFile(
-          new File(['resume'], 'resume.pdf', { type: 'application/pdf' }),
-          { jd: { inputType: 'TEXT', text: 'jd' } },
-        ),
+        path: '/api/analysis',
+        invoke: () => analyzeResume(analysisInput, null),
       },
       {
         path: '/api/analysis-histories',
@@ -85,10 +82,6 @@ describe('보호 API 서비스 계층', () => {
       {
         path: '/api/analysis-histories/history-1',
         invoke: () => getAnalysisHistory('history-1'),
-      },
-      {
-        path: '/api/analysis-histories/history-1/retry',
-        invoke: () => retryAnalysisHistory('history-1'),
       },
     ]
 
@@ -107,31 +100,14 @@ describe('보호 API 서비스 계층', () => {
     )
   })
 
-  it('분석 이력 요청에 idempotency key를 전달한다', async () => {
-    await createAnalysisHistory(
-      { resumeText: 'resume', jd: { inputType: 'TEXT', text: 'jd' } },
-      ' key ',
-    )
-
-    expect(globalThis.fetch).toHaveBeenLastCalledWith(
-      '/api/analysis-histories',
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'Idempotency-Key': 'key' }),
-      }),
-    )
-
-    await createAnalysisHistoryFile(
-      new File(['resume'], 'resume.pdf', { type: 'application/pdf' }),
-      { jd: { inputType: 'TEXT', text: 'jd' } },
-      'file-key',
-    )
-
-    expect(globalThis.fetch).toHaveBeenLastCalledWith(
-      '/api/analysis-histories/file',
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'Idempotency-Key': 'file-key' }),
-      }),
-    )
+  it('이력서 파일과 분석 옵션을 한 번의 멀티파트 요청으로 보낸다', async () => {
+    const file = new File(['resume'], 'resume.pdf', { type: 'application/pdf' })
+    await analyzeResume(analysisInput, file)
+    const [, request] = vi.mocked(globalThis.fetch).mock.calls[0]
+    expect(request?.body).toBeInstanceOf(FormData)
+    const form = request?.body as FormData
+    expect(form.get('resumeFile')).toBe(file)
+    expect((form.get('input') as Blob).type).toBe('application/json')
   })
 
   it('429 quota errors preserve metadata for the UI', async () => {
@@ -146,10 +122,7 @@ describe('보호 API 서비스 계층', () => {
       json: async () => ({ success: false, data: null, error, timestamp: '' }),
     } as Response))
 
-    const request = createAnalysisHistory({
-      resumeText: 'resume',
-      jd: { inputType: 'TEXT', text: 'jd' },
-    })
+    const request = analyzeResume(analysisInput, null)
 
     await expect(request).rejects.toBeInstanceOf(ApiContractError)
     await expect(request).rejects.toMatchObject({

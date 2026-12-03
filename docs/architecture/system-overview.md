@@ -8,13 +8,13 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 ## 시스템 구성
 
 - 사용자 브라우저에서 React SPA 실행
-- React가 `/api/diagnose`와 `/api/health` 호출
+- React가 `/api/analysis`에 텍스트 또는 이력서 파일과 분석 옵션을 전송
 - 프론트 컨테이너가 SPA를 제공
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
 - Gemini·사람인 수집은 백엔드 provider/adapter 경계에서만 호출
 - ATS 점수·포맷 진단은 이력서 추출 텍스트와 JD를 서버의 결정론적 서비스에서 계산하며 외부 호출을 하지 않음
-- 현재 preview 흐름은 fixture/stub/ai-local 모드로 검증하며, Service MVP는 사용자 소유 분석 이력·입력 스냅샷과 분석 실행 메타데이터를 저장한다
+- 새 분석은 요청 중에만 처리하고 선택한 항목의 결과를 응답으로 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
 
 ## Dependency & data flow
@@ -27,10 +27,11 @@ flowchart LR
   Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview"]
   Backend --> Jd["JD fetch adapter\nSaramin fallback / OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]
-  Backend --> Store["Analysis History Store\ninput snapshot + result\ninternal model/prompt metadata"]
-  Analysis --> Store
+  Backend --> Store["Account identity + daily usage"]
+  Backend --> Legacy["Existing history\nowner read and delete"]
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
+  Flyway --> Legacy
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
 
@@ -72,5 +73,5 @@ flowchart LR
 - 외부 공개 엔드포인트는 reverse proxy 또는 ingress 뒤에서 하나의 서비스처럼 노출할 수 있습니다.
 - Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
-- Service MVP는 사용자·이력서·분석 결과를 영속 저장합니다. 분석 결과의 model/prompt version은 서버 내부 메타데이터이며 공개 API/UI에 노출하지 않습니다.
+- 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 큐 선택·Spec 승격·Codex 디스패치를 깨우며, 5분 폴링은 정상 트리거가 아닙니다.

@@ -10,27 +10,14 @@ public class AiUsageQuotaService {
     private final int dailyLimit;
     public AiUsageQuotaService(AiUsageQuotaRepository repository, @Value("${jdsnack.ai.usage.daily-limit:20}") int dailyLimit) { this.repository = repository; this.dailyLimit = dailyLimit; }
     @Transactional
-    public AiUsageReservation reserve(String userId, String historyId, String endpoint) {
+    public void consume(String userId, String endpoint) {
         ZonedDateTime now = ZonedDateTime.now(SERVICE_ZONE);
         ZonedDateTime reset = now.toLocalDate().plusDays(1).atStartOfDay(SERVICE_ZONE);
         long retryAfter = Math.max(0, Duration.between(now, reset).getSeconds());
-        AiUsageReservation reservation = repository.reserve(
-                userId,
-                LocalDate.from(now),
-                dailyLimit,
-                historyId,
-                endpoint,
-                retryAfter,
-                OffsetDateTime.from(reset)
-        );
-        if (!reservation.reserved()) {
-            throw new AiQuotaExceededException(reservation);
+        var usage = repository.consume(userId, now.toLocalDate(), dailyLimit, endpoint, retryAfter, reset.toOffsetDateTime());
+        if (!usage.reserved()) {
+            throw new AiQuotaExceededException(usage);
         }
-        return reservation;
     }
-    public void markRunning(String usageId) { repository.markRunning(usageId); }
-    public void markSucceeded(String usageId, AnalysisExecutionVersion diagnosisVersion, AnalysisExecutionVersion matchVersion) {
-        repository.markSucceeded(usageId, diagnosisVersion, matchVersion);
-    }
-    public void markFailed(String usageId, AnalysisExecutionVersion diagnosisVersion, String failureCode) { repository.markFailed(usageId, diagnosisVersion, failureCode); }
+
 }

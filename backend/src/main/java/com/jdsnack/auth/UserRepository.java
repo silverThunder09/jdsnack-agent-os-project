@@ -27,10 +27,7 @@ public class UserRepository {
 
     private int updateGoogleUser(GoogleUserProfile profile) {
         return jdbcTemplate.update(
-                "UPDATE app_user SET email = ?, display_name = ?, updated_at = CURRENT_TIMESTAMP "
-                        + "WHERE provider = 'google' AND provider_subject = ?",
-                profile.email(),
-                profile.displayName(),
+                "UPDATE app_user SET updated_at = CURRENT_TIMESTAMP WHERE provider = 'google' AND provider_subject = ?",
                 profile.providerSubject()
         );
     }
@@ -39,12 +36,10 @@ public class UserRepository {
         String id = UUID.randomUUID().toString();
         try {
             jdbcTemplate.update(
-                    "INSERT INTO app_user (user_id, provider, provider_subject, email, display_name, created_at, updated_at) "
-                            + "VALUES (?, 'google', ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                    "INSERT INTO app_user (user_id, provider, provider_subject, created_at, updated_at) "
+                            + "VALUES (?, 'google', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                     id,
-                    profile.providerSubject(),
-                    profile.email(),
-                    profile.displayName()
+                    profile.providerSubject()
             );
         } catch (DuplicateKeyException exception) {
             updateGoogleUser(profile);

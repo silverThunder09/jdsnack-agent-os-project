@@ -23,7 +23,7 @@ describe('AnalysisProgress', () => {
 
   it('shows terminal text instead of a fake percentage', () => {
     let state = createAnalysisProgressState(1, options)
-    for (const key of ['resume', 'match', 'ats', 'history'] as const) state = updateAnalysisTask(state, key, 'succeeded')
+    for (const key of ['resume', 'match', 'ats'] as const) state = updateAnalysisTask(state, key, 'succeeded')
 
     render(<AnalysisProgress state={state} />)
 
@@ -32,16 +32,16 @@ describe('AnalysisProgress', () => {
     expect(screen.queryByText(/%/)).not.toBeInTheDocument()
   })
 
-  it('shows quota guidance instead of the generic history failure', () => {
+  it('shows quota guidance instead of the generic analysis failure', () => {
     let state = createAnalysisProgressState(1, options)
-    state = updateAnalysisTask(state, 'history', 'failed', {
+    state = updateAnalysisTask(state, 'resume', 'failed', {
       code: 'AI_QUOTA_EXCEEDED',
       message: '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다. 남은 횟수: 0/20회. 다음 이용 가능 시각: 2026. 9. 18. 오전 12:00',
     })
 
     render(<AnalysisProgress state={state} />)
 
-    expect(screen.getAllByText(/남은 횟수: 0\/20회/)).toHaveLength(2)
+    expect(screen.getByText(/남은 횟수: 0\/20회/)).toBeInTheDocument()
     expect(screen.queryByText('이력서 분석을 완료하지 못했습니다. 입력을 확인한 뒤 새 분석을 시작해 주세요.')).not.toBeInTheDocument()
   })
 })

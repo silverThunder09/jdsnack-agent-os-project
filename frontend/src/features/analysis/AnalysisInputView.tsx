@@ -21,9 +21,6 @@ interface AnalysisInputViewProps {
   prevalidationReasons: string[]
   canStart: boolean
   isFetchingJd: boolean
-  isPreviewSubmitting: boolean
-  isAtsSubmitting: boolean
-  isSentenceSubmitting: boolean
   jdFetchState: JdFetchState
   handleJdUrlChange: (value: string) => void
   handleJdTextChange: (value: string) => void
@@ -37,7 +34,7 @@ interface AnalysisInputViewProps {
 }
 
 export function AnalysisInputView(props: AnalysisInputViewProps) {
-  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, isPreviewSubmitting, isAtsSubmitting, isSentenceSubmitting, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput } = props
+  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput } = props
   const selectedCount = ANALYSIS_OPTIONS.filter((option) => options[option.key]).length
   const readiness = getAnalysisReadiness({
     resumeFile: resumeInputTab === 'file' ? resumeFile : null,
@@ -262,17 +259,17 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
               <button
                 type="button"
                 className="cta-button"
-                disabled={!canStart || isPreviewSubmitting || isAtsSubmitting || isSentenceSubmitting}
-                aria-disabled={!canStart || isPreviewSubmitting || isAtsSubmitting || isSentenceSubmitting}
+                disabled={!canStart}
+                aria-disabled={!canStart}
                 onClick={handleStartAnalysis}
               >
-                {isPreviewSubmitting || isAtsSubmitting || isSentenceSubmitting ? '분석 중...' : '분석 시작하기 →'}
+                {'분석 시작하기 →'}
               </button>
               <button type="button" className="text-button" onClick={handleResetInput}>
                 입력 초기화
               </button>
             </div>
-            <p className="start-footer"><UiIcon name="info" /> 분석 입력 텍스트는 분석 내역에 저장되며, 내역에서 삭제할 수 있습니다.</p>
+            <p className="start-footer"><UiIcon name="info" /> 본인 이력서에서 이름·연락처·주소를 가리고 제출해 주세요. 입력과 결과는 분석 내역에 저장하지 않으며, AI 분석 시 외부 AI 서비스로 전송될 수 있습니다.</p>
           </section>
 
           <section className="rail-card">
