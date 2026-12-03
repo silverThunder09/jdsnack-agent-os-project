@@ -32,10 +32,11 @@ export function AuthLogoutAction() {
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const { status, message, startGoogleLogin, logout } = useAuth()
+  const { status, session, message, startGoogleLogin, logout } = useAuth()
   const [isLoginOpen, setIsLoginOpen] = useState(false)
   const authContext: AuthGateContextValue = {
     status,
+    user: session?.user ?? null,
     isLoginOpen,
     openLogin: () => setIsLoginOpen(true),
     closeLogin: () => setIsLoginOpen(false),

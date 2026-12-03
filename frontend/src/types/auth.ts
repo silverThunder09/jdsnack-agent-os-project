@@ -2,7 +2,10 @@ export type AuthUser = {
   id: string
   email: string
   displayName: string | null
+  role?: UserRole
 }
+
+export type UserRole = 'USER' | 'ADMIN'
 
 export type AuthSession = {
   authenticated: boolean

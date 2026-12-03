@@ -1,6 +1,6 @@
 import type { ChangeEvent, DragEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { AppShell } from './components/AppShell'
+import { AppShell, type AppView } from './components/AppShell'
 import { AuthGate, AuthLoginAction, AuthLogoutAction } from './components/AuthGate'
 import { useAuthGate } from './components/AuthGateContext'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
@@ -12,6 +12,7 @@ import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
+import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
 import { ApiContractError, analyzeResume } from './services/api'
 import {
   ANALYSIS_OPTIONS,
@@ -60,6 +61,20 @@ function quotaExceededMessage(error: ApiContractError): string {
   return `${error.message}${usageMessage}${resetMessage}`
 }
 
+const ADMIN_PATH = '/admin/ai-usage'
+
+function initialView(): AppView {
+  return window.location.pathname === ADMIN_PATH ? 'admin' : 'home'
+}
+
+/** 관리자 화면만 주소(/admin/ai-usage)를 가진다. 다른 화면으로 가면 루트 주소로 돌린다. */
+function syncViewPath(view: AppView): void {
+  const path = view === 'admin' ? ADMIN_PATH : '/'
+  if (window.location.pathname !== path) {
+    window.history.pushState(window.history.state, '', path)
+  }
+}
+
 function PublicHomeApp() {
   const { openLogin } = useAuthGate()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -86,7 +101,8 @@ function PublicHomeApp() {
 }
 
 function AuthenticatedApp() {
-  const [currentView, setCurrentView] = useState<'home' | 'interview' | 'history'>('home')
+  const { user } = useAuthGate()
+  const [currentView, setCurrentView] = useState<AppView>(initialView)
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('input')
   const [jdTab, setJdTab] = useState<JdTab>('link')
@@ -263,7 +279,8 @@ function AuthenticatedApp() {
       topbarAction={<AuthLogoutAction />}
       currentView={currentView}
       isSidebarOpen={isSidebarOpen}
-      onNavigate={(view) => { setCurrentView(view); setIsSidebarOpen(false); if (view === 'history') void loadHistories() }}
+      showAdminMenu={user?.role === 'ADMIN'}
+      onNavigate={(view) => { setCurrentView(view); syncViewPath(view); setIsSidebarOpen(false); if (view === 'history') void loadHistories() }}
       onToggleSidebar={() => setIsSidebarOpen((current) => !current)}
     >
       {currentView === 'home' ? (
@@ -272,6 +289,8 @@ function AuthenticatedApp() {
         ) : (
           <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress }} />
         )
+      ) : currentView === 'admin' ? (
+        <AiUsageDashboard onGoHome={() => { setCurrentView('home'); syncViewPath('home') }} />
       ) : currentView === 'interview' ? (
         <InterviewWorkspace {...{ jobTitle, setJobTitle, hasResumeSource, trimmedJd, isInterviewSubmitting, handleInterviewSubmit, interviewResult }} />
       ) : (

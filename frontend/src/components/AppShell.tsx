@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { UiIcon } from './UiIcon'
 
-type AppView = 'home' | 'interview' | 'history'
+export type AppView = 'home' | 'interview' | 'history' | 'admin'
 
 interface AppShellProps {
   children: ReactNode
@@ -9,6 +9,7 @@ interface AppShellProps {
   currentView: AppView
   isSidebarOpen: boolean
   isAuthenticated?: boolean
+  showAdminMenu?: boolean
   onNavigate: (view: AppView) => void
   onToggleSidebar: () => void
 }
@@ -24,6 +25,7 @@ export function AppShell({
   currentView,
   isSidebarOpen,
   isAuthenticated = true,
+  showAdminMenu = false,
   onNavigate,
   onToggleSidebar,
 }: AppShellProps) {
@@ -83,6 +85,20 @@ export function AppShell({
             </span>
             <span>분석 내역</span>
           </button>
+
+          {showAdminMenu ? (
+            <button
+              type="button"
+              className={`saas-nav-item${currentView === 'admin' ? ' saas-nav-item--active' : ''}`}
+              aria-current={currentView === 'admin' ? 'page' : undefined}
+              onClick={() => onNavigate('admin')}
+            >
+              <span className="saas-nav-item__icon" aria-hidden="true">
+                <UiIcon name="chart" />
+              </span>
+              <span>관리자</span>
+            </button>
+          ) : null}
 
           <div className="saas-sidebar__divider" />
 

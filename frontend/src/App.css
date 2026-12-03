@@ -2531,3 +2531,47 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+/* Issue #263 — AI 비용·호출 로그 관리자 대시보드 */
+.admin-page { display: grid; gap: 1rem; width: min(100%, 78rem); margin: 0 auto; }
+.admin-page__head h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.03em; }
+.admin-page__sub { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.88rem; }
+.admin-page__status { margin: 0; color: var(--muted); }
+.admin-page__status--error { color: var(--danger); }
+.admin-page--blocked { justify-items: start; padding: 1.5rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.admin-page--blocked h1 { margin: 0; font-size: 1.25rem; }
+.admin-page--blocked p { margin: 0; color: var(--muted); }
+.admin-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
+.admin-summary__card { display: grid; gap: 0.3rem; min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.admin-summary__card span, .admin-summary__card small { color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.admin-summary__card strong { color: var(--text); font-size: 1.5rem; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-card { display: grid; gap: 0.75rem; min-width: 0; padding: 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.admin-card__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.admin-card__head h2 { margin: 0; font-size: 1rem; }
+.admin-empty { margin: 0; padding: 1rem 0; color: var(--muted); text-align: center; }
+.admin-daily { display: flex; align-items: flex-end; gap: 3px; height: 9rem; margin: 0; padding: 0 0 1.4rem; list-style: none; }
+.admin-daily li { position: relative; display: flex; flex: 1 1 0; align-items: flex-end; height: 100%; min-width: 0; }
+.admin-daily__bar { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--primary); }
+.admin-daily__label { position: absolute; bottom: -1.3rem; left: 50%; color: var(--muted); font-size: 0.62rem; transform: translateX(-50%); white-space: nowrap; }
+.admin-daily li:not(:nth-child(7n + 1)) .admin-daily__label { display: none; }
+.admin-breakdown { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; }
+.admin-table-wrap { min-width: 0; overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.admin-table caption { padding-bottom: 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 700; text-align: left; }
+.admin-table th, .admin-table td { padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.admin-table th { color: var(--muted); font-size: 0.76rem; font-weight: 700; }
+.admin-num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.admin-row--failure { background: #fef2f2; }
+.admin-badge { display: inline-flex; padding: 0.15rem 0.45rem; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 0.74rem; font-weight: 700; }
+.admin-badge--failure { background: #fee2e2; color: var(--danger); }
+.admin-filters { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.admin-filters label { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.82rem; font-weight: 600; }
+.admin-filters select { min-height: 2.25rem; padding: 0.3rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); font: inherit; }
+.admin-pager { display: flex; align-items: center; justify-content: center; gap: 0.75rem; color: var(--muted); font-size: 0.85rem; }
+@media (max-width: 960px) {
+  .admin-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-breakdown { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .admin-summary { grid-template-columns: minmax(0, 1fr); }
+}
