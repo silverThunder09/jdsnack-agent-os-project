@@ -83,6 +83,35 @@ function Get-ConfiguredCodexReviewSettings {
     }
 }
 
+function Get-ConfiguredClaudeReviewSettings {
+    param([string]$ReviewWorkspace)
+
+    $backendsPath = Join-Path $ReviewWorkspace 'backends.json'
+    if (-not (Test-Path -LiteralPath $backendsPath -PathType Leaf)) {
+        throw "Claude review model configuration not found: ${backendsPath}"
+    }
+
+    try {
+        $backends = Get-Content -LiteralPath $backendsPath -Raw | ConvertFrom-Json
+        $reviewConfig = $backends.workers.claude.review
+        $model = [string]$reviewConfig.model
+        $effort = ([string]$reviewConfig.effort).ToLowerInvariant()
+    } catch {
+        throw "Could not read the Claude review model from ${backendsPath}: $($_.Exception.Message)"
+    }
+
+    if ([string]::IsNullOrWhiteSpace($model)) {
+        throw "backends.json does not define workers.claude.review.model: ${backendsPath}"
+    }
+    if ($effort -notin @('low', 'medium', 'high', 'xhigh', 'max')) {
+        throw "backends.json defines an unsupported workers.claude.review.effort: ${backendsPath}"
+    }
+    return [pscustomobject]@{
+        Model = $model
+        Effort = $effort
+    }
+}
+
 function Assert-FixedReviewPolicy {
     param([string]$ReviewWorkspace)
 
@@ -1165,9 +1194,10 @@ $reviewCriteria
 "@
 $claudeExitCode = 1
 try {
+    $claudeModelConfig = Get-ConfiguredClaudeReviewSettings -ReviewWorkspace $Workspace
     $claudeExitCode = Invoke-Tool $claudeBin @(
-        '--model', 'sonnet',
-        '--effort', 'medium',
+        '--model', [string]$claudeModelConfig.Model,
+        '--effort', [string]$claudeModelConfig.Effort,
         '--restricted',
         '--tools', '',
         '--permission-mode', 'plan',
