@@ -293,6 +293,70 @@ class JdFetchImageOcrTest {
     }
 
     @Test
+    void jobKoreaPositionPageReadsSrcdocDescriptionTextInsteadOfOuterSections() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> htmlResponse(
+                        fixture("jd/fixtures/jobkorea-position-description-text.html"), URI.create(JOBKOREA_URL)));
+
+        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("static-html");
+        assertThat(result.sourceSite()).isEqualTo("jobkorea");
+        assertThat(result.sourceUrl()).isEqualTo(JOBKOREA_URL);
+        assertThat(result.title()).isEqualTo("㈜예시보안 채용 - Java 백엔드 개발자 신입/경력 채용 (판교) | 잡코리아");
+        assertThat(result.jdText())
+                .contains("주요업무", "보안 솔루션 백엔드 API를 Java/Spring으로 설계하고 개발합니다.", "자격요건",
+                        "RDBMS 설계와 SQL 작성 경험", "우대사항", "Kafka, Elasticsearch 운영 경험",
+                        "전형절차", "지원서 검토 - 1차 면접(실무진) - 2차 면접(임원) - 최종합격")
+                .doesNotContain("모집 포지션", "개인정보처리방침", "즉시 지원");
+        verify(httpClient, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verify(ocr, never()).extractText(any(), any());
+    }
+
+    @Test
+    void jobKoreaPositionPageReadsSrcdocDescriptionImagesByOcr() throws Exception {
+        HttpClient httpClient = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        when(ocr.isAvailable()).thenReturn(true);
+        when(ocr.extractText(new byte[]{1, 1, 1}, "image/png")).thenReturn(OCR_TEXT);
+        when(ocr.extractText(new byte[]{2, 2, 2}, "image/png")).thenReturn("전형절차 서류 - 면접 - 최종합격");
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    HttpRequest request = invocation.getArgument(0);
+                    String path = request.uri().getPath();
+                    if (path.endsWith("sample-description.png")) {
+                        return imageResponse("image/png", new byte[]{1, 1, 1}, request.uri());
+                    }
+                    if (path.endsWith("relative-description.png")) {
+                        return imageResponse("image/png", new byte[]{2, 2, 2}, request.uri());
+                    }
+                    return htmlResponse(
+                            fixture("jd/fixtures/jobkorea-position-description-image.html"), URI.create(JOBKOREA_URL));
+                });
+
+        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("image-ocr");
+        assertThat(result.sourceSite()).isEqualTo("jobkorea");
+        assertThat(result.title()).isEqualTo("㈜예시보안 채용 - Java 백엔드 개발자 신입/경력 채용 (판교) | 잡코리아");
+        assertThat(result.jdText()).isEqualTo(OCR_TEXT + "\n전형절차 서류 - 면접 - 최종합격");
+        var requestCaptor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
+        verify(httpClient, times(3)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
+        assertThat(requestCaptor.getAllValues().get(1).uri())
+                .isEqualTo(URI.create("https://imgraph.jobkorea.co.kr/images/jobkorea/sample-description.png"));
+        // Relative images resolve against the posting page, never the srcdoc's own base href.
+        assertThat(requestCaptor.getAllValues().get(2).uri())
+                .isEqualTo(URI.create("https://www.jobkorea.co.kr/images/jobkorea/relative-description.png"));
+        assertThat(requestCaptor.getAllValues())
+                .noneMatch(request -> "evil.example.com".equals(request.uri().getHost())
+                        || request.uri().getHost().endsWith("amazonaws.com"));
+    }
+
+    @Test
     void jobKoreaIgnoresDetailIframeForAnotherPostingOrHost() throws Exception {
         for (String iframeSource : List.of(
                 "/Recruit/GI_Read_Comt_Ifrm?Gno=123&amp;blnKeepInLink=0",

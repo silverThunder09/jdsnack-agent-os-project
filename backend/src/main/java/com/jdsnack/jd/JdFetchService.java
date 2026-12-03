@@ -3,6 +3,7 @@ package com.jdsnack.jd;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,8 @@ public class JdFetchService {
     private static final int MAX_RESPONSE_BODY_LENGTH = 1_000_000;
     private static final int MAX_PAGE_REDIRECTS = 3;
     private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
+    private static final String JOBKOREA_DESCRIPTION_FRAME_SELECTOR =
+            "[data-jobview-section=job_description] iframe[srcdoc]";
     private final HttpClient httpClient;
     private final HttpClient imageHttpClient;
     private final JdHtmlExtractor jdHtmlExtractor;
@@ -100,7 +103,7 @@ public class JdFetchService {
                     return detailResponse.get();
                 }
                 if (fetchedPages.size() > 1) {
-                    // The detail document was fetched but holds no text body: read its images first,
+                    // The detail document was found but holds no text body: read its images first,
                     // because the outer page only carries summary and benefit blocks.
                     Optional<JdFetchResponse> ocrResponse = imageOcrFallback.tryExtract(fetchedPages, jdUrl, sourceSite);
                     if (ocrResponse.isPresent()) {
@@ -188,7 +191,8 @@ public class JdFetchService {
     }
 
     /**
-     * JobKorea renders the posting body (상세요강) in a separate GI_Read_Comt_Ifrm document.
+     * JobKorea renders the posting body (상세요강) in a separate GI_Read_Comt_Ifrm document, or,
+     * on the current posting page, in a srcdoc iframe of the job_description section.
      * Follows only an iframe declared on the fetched page that points at the same posting.
      */
     private Optional<JdFetchResponse> tryJobKoreaDetail(
@@ -199,10 +203,11 @@ public class JdFetchService {
     ) throws InterruptedException {
         String detailUrl = extractJobKoreaDetailIframeUrl(page.html(), page.uri(), jobKoreaPostingId(uri));
         if (detailUrl.isBlank()) {
-            return Optional.empty();
+            return tryJobKoreaEmbeddedDescription(page, jdUrl, fetchedPages);
         }
         try {
-            FetchedHtml detailPage = fetchHtml(buildDetailRequest(URI.create(detailUrl), uri));
+            FetchedHtml fetchedDetail = fetchHtml(buildDetailRequest(URI.create(detailUrl), uri));
+            FetchedHtml detailPage = new FetchedHtml(fetchedDetail.uri(), fetchedDetail.html(), true);
             fetchedPages.add(detailPage);
             JdFetchResponse detail = jdHtmlExtractor.extractDetailDocument(detailPage.html(), jdUrl);
             String pageTitle = JdHtmlExtractor.normalize(Jsoup.parse(page.html()).title());
@@ -214,6 +219,38 @@ public class JdFetchService {
                     detail.sourceSite()
             ));
         } catch (ApiException | IOException exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The current JobKorea posting page embeds the body document as the srcdoc of the
+     * job_description section's iframe. Its images are resolved against the posting page,
+     * never against the document's own base href.
+     */
+    private Optional<JdFetchResponse> tryJobKoreaEmbeddedDescription(
+            FetchedHtml page,
+            String jdUrl,
+            List<FetchedHtml> fetchedPages
+    ) {
+        Document document = Jsoup.parse(page.html(), page.uri().toString());
+        Element frame = document.selectFirst(JOBKOREA_DESCRIPTION_FRAME_SELECTOR);
+        if (frame == null || frame.attr("srcdoc").isBlank()) {
+            return Optional.empty();
+        }
+        FetchedHtml descriptionPage = new FetchedHtml(page.uri(), frame.attr("srcdoc"), true);
+        fetchedPages.add(descriptionPage);
+        try {
+            JdFetchResponse detail = jdHtmlExtractor.extractDetailDocument(descriptionPage.html(), jdUrl);
+            String pageTitle = JdHtmlExtractor.normalize(document.title());
+            return Optional.of(new JdFetchResponse(
+                    detail.jdText(),
+                    detail.sourceUrl(),
+                    pageTitle.isBlank() ? detail.title() : pageTitle,
+                    detail.fetchMode(),
+                    detail.sourceSite()
+            ));
+        } catch (ApiException exception) {
             return Optional.empty();
         }
     }

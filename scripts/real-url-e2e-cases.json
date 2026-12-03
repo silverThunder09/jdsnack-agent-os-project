@@ -4,7 +4,10 @@
     "url": "https://www.wanted.co.kr/wd/400228",
     "sourceSite": "wanted",
     "minChars": 500,
-    "mustContain": ["주요업무", "자격요건"]
+    "mustContain": [
+      "주요업무",
+      "자격요건"
+    ]
   },
   {
     "id": "saramin-text",
@@ -17,5 +20,14 @@
     "url": "https://www.jobkorea.co.kr/Recruit/GI_Read/48881958",
     "sourceSite": "jobkorea",
     "minChars": 300
+  },
+  {
+    "id": "jobkorea-image",
+    "url": "https://www.jobkorea.co.kr/Recruit/GI_Read/50428880",
+    "sourceSite": "jobkorea",
+    "minChars": 300,
+    "fetchModes": [
+      "image-ocr"
+    ]
   }
 ]
