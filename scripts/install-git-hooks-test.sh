@@ -77,6 +77,47 @@ grep -Fq 'CHECKOUT_ROOT="$($git_bin rev-parse --show-toplevel 2>/dev/null)"' "$b
 ! grep -Fq 'UNTRUSTED' "$bundle/scripts/pre-push-ai-review.sh"
 python_bin="$(git config --local --get jdsnack.python)"
 "$python_bin" "$bundle/scripts/verify-hook-bundle.py" "$bundle"
+
+# origin/main may advance with unrelated merges; trusted file contents decide staleness.
+main_commit_with_file() {
+  local parent="$1" path="$2" content="$3" index="$temporary/main-advance.index" blob tree
+  rm -f "$index"
+  GIT_INDEX_FILE="$index" git read-tree "$parent"
+  blob="$(printf '%s\n' "$content" | git hash-object -w --stdin)"
+  GIT_INDEX_FILE="$index" git update-index --add --cacheinfo "100644,$blob,$path"
+  tree="$(GIT_INDEX_FILE="$index" git write-tree)"
+  rm -f "$index"
+  git commit-tree "$tree" -p "$parent" -m "fixture: advance main ($path)"
+}
+unrelated_main="$(main_commit_with_file "$main_sha" docs/unrelated-merge.md 'unrelated main change')"
+git update-ref refs/remotes/origin/main "$unrelated_main"
+if ! "$python_bin" "$bundle/scripts/verify-hook-bundle.py" "$bundle" > "$temporary/unrelated-main.log" 2>&1; then
+  cat "$temporary/unrelated-main.log" >&2
+  echo 'bundle verifier rejected an unrelated origin/main advance with identical trusted files' >&2
+  exit 1
+fi
+hook_change_main="$(main_commit_with_file "$unrelated_main" scripts/trusted-hooks/pre-push '#!/bin/sh
+exit 0')"
+git update-ref refs/remotes/origin/main "$hook_change_main"
+if "$python_bin" "$bundle/scripts/verify-hook-bundle.py" "$bundle" > "$temporary/hook-change-main.log" 2>&1; then
+  echo 'bundle verifier accepted origin/main with a changed trusted hook file' >&2
+  exit 1
+fi
+grep -Fq 'scripts/trusted-hooks/pre-push' "$temporary/hook-change-main.log" || {
+  cat "$temporary/hook-change-main.log" >&2; echo 'changed trusted file was not named in the failure' >&2; exit 1; }
+grep -Fq 'git show refs/remotes/origin/main:scripts/install-git-hooks.sh | sh' "$temporary/hook-change-main.log" || {
+  cat "$temporary/hook-change-main.log" >&2; echo 'changed trusted file failure did not print the reinstall command' >&2; exit 1; }
+replaced_main="$(git commit-tree "${main_sha}^{tree}" -m 'fixture: replaced main history')"
+git update-ref refs/remotes/origin/main "$replaced_main"
+if "$python_bin" "$bundle/scripts/verify-hook-bundle.py" "$bundle" > "$temporary/replaced-main.log" 2>&1; then
+  echo 'bundle verifier accepted origin/main history that does not contain the installed source commit' >&2
+  exit 1
+fi
+grep -Fq 'not an ancestor of origin/main' "$temporary/replaced-main.log" || {
+  cat "$temporary/replaced-main.log" >&2; echo 'replaced main history was rejected for an unexpected reason' >&2; exit 1; }
+git update-ref refs/remotes/origin/main "$main_sha"
+"$python_bin" "$bundle/scripts/verify-hook-bundle.py" "$bundle"
+
 cp "$bundle/scripts/pre-push-ai-review.sh" "$temporary/reviewer.trusted"
 cp "$bundle/bundle-manifest" "$temporary/bundle-manifest.trusted"
 printf '%s\n' 'UNTRUSTED REVIEWER' > "$bundle/scripts/pre-push-ai-review.sh"

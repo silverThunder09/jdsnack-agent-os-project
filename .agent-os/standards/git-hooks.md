@@ -98,7 +98,7 @@ echo "$changed" | grep -q 'requirements.md' && {
 
 ## `pre-push` 훅
 
-푸시 전 결정론 검증과 읽기 전용 Codex AI 리뷰를 수행합니다. Git common dir의 trusted `pre-push`는 `origin/main` SHA와 bundle manifest의 모든 파일 digest를 확인하고, 승인된 reviewer 원본과 렌더러에서 생성 reviewer를 다시 만들어 비교한 뒤에만 실행합니다. reviewer는 checkout의 tracked 변경을 실행하지 않고 branch diff만 전달하며, bundle에 복사된 `review-policy.json`의 Security·Performance·Test Coverage·Architecture 라우팅 규칙을 포함합니다. 요청 모델은 bundle의 `backends.json`에 기록하고, 실행 모델은 `runtimeModel`을 사용합니다.
+푸시 전 결정론 검증과 읽기 전용 Codex AI 리뷰를 수행합니다. Git common dir의 trusted `pre-push`는 bundle의 설치 기준 커밋(`source-sha`)이 현재 `origin/main`과 같거나 그 조상인지, 그리고 bundle manifest의 모든 파일 digest가 설치 파일 및 현재 `origin/main`의 같은 원본 파일 blob과 일치하는지 확인하고, 승인된 reviewer 원본과 렌더러에서 생성 reviewer를 다시 만들어 비교한 뒤에만 실행합니다. reviewer는 checkout의 tracked 변경을 실행하지 않고 branch diff만 전달하며, bundle에 복사된 `review-policy.json`의 Security·Performance·Test Coverage·Architecture 라우팅 규칙을 포함합니다. 요청 모델은 bundle의 `backends.json`에 기록하고, 실행 모델은 `runtimeModel`을 사용합니다.
 
 검사 규칙:
 
@@ -124,6 +124,12 @@ cd backend
 cd ../frontend
 npm run build
 ```
+
+### bundle 갱신 시점
+
+- 훅과 무관한 PR이 `origin/main`에 머지되어도 bundle 포함 파일이 바이트 단위로 같으면 재설치 없이 통과합니다.
+- bundle 포함 원본 파일(`scripts/trusted-hooks/*`, `backends.json`, `scripts/pre-push-ai-review.sh`, `scripts/review-policy.json`, `scripts/review-risk.ps1`, `scripts/check-ai-readiness.py`, 권한·경로 검사 스크립트)이 `origin/main`에서 바뀌면 바뀐 파일 경로와 재설치 명령을 출력하고 실패합니다. 이때 `git fetch origin main && git show refs/remotes/origin/main:scripts/install-git-hooks.sh | sh`로 재설치합니다.
+- `origin/main`이 설치 기준 커밋을 포함하지 않으면(되감기·히스토리 교체) 파일 내용이 같아도 실패합니다.
 
 ## 운영 규칙
 
