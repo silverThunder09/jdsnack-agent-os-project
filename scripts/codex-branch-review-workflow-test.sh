@@ -735,6 +735,16 @@ for review_check_contract in \
     "if: needs.run_review.result == 'success' && needs.publish_review_check.result == 'success'"; do
     assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$review_check_contract" 'PR head review-check publisher contract is missing'
 done
+for real_e2e_contract in \
+    '  real_url_e2e:' \
+    "needs: [run_review, publish_review_check, real_url_e2e]" \
+    "needs.real_url_e2e.result == 'success'" \
+    'bash scripts/real-url-e2e.sh' \
+    'JDSNACK_REAL_E2E_ENV_FILE: ${{ vars.JDSNACK_REAL_E2E_ENV_FILE }}' \
+    "steps.head.outputs.runtime_changed == 'true'" \
+    'git worktree remove --force $env:E2E_WORKTREE'; do
+    assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$real_e2e_contract" 'Real URL e2e gate before Squash auto-merge is missing'
+done
 grep -Fq -- 'Get-ReviewCheckRunsForHead -ExpectedHeadSha $HeadSha' "$ROOT_DIR/scripts/complete-review-approval.ps1" \
     || fail 'Approval must verify review check metadata on the exact current PR head SHA.'
 grep -Fq -- 'ReviewCheckRun.head_sha' "$ROOT_DIR/scripts/complete-review-approval.ps1" \
