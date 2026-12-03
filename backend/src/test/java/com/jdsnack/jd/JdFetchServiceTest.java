@@ -12,6 +12,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 
 import javax.net.ssl.SSLSession;
@@ -429,6 +430,42 @@ class JdFetchServiceTest {
         assertTrue(result.jdText().contains("MySQL 데이터베이스 설계"));
         assertTrue(!result.jdText().contains("추천 채용공고"));
         assertTrue(!result.jdText().contains("예비 텍스트"));
+    }
+
+    @Test
+    void wantedCollapsedArticleUsesFullEmbeddedPostingWithSectionTitles() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/382907";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, fixture("jd/fixtures/wanted-collapsed.html"), URI.create(url)));
+
+        JdFetchResponse result = new JdFetchService(http, new JdHtmlExtractor())
+                .fetch(new JdFetchRequest(url));
+
+        assertEquals("wanted", result.sourceSite());
+        assertEquals("static-html", result.fetchMode());
+        String text = result.jdText();
+        List<String> expectedInOrder = List.of(
+                "포지션 상세\n플로우는 SaaS와 고객사 환경에 직접 구축되는 엔터프라이즈",
+                "대한민국 No.1 AI Work Agent 플로우와 함께 성장하실 개발자 여러분의 지원을 기다립니다.",
+                "주요업무\n• 플로우 웹서비스 신규 기능 개발 및 유지 보수\n• 프론트엔드 화면 및 백엔드 REST API 개발",
+                "자격요건\n• Java 또는 JavaScript 언어를 활용한 개발 경험",
+                "우대사항\n• Spring, NestJS와 같은 웹 프레임워크 기반 서비스 개발 경험",
+                "• 컴퓨터공학 등 관련 전공자",
+                "혜택 및 복지\n• 유연출근제도 시행 (8시~10시 30분 출근)",
+                "채용 전형\n서류평가 - 과제전형 - 인적성검사 - 실무인터뷰 - 컬쳐인터뷰 - 처우협의 - 최종합격",
+                "• 신입/경력 여부와 상관없이 4개월의 수습기간을 가진 후",
+                "※ 공통질문 (자기소개서에 반드시 포함해주세요)\n1. 플로우에 입사하여 어떤 기능을 개발해 보고 싶으신가요?"
+        );
+        int cursor = 0;
+        for (String expected : expectedInOrder) {
+            int index = text.indexOf(expected, cursor);
+            assertTrue(index >= 0, "missing or out of order: " + expected + "\n--- actual ---\n" + text);
+            cursor = index + expected.length();
+        }
+        assertTrue(text.contains("\n\n자격요건\n"));
+        assertTrue(!text.contains("상세 정보 더 보기"));
+        assertTrue(!text.contains("추천 채용공고"));
     }
 
     @Test

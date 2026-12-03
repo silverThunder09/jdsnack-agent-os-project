@@ -4,7 +4,7 @@
 |---|---|---|
 | TC-01 | 숫자형 Wanted 공고 URL | WANTED_URL, wanted |
 | TC-02 | 정적 HTML 직무 설명 | static-html, 본문·메타데이터 추출 |
-| TC-03 | SSR 본문이 없고 Next.js 데이터 존재 | 데이터 필드로 본문 생성 |
+| TC-03 | SSR 본문이 없거나 접혀 있고 Next.js 데이터 존재 | 6개 데이터 필드로 섹션 제목·줄바꿈을 포함한 전문 생성 |
 | TC-04 | 추천/지원 문구만 존재 | 빈 본문 오류 |
 | TC-05 | 종료·숨김 공고 | 지원하지 않는 출처 오류 |
 | TC-06 | 허용 이미지 OCR 성공 | image-ocr snapshot |
