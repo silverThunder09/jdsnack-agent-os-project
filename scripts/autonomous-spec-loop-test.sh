@@ -148,7 +148,7 @@ grep -q '"status": "promote_spec"' "$TEST_ROOT/.agent-os/runtime/last-fixture-di
 
 runner_repo="$TEST_ROOT/runner"
 runner_remote="$TEST_ROOT/runner-origin.git"
-runner_worktrees="$runner_repo/worktrees"
+runner_worktrees="$TEST_ROOT/.jdsnack-worktrees/runner"
 ticket_branch=codex/current-T1
 git init --bare -q "$runner_remote"
 git init -q -b main "$runner_repo"
@@ -174,6 +174,16 @@ test "$1" = exec
 test "$2" = --cd
 test "$(git -C "$3" branch --show-current)" = codex/current-T1
 printf '%s\n' "$3" >> "$CODEX_EXEC_LOG"
+case "$CODEX_FIXTURE_CHANGE" in
+  dirty)
+    printf '%s\n' 'draft to recover' > "$3/draft.txt"
+    ;;
+  commit)
+    printf '%s\n' 'commit to recover' > "$3/generated.txt"
+    git -C "$3" add generated.txt
+    git -C "$3" -c user.name=test -c user.email=test@example.com commit -qm 'generated work'
+    ;;
+esac
 exit "$CODEX_FIXTURE_EXIT"
 EOF
 chmod +x "$TEST_ROOT/bin/codex-fixture"
@@ -185,9 +195,11 @@ run_ticket() {
   local actual_exit=0
   GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
     CODEX_BIN="$codex_binary" CODEX_FIXTURE_EXIT="$fixture_exit" CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
-    JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+    CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-}" CODEX_PUSH_ATTEMPTS=1 \
+    JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
     bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
-      --event workflow_dispatch --event-key ticket:fixture --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
+      --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
+      --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
   if [ "$actual_exit" -ne "$expected_exit" ]; then
     cat "$TEST_ROOT/ticket-output" >&2
     printf 'expected ticket exit %s, got %s\n' "$expected_exit" "$actual_exit" >&2
@@ -206,6 +218,7 @@ if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; 
   exit 1
 fi
 test ! -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json"
+test ! -e "$runner_worktrees"
 
 run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
@@ -219,9 +232,30 @@ git -C "$runner_repo" branch "$ticket_branch"
 stale_sha="$(git -C "$runner_repo" rev-parse "$ticket_branch")"
 run_ticket "$TEST_ROOT/bin/codex-fixture" 20
 grep -q 'Codex did not create a new commit' "$TEST_ROOT/ticket-output"
+CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+grep -Fq 'Retained failed Codex worktree:' "$TEST_ROOT/ticket-output"
+dirty_file="$(find "$runner_worktrees" -name draft.txt -print -quit)"
+test "$(cat "$dirty_file")" = 'draft to recover'
 run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
-test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 3
+test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 4
+test "$(cat "$dirty_file")" = 'draft to recover'
 test "$(git -C "$runner_repo" rev-parse "$ticket_branch")" = "$stale_sha"
-test -z "$(find "$runner_worktrees" -mindepth 1 -maxdepth 1 -print -quit)"
+
+# A divergent remote ticket branch must remain intact, and an unpublished commit
+# from the failed push must remain recoverable in its standalone clone.
+git -C "$runner_repo" commit --allow-empty -qm 'existing remote work'
+published_sha="$(git -C "$runner_repo" rev-parse HEAD)"
+git -C "$runner_repo" push -q origin "HEAD:refs/heads/$ticket_branch"
+TICKET_EVENT_KEY=ticket:published CODEX_FIXTURE_CHANGE=commit run_ticket "$TEST_ROOT/bin/codex-fixture" 20
+grep -Eq 'fetch first|non-fast-forward' "$TEST_ROOT/ticket-output"
+generated_file="$(find "$runner_worktrees" -name generated.txt -print -quit)"
+recovered_clone="$(dirname "$generated_file")"
+recovered_sha="$(git -C "$recovered_clone" rev-parse HEAD)"
+test "$(git -C "$recovered_clone" log -1 --format=%s)" = 'generated work'
+grep -Fq "Retained failed Codex worktree: $recovered_clone (HEAD $recovered_sha)" "$TEST_ROOT/ticket-output"
+test "$(git -C "$runner_repo" ls-remote --exit-code origin "refs/heads/$ticket_branch" | cut -f1)" = "$published_sha"
+TICKET_EVENT_KEY=ticket:published run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -q 'in_flight_branch_already_published' "$TEST_ROOT/ticket-output"
+test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 5
 
 printf 'Autonomous Spec loop tests passed\n'

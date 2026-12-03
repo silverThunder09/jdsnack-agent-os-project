@@ -83,8 +83,8 @@ grep -Fq -- 'wslpath -w "$worktree_path"' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must convert WSL worktree paths before invoking Windows Codex' >&2; exit 1; }
 grep -Fq -- '--cd "$codex_worktree"' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must pass the Codex-compatible worktree path' >&2; exit 1; }
-grep -Fq -- 'WORKTREE_TMP_ROOT="${JDSNACK_WORKTREE_TMPDIR:-$REPO/.agent-os/runtime}"' "$AUTONOMOUS_LOOP" \
-  || { echo 'autonomous loop must keep temporary worktrees on the repository filesystem' >&2; exit 1; }
+grep -Fq -- '/.jdsnack-worktrees/${REPO##*/}' "$AUTONOMOUS_LOOP" \
+  || { echo 'autonomous loop must keep recoverable worktrees outside the Actions checkout' >&2; exit 1; }
 grep -Fq -- 'git clone --no-hardlinks --no-checkout' "$ROOT_DIR/scripts/create-codex-worktree.sh" \
   || { echo 'Codex.exe worktrees must use standalone Git metadata' >&2; exit 1; }
 grep -Fq -- 'remote set-url origin' "$ROOT_DIR/scripts/create-codex-worktree.sh" \
