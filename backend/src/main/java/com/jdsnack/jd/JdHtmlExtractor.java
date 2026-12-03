@@ -171,6 +171,18 @@ public class JdHtmlExtractor {
     private final WantedJdSourceAdapter wantedAdapter = new WantedJdSourceAdapter();
 
     public JdFetchResponse extract(String html, String sourceUrl) {
+        return extract(html, sourceUrl, false);
+    }
+
+    /**
+     * Extracts a document that holds only the posting body, such as JobKorea's GI_Read_Comt_Ifrm
+     * iframe. The whole sanitized body is the candidate because the document has no page chrome.
+     */
+    JdFetchResponse extractDetailDocument(String html, String sourceUrl) {
+        return extract(html, sourceUrl, true);
+    }
+
+    private JdFetchResponse extract(String html, String sourceUrl, boolean detailDocument) {
         Document document = Jsoup.parse(html, sourceUrl);
         String sourceSite = detectSourceSite(sourceUrl);
         if ("wanted".equals(sourceSite)) {
@@ -178,7 +190,9 @@ public class JdHtmlExtractor {
         }
         candidateSelector.sanitize(document, sourceSite);
 
-        Element candidate = candidateSelector.findCandidate(document, sourceSite);
+        Element candidate = detailDocument
+                ? document.body()
+                : candidateSelector.findCandidate(document, sourceSite);
         if (candidate == null) {
             throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
         }

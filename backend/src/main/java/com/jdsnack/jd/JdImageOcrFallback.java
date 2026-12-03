@@ -37,6 +37,7 @@ final class JdImageOcrFallback {
             ".jobkorea-job-description",
             "[data-jobkorea-description]"
     );
+    private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private static final List<String> WANTED_IMAGE_CONTAINER_SELECTORS = List.of(
             "main article[class*=JobDescription]",
             "section[class*=descriptionWrapper] article"
@@ -94,14 +95,13 @@ final class JdImageOcrFallback {
     }
 
     private Optional<ImageCandidate> findImageCandidate(List<FetchedHtml> fetchedPages, String sourceSite) {
-        List<String> selectors = imageContainerSelectors(sourceSite);
-        if (selectors.isEmpty()) {
-            return Optional.empty();
-        }
-
         List<ImageCandidate> candidates = new ArrayList<>();
         for (int pageIndex = 0; pageIndex < fetchedPages.size(); pageIndex++) {
             FetchedHtml page = fetchedPages.get(pageIndex);
+            List<String> selectors = imageContainerSelectors(sourceSite, page.uri());
+            if (selectors.isEmpty()) {
+                continue;
+            }
             int candidatePageIndex = pageIndex;
             Document document = Jsoup.parse(page.html(), page.uri().toString());
             String title = extractPageTitle(document);
@@ -300,6 +300,15 @@ final class JdImageOcrFallback {
             return false;
         }
         return false;
+    }
+
+    private List<String> imageContainerSelectors(String sourceSite, URI pageUri) {
+        if ("jobkorea".equals(sourceSite) && pageUri != null
+                && JOBKOREA_DETAIL_PATH.equalsIgnoreCase(pageUri.getPath())) {
+            // The GI_Read_Comt_Ifrm document contains only the posting body.
+            return List.of("body");
+        }
+        return imageContainerSelectors(sourceSite);
     }
 
     private List<String> imageContainerSelectors(String sourceSite) {

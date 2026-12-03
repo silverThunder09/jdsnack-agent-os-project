@@ -29,6 +29,7 @@ public class JdFetchService {
 
     private static final int MAX_RESPONSE_BODY_LENGTH = 1_000_000;
     private static final int MAX_PAGE_REDIRECTS = 3;
+    private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private final HttpClient httpClient;
     private final HttpClient imageHttpClient;
     private final JdHtmlExtractor jdHtmlExtractor;
@@ -92,6 +93,20 @@ public class JdFetchService {
             fetchedPages.add(page);
             if ("wanted".equals(sourceSite)) {
                 wantedAdapter.verifyAvailable(page.html());
+            }
+            if ("jobkorea".equals(sourceSite)) {
+                Optional<JdFetchResponse> detailResponse = tryJobKoreaDetail(page, uri, jdUrl, fetchedPages);
+                if (detailResponse.isPresent()) {
+                    return detailResponse.get();
+                }
+                if (fetchedPages.size() > 1) {
+                    // The detail document was fetched but holds no text body: read its images first,
+                    // because the outer page only carries summary and benefit blocks.
+                    Optional<JdFetchResponse> ocrResponse = imageOcrFallback.tryExtract(fetchedPages, jdUrl, sourceSite);
+                    if (ocrResponse.isPresent()) {
+                        return ocrResponse.get();
+                    }
+                }
             }
             try {
                 return jdHtmlExtractor.extract(page.html(), jdUrl);
@@ -170,6 +185,74 @@ public class JdFetchService {
             }
             throw lastException;
         }
+    }
+
+    /**
+     * JobKorea renders the posting body (상세요강) in a separate GI_Read_Comt_Ifrm document.
+     * Follows only an iframe declared on the fetched page that points at the same posting.
+     */
+    private Optional<JdFetchResponse> tryJobKoreaDetail(
+            FetchedHtml page,
+            URI uri,
+            String jdUrl,
+            List<FetchedHtml> fetchedPages
+    ) throws InterruptedException {
+        String detailUrl = extractJobKoreaDetailIframeUrl(page.html(), page.uri(), jobKoreaPostingId(uri));
+        if (detailUrl.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            FetchedHtml detailPage = fetchHtml(buildDetailRequest(URI.create(detailUrl), uri));
+            fetchedPages.add(detailPage);
+            JdFetchResponse detail = jdHtmlExtractor.extractDetailDocument(detailPage.html(), jdUrl);
+            String pageTitle = JdHtmlExtractor.normalize(Jsoup.parse(page.html()).title());
+            return Optional.of(new JdFetchResponse(
+                    detail.jdText(),
+                    detail.sourceUrl(),
+                    pageTitle.isBlank() ? detail.title() : pageTitle,
+                    detail.fetchMode(),
+                    detail.sourceSite()
+            ));
+        } catch (ApiException | IOException exception) {
+            return Optional.empty();
+        }
+    }
+
+    private String extractJobKoreaDetailIframeUrl(String html, URI pageUri, String postingId) {
+        if (postingId.isBlank()) {
+            return "";
+        }
+        for (Element iframe : Jsoup.parse(html, pageUri.toString()).select("iframe[src]")) {
+            String src = iframe.attr("src").trim();
+            if (src.isBlank()) {
+                continue;
+            }
+            URI detailUri;
+            try {
+                detailUri = pageUri.resolve(src);
+            } catch (IllegalArgumentException exception) {
+                continue;
+            }
+            if (detailUri.getHost() == null
+                    || !"jobkorea".equals(sourceSiteFor(detailUri))
+                    || detailUri.getRawUserInfo() != null
+                    || detailUri.getPort() != -1
+                    || !JOBKOREA_DETAIL_PATH.equalsIgnoreCase(detailUri.getPath())
+                    || !postingId.equals(queryParamOrDefault(detailUri, "Gno", ""))) {
+                continue;
+            }
+            return detailUri.toString();
+        }
+        return "";
+    }
+
+    private String jobKoreaPostingId(URI uri) {
+        String path = uri.getRawPath();
+        if (path == null || !path.matches("(?i)/Recruit/GI_Read/[1-9]\\d*/?")) {
+            return "";
+        }
+        String trimmed = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        return trimmed.substring(trimmed.lastIndexOf('/') + 1);
     }
 
     private boolean isSaraminFallbackable(ApiException exception) {
