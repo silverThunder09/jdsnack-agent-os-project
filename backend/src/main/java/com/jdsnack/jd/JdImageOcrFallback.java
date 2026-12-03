@@ -119,13 +119,18 @@ final class JdImageOcrFallback {
         List<ImageCandidate> candidates = new ArrayList<>();
         for (int pageIndex = 0; pageIndex < fetchedPages.size(); pageIndex++) {
             FetchedHtml page = fetchedPages.get(pageIndex);
-            List<String> selectors = imageContainerSelectors(sourceSite, page.uri());
+            List<String> selectors = page.detailDocument()
+                    ? List.of("body")
+                    : imageContainerSelectors(sourceSite, page.uri());
             if (selectors.isEmpty()) {
                 continue;
             }
             String imageSelector = String.join(", ", selectors.stream().map(selector -> selector + " img[src]").toList());
             Document document = Jsoup.parse(page.html(), page.uri().toString());
-            String title = extractPageTitle(document);
+            // A body-only detail document has no title of its own; the posting page carries it.
+            String title = page.detailDocument() && pageIndex > 0
+                    ? extractPageTitle(Jsoup.parse(fetchedPages.get(0).html()))
+                    : extractPageTitle(document);
             for (Element image : document.select(imageSelector)) {
                 int candidatePageIndex = pageIndex;
                 resolveImageUri(page.uri(), image.attr("src")).ifPresent(uri -> candidates.add(
