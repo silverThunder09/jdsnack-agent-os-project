@@ -6,8 +6,10 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,7 +37,8 @@ class JdHtmlExtractorTest {
         assertEquals("Backend Engineer", response.title());
         assertEquals("static-html", response.fetchMode());
         assertEquals(
-                "Spring Boot 기반 REST API 개발과 운영 경험이 필요합니다. 테스트 자동화와 배포 경험이 있으면 좋습니다.",
+                "Spring Boot 기반 REST API 개발과 운영 경험이 필요합니다.\n" +
+                        "테스트 자동화와 배포 경험이 있으면 좋습니다.",
                 response.jdText()
         );
     }
@@ -63,7 +66,8 @@ class JdHtmlExtractorTest {
         JdFetchResponse response = extractor.extract(html, "https://example.com/jobs/platform");
 
         assertEquals(
-                "Spring Boot 기반 API 설계와 운영 경험이 필요합니다. 대용량 트래픽 대응, 테스트 자동화, 배포 파이프라인 경험을 우대합니다.",
+                "Spring Boot 기반 API 설계와 운영 경험이 필요합니다.\n" +
+                        "대용량 트래픽 대응, 테스트 자동화, 배포 파이프라인 경험을 우대합니다.",
                 response.jdText()
         );
     }
@@ -76,7 +80,10 @@ class JdHtmlExtractorTest {
 
         assertEquals("Backend Engineer | Telktia Careers", response.title());
         assertEquals(
-                "플랫폼 백엔드 API를 설계하고 운영합니다. Spring Boot와 MySQL 기반 서비스 개발 경험이 필요합니다. 테스트 자동화와 배포 파이프라인 개선 경험을 우대합니다. 장애를 빠르게 분석하고 재발 방지까지 연결할 수 있어야 합니다.",
+                "플랫폼 백엔드 API를 설계하고 운영합니다.\n" +
+                        "Spring Boot와 MySQL 기반 서비스 개발 경험이 필요합니다.\n" +
+                        "테스트 자동화와 배포 파이프라인 개선 경험을 우대합니다.\n" +
+                        "장애를 빠르게 분석하고 재발 방지까지 연결할 수 있어야 합니다.",
                 response.jdText()
         );
     }
@@ -99,7 +106,8 @@ class JdHtmlExtractorTest {
         JdFetchResponse response = extractor.extract(html, "https://example.com/careers/backend-engineer");
 
         assertEquals(
-                "백엔드 API를 설계하고 운영합니다. Spring Boot와 데이터베이스 운영 경험이 필요합니다.",
+                "백엔드 API를 설계하고 운영합니다.\n" +
+                        "Spring Boot와 데이터베이스 운영 경험이 필요합니다.",
                 response.jdText()
         );
     }
@@ -122,7 +130,8 @@ class JdHtmlExtractorTest {
         JdFetchResponse response = extractor.extract(html, "https://example.com/careers/backend-engineer");
 
         assertEquals(
-                "백엔드 서비스 API를 설계하고 운영합니다. Spring Boot와 MySQL 운영 경험이 필요합니다.",
+                "백엔드 서비스 API를 설계하고 운영합니다.\n" +
+                        "Spring Boot와 MySQL 운영 경험이 필요합니다.",
                 response.jdText()
         );
     }
@@ -135,7 +144,9 @@ class JdHtmlExtractorTest {
 
         assertEquals("Senior Backend Engineer - Productive", response.title());
         assertEquals(
-                "분산 환경에서 안정적인 백엔드 서비스를 설계하고 운영합니다. Kafka, PostgreSQL, 관측성 도구를 활용한 장애 대응 경험이 필요합니다. 제품 팀과 협업하며 요구사항을 서비스 구조로 구체화할 수 있어야 합니다.",
+                "분산 환경에서 안정적인 백엔드 서비스를 설계하고 운영합니다.\n" +
+                        "Kafka, PostgreSQL, 관측성 도구를 활용한 장애 대응 경험이 필요합니다.\n" +
+                        "제품 팀과 협업하며 요구사항을 서비스 구조로 구체화할 수 있어야 합니다.",
                 response.jdText()
         );
     }
@@ -149,7 +160,12 @@ class JdHtmlExtractorTest {
         assertEquals("백엔드 엔지니어 채용", response.title());
         assertEquals("saramin", response.sourceSite());
         assertEquals(
-                "Spring Boot 기반 API 설계와 운영을 담당합니다. MySQL, Redis, 메시지 큐 기반 서비스 개발 경험이 필요합니다. 테스트 자동화와 장애 대응 경험을 우대합니다.",
+                "주요업무\n" +
+                        "Spring Boot 기반 API 설계와 운영을 담당합니다.\n" +
+                        "자격요건\n" +
+                        "MySQL, Redis, 메시지 큐 기반 서비스 개발 경험이 필요합니다.\n" +
+                        "우대사항\n" +
+                        "테스트 자동화와 장애 대응 경험을 우대합니다.",
                 response.jdText()
         );
     }
@@ -167,7 +183,14 @@ class JdHtmlExtractorTest {
         assertEquals("jobkorea", response.sourceSite());
         assertEquals("static-html", response.fetchMode());
         assertEquals(
-                "Spring Boot 기반 백엔드 API를 설계하고 운영합니다. Java와 Kotlin 서비스를 개발하고 장애 대응을 수행합니다. REST API와 데이터베이스 운영 경험이 필요합니다. 테스트 자동화와 배포 파이프라인을 이해해야 합니다. 클라우드 환경에서 협업하고 서비스 품질을 개선한 경험을 우대합니다.",
+                "담당업무\n" +
+                        "Spring Boot 기반 백엔드 API를 설계하고 운영합니다.\n" +
+                        "Java와 Kotlin 서비스를 개발하고 장애 대응을 수행합니다.\n" +
+                        "자격요건\n" +
+                        "REST API와 데이터베이스 운영 경험이 필요합니다.\n" +
+                        "테스트 자동화와 배포 파이프라인을 이해해야 합니다.\n" +
+                        "우대사항\n" +
+                        "클라우드 환경에서 협업하고 서비스 품질을 개선한 경험을 우대합니다.",
                 response.jdText()
         );
     }
@@ -219,7 +242,13 @@ class JdHtmlExtractorTest {
 
         assertEquals("saramin", response.sourceSite());
         assertEquals(
-                "백엔드 서비스 아키텍처를 설계하고 운영합니다. Java, Spring Boot 기반 서비스 개발 경험이 필요합니다. 장애 대응과 테스트 자동화 경험을 우대합니다.",
+                "서울 | 정규직\n" +
+                        "주요업무\n" +
+                        "백엔드 서비스 아키텍처를 설계하고 운영합니다.\n" +
+                        "자격요건\n" +
+                        "Java, Spring Boot 기반 서비스 개발 경험이 필요합니다.\n" +
+                        "우대사항\n" +
+                        "장애 대응과 테스트 자동화 경험을 우대합니다.",
                 response.jdText()
         );
     }
@@ -232,7 +261,12 @@ class JdHtmlExtractorTest {
 
         assertEquals("saramin", response.sourceSite());
         assertEquals(
-                "Java/JSP 기반 웹 서비스를 개발합니다. Spring Framework와 Oracle 또는 MySQL 경험이 필요합니다. 협업과 유지보수 경험을 우대합니다.",
+                "주요업무\n" +
+                        "Java/JSP 기반 웹 서비스를 개발합니다.\n" +
+                        "자격요건\n" +
+                        "Spring Framework와 Oracle 또는 MySQL 경험이 필요합니다.\n" +
+                        "우대사항\n" +
+                        "협업과 유지보수 경험을 우대합니다.",
                 response.jdText()
         );
     }
@@ -309,6 +343,131 @@ class JdHtmlExtractorTest {
                 () -> extractor.extract(html, "https://example.com/jobs/backend"));
 
         assertEquals("JD_FETCH_UNSUPPORTED_SOURCE", exception.errorCode().name());
+    }
+
+    private static final List<String> FULL_POSTING_LINES_IN_ORDER = List.of(
+            "대한민국 산업 지능을 이어갑니다.",
+            "Our Generation's Challenge",
+            "대한민국은 GDP의 4분의 1 이상을 공장에서 만들어 내는 국가입니다.",
+            "Join the Mission",
+            "Software Engineer",
+            "📋 주요업무",
+            "각자의 강점에 따라 주로 맡는 영역이 있지만",
+            "고객 현장 배포, 운영, 장애 대응까지 서비스 전 과정 참여",
+            "Data Infrastructure",
+            "대용량 시계열 데이터 저장소 설계와 성능 최적화",
+            "Platform & Application",
+            "AI Agent",
+            "에이전트의 안전장치와 모니터링 구축",
+            "📋 기술스택",
+            "Data: Kafka, Flink, ClickHouse, PostgreSQL",
+            "Infra: Docker, Linux",
+            "📋 자격요건",
+            "경력 무관 (신입 지원 가능)",
+            "운영체제, 네트워크, 자료구조, 데이터베이스 등 컴퓨터공학 기본기",
+            "📋 우대사항",
+            "PLC, OPC UA, Modbus 등 산업 데이터와 프로토콜 경험",
+            "📋 원하는 인재상",
+            "AI를 적극적으로 쓰되, 결과를 검증한 뒤에 받아들이는 분",
+            "🏠 근무조건",
+            "고용형태 : 정규직(수습 3개월)",
+            "점심 식대 지원: 팀원들의 든든한 하루를 위해 점심 식비와 커피 비용을 법인카드로 지원합니다.",
+            "교육/세미나/컨퍼런스 지원",
+            "🚀 채용절차",
+            "🛎 유의사항"
+    );
+
+    @Test
+    void keepsSectionHeadingsIntroAndBulletsOfSaraminDivListPosting() throws IOException {
+        String html = fixture("jd/fixtures/saramin-full-posting-div-list.html");
+
+        JdFetchResponse response = extractor.extract(
+                html, "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx=123456");
+
+        assertEquals("saramin", response.sourceSite());
+        assertContainsInOrder(response.jdText(), FULL_POSTING_LINES_IN_ORDER);
+        assertTrue(response.jdText().contains("📋 자격요건\n경력 무관 (신입 지원 가능)\n"));
+    }
+
+    @Test
+    void extractsSaraminTableAndLineBreakOnlyPosting() throws IOException {
+        String html = fixture("jd/fixtures/saramin-full-posting-table-br.html");
+
+        JdFetchResponse response = extractor.extract(
+                html, "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx=123456");
+
+        assertEquals("saramin", response.sourceSite());
+        assertContainsInOrder(response.jdText(), FULL_POSTING_LINES_IN_ORDER);
+        assertTrue(response.jdText().contains("📋 우대사항\n- 스트리밍 처리(Kafka, Flink 등)와 시계열 데이터베이스 경험\n"));
+    }
+
+    @Test
+    void extractsSaraminDivAndLineBreakOnlyPosting() {
+        String html = """
+                <html>
+                  <head><title>백엔드 개발자 - 사람인</title></head>
+                  <body>
+                    <div class="user_content">
+                      <div>주요업무<br>- Spring Boot 기반 API를 설계하고 운영합니다.<br>- 장애 대응과 성능 개선을 담당합니다.</div>
+                      <div>자격요건<br>- Java 기반 서비스 개발 경험이 필요합니다.</div>
+                      <div>우대사항<br>- 컴퓨터공학 등 관련 전공자</div>
+                      <div>복리후생<br>- 점심 식대 지원</div>
+                    </div>
+                  </body>
+                </html>
+                """;
+
+        JdFetchResponse response = extractor.extract(
+                html, "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx=123456");
+
+        assertEquals(
+                "주요업무\n"
+                        + "- Spring Boot 기반 API를 설계하고 운영합니다.\n"
+                        + "- 장애 대응과 성능 개선을 담당합니다.\n"
+                        + "자격요건\n"
+                        + "- Java 기반 서비스 개발 경험이 필요합니다.\n"
+                        + "우대사항\n"
+                        + "- 컴퓨터공학 등 관련 전공자\n"
+                        + "복리후생\n"
+                        + "- 점심 식대 지원",
+                response.jdText()
+        );
+    }
+
+    @Test
+    void keepsShortJobBoardValuesButDropsInlineChromeLines() {
+        String html = """
+                <html>
+                  <head><title>백엔드 개발자 | 잡코리아</title></head>
+                  <body>
+                    <section class="jobkorea-job-description">
+                      <dl><dt>경력</dt><dd>신입</dd><dt>고용형태</dt><dd>정규직</dd></dl>
+                      <h2>담당업무</h2>
+                      <p>광고 플랫폼 백엔드 API를 개발합니다.</p>
+                      <p>지원하기 저장하기 공유하기</p>
+                      <div class="benefit_list"><h2>복리후생</h2><p>점심 식대와 교육비를 지원합니다.</p></div>
+                    </section>
+                  </body>
+                </html>
+                """;
+
+        JdFetchResponse response = extractor.extract(html, "https://www.jobkorea.co.kr/Recruit/GI_Read/123456");
+
+        assertEquals(
+                "경력\n신입\n고용형태\n정규직\n담당업무\n광고 플랫폼 백엔드 API를 개발합니다.\n"
+                        + "복리후생\n점심 식대와 교육비를 지원합니다.",
+                response.jdText()
+        );
+        assertFalse(response.jdText().contains("지원하기"));
+    }
+
+    private void assertContainsInOrder(String text, List<String> expectedLines) {
+        int cursor = 0;
+        for (String expected : expectedLines) {
+            int index = text.indexOf(expected, cursor);
+            assertTrue(index >= 0, "missing or out of order: " + expected + "\n--- actual ---\n" + text);
+            cursor = index + expected.length();
+        }
     }
 
     private String fixture(String path) throws IOException {
