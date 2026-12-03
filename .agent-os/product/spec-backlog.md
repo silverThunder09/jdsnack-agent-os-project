@@ -8,6 +8,8 @@
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **분석 입력 및 결과 화면 디자인 개선**은 [archive](../archive/specs/2026-11-27-ui-redesign/)로 이동했습니다(PR #246, 무저장 전환 REQ-04는 PR #251).
+- 완료된 **원티드 JD Source Adapter**는 [archive](../archive/specs/2026-11-27-wanted-jd-adapter/)로 이동했습니다(PR #244).
 - 완료된 **JobKorea JD adapter**는 [archive](../archive/specs/2026-09-18-jobkorea-jd-adapter/)로 이동했습니다(T1~T3·전체 수용 기준 검증 완료).
 - 완료된 **AI 호출량·비용 제한**은 [archive](../archive/specs/2026-09-16-ai-usage-cost-limit/)로 이동했습니다(PR #205·#208).
 - `analysis-progress-feedback`는 PR #194에서 완료되었고 [archive](../archive/specs/2026-09-15-analysis-progress-feedback/)로 이동했습니다.
