@@ -87,7 +87,7 @@ cat > "$TEST_ROOT/bin/git" <<'EOF'
 #!/bin/sh
 case "$3" in
     fetch|push|ls-remote)
-        printf '%s\n' "$3" >> "$GIT_AUTH_LOG"
+        printf '%s prompt=%s\n' "$3" "${GIT_TERMINAL_PROMPT-}" >> "$GIT_AUTH_LOG"
         "$GIT_REAL_BIN" "$1" "$2" config --get-all 'http.https://github.com/.extraheader' >> "$GIT_AUTH_LOG"
         ;;
 esac
@@ -106,7 +106,7 @@ esac
 
 expected_auth_log="$TEST_ROOT/expected-git-auth.log"
 for operation in fetch push ls-remote; do
-    printf '%s\n' "$operation" 'AUTHORIZATION: basic checkout-fixture' '' 'AUTHORIZATION: bearer fixture-token'
+    printf '%s\n' "$operation prompt=0" 'AUTHORIZATION: basic checkout-fixture' '' 'AUTHORIZATION: basic eC1hY2Nlc3MtdG9rZW46Zml4dHVyZS10b2tlbg=='
 done > "$expected_auth_log"
 diff -u "$expected_auth_log" "$auth_log"
 

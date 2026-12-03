@@ -61,6 +61,7 @@ test "$(git -C "$TEST_ROOT/feature-windows" remote get-url origin)" = "$expected
 
 python3 - "$CREATE" "$TEST_ROOT" "$remote_main_sha" <<'PY'
 import os
+from base64 import b64encode
 import subprocess
 import sys
 from functools import partial
@@ -70,13 +71,14 @@ from threading import Thread
 
 create, root, expected_sha = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 work = root / "work"
+credential = b64encode(b"x-access-token:fixture-token").decode("ascii")
 subprocess.run(["git", "-C", str(root / "remote.git"), "update-server-info"], check=True)
 
 
 class GitRemote(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.headers.get_all("Authorization") != ["bearer fixture-token"]:
-            self.send_error(400, "Expected one Authorization bearer header")
+        if self.headers.get_all("Authorization") != [f"basic {credential}"]:
+            self.send_error(400, "Expected one Authorization Basic header with the workflow token")
             return
         super().do_GET()
 
