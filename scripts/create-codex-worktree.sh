@@ -23,9 +23,12 @@ fail() {
 
 git_with_github_auth() {
     if [ -n "${GH_TOKEN:-}" ]; then
-        GIT_CONFIG_COUNT=1 \
+        # An empty extraheader clears headers inherited from actions/checkout.
+        GIT_CONFIG_COUNT=2 \
         GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
-        GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $GH_TOKEN" \
+        GIT_CONFIG_VALUE_0='' \
+        GIT_CONFIG_KEY_1='http.https://github.com/.extraheader' \
+        GIT_CONFIG_VALUE_1="AUTHORIZATION: bearer $GH_TOKEN" \
         git "$@"
     else
         git "$@"

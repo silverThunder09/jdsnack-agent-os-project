@@ -59,5 +59,58 @@ test "$(git -C "$TEST_ROOT/feature-windows" rev-parse HEAD)" = "$remote_main_sha
 test "$(git -C "$TEST_ROOT/feature-windows" branch --show-current)" = codex/windows-example
 test "$(git -C "$TEST_ROOT/feature-windows" remote get-url origin)" = "$expected_origin_url"
 
+python3 - "$CREATE" "$TEST_ROOT" "$remote_main_sha" <<'PY'
+import os
+import subprocess
+import sys
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+create, root, expected_sha = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+work = root / "work"
+subprocess.run(["git", "-C", str(root / "remote.git"), "update-server-info"], check=True)
+
+
+class GitRemote(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get_all("Authorization") != ["bearer fixture-token"]:
+            self.send_error(400, "Expected one Authorization bearer header")
+            return
+        super().do_GET()
+
+    def log_message(self, format, *args):
+        pass
+
+
+with ThreadingHTTPServer(("127.0.0.1", 0), partial(GitRemote, directory=root)) as server:
+    url = f"http://127.0.0.1:{server.server_port}/"
+    key = f"http.{url}.extraheader"
+    # Swap only the host so real Git can send its HTTP request to the fixture.
+    test_create = root / "create-with-http-fixture.sh"
+    test_create.write_bytes(
+        create.read_bytes().replace(b"http.https://github.com/.extraheader", key.encode())
+    )
+    git = ["git", "-C", str(work)]
+    subprocess.run([*git, "remote", "set-url", "origin", url + "remote.git"], check=True)
+    subprocess.run([*git, "config", "--local", key, "AUTHORIZATION: basic checkout-fixture"], check=True)
+    feature = root / "feature-auth"
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        subprocess.run(
+            ["bash", test_create.as_posix(), "--branch", "codex/auth", "--worktree", feature.as_posix()],
+            env={**os.environ, "REPO_ROOT": work.as_posix(), "GH_TOKEN": "fixture-token"},
+            check=True,
+        )
+    finally:
+        server.shutdown()
+    actual_sha = subprocess.check_output(["git", "-C", str(feature), "rev-parse", "HEAD"], text=True)
+    assert actual_sha.strip() == expected_sha
+    checkout_header = subprocess.check_output([*git, "config", "--local", key], text=True)
+    assert checkout_header.strip() == "AUTHORIZATION: basic checkout-fixture"
+PY
+
 printf 'Codex worktree creation tests passed\n'
 printf 'Windows-compatible standalone clone contract passed\n'
