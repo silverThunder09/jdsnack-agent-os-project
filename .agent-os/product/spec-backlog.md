@@ -4,7 +4,7 @@
 
 ## 현재 active Feature Spec
 
-- 없음. 다음 기능은 아래 후보에서 사용자 요청으로 시작합니다.
+- `jobkorea-rsc-detail-iframe`: [.agent-os/specs/2026-12-05-jobkorea-rsc-detail-iframe](../specs/2026-12-05-jobkorea-rsc-detail-iframe/plan.md). 잡코리아 새 공고 페이지에서 RSC payload의 상세요강 iframe 주소를 찾아 본문을 추출하는 버그 수정 (Issue #292).
 
 ## 최근 완료 Feature Spec
 
