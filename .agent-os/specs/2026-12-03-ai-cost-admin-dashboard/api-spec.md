@@ -32,6 +32,8 @@
 | `jdsnack.ai-cost.prices.<model>.input-per-million-usd` | 없음 | 입력 단가 |
 | `jdsnack.ai-cost.prices.<model>.cached-input-per-million-usd` | 입력 단가와 같음 | 캐시 입력 단가 |
 | `jdsnack.ai-cost.prices.<model>.output-per-million-usd` | 없음 | 출력 단가(thinking 포함) |
+| `jdsnack.ai-cost.current-model` | `GEMINI_MODEL` | 지금 쓰는 모델 |
+| `jdsnack.ai-cost.current-model-price.{input,cached-input,output}-per-million-usd` | env `JDSNACK_AI_COST_INPUT_PER_MILLION_USD`, `JDSNACK_AI_COST_CACHED_INPUT_PER_MILLION_USD`, `JDSNACK_AI_COST_OUTPUT_PER_MILLION_USD` | 현재 모델 단가. 입력·출력이 모두 있으면 단가표보다 우선한다. 모델을 바꿀 때 env만 바꾸면 된다 |
 | `jdsnack.ai-cost.krw-per-usd` | 없음 | 원화 환산 환율. 없으면 원화 미표시 |
 | `jdsnack.ai-cost.log-retention-days` | 90 | 로그 보관 기간 |
 

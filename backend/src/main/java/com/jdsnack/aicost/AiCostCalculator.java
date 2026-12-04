@@ -22,7 +22,7 @@ public class AiCostCalculator {
     }
 
     public BigDecimal estimateUsd(String model, AiCallUsage usage) {
-        AiCostProperties.ModelPrice price = model == null ? null : properties.prices().get(model);
+        AiCostProperties.ModelPrice price = properties.priceFor(model);
         if (price == null || !price.isComplete()) {
             return null;
         }

@@ -51,6 +51,36 @@ class AiCostCalculatorTest {
     }
 
     @Test
+    void currentModelEnvPriceIsUsedForModelsMissingFromTheTable() {
+        var properties = new AiCostProperties(
+                Map.of("test-model", new AiCostProperties.ModelPrice(new BigDecimal("0.30"), null, new BigDecimal("2.50"))),
+                null,
+                null,
+                "gemini-new-model",
+                new AiCostProperties.ModelPrice(new BigDecimal("2.00"), new BigDecimal("0.20"), new BigDecimal("12.00"))
+        );
+        var envCalculator = new AiCostCalculator(properties);
+
+        // 800k x 2.00 + 200k x 0.20 + 100k x 12.00 = 1.6 + 0.04 + 1.2
+        assertThat(envCalculator.estimateUsd("gemini-new-model", new AiCallUsage(1_000_000, 50_000, 50_000, 200_000)))
+                .isEqualByComparingTo("2.84");
+        assertThat(envCalculator.estimateUsd("test-model", new AiCallUsage(1_000_000, 0, 0, 0)))
+                .isEqualByComparingTo("0.30");
+    }
+
+    @Test
+    void currentModelEnvPriceOverridesTheTableAndIncompleteEnvIsIgnored() {
+        var table = Map.of("m", new AiCostProperties.ModelPrice(new BigDecimal("1.00"), null, new BigDecimal("1.00")));
+        var overridden = new AiCostCalculator(new AiCostProperties(table, null, null, "m",
+                new AiCostProperties.ModelPrice(new BigDecimal("3.00"), null, new BigDecimal("3.00"))));
+        var incomplete = new AiCostCalculator(new AiCostProperties(table, null, null, "m",
+                new AiCostProperties.ModelPrice(null, null, new BigDecimal("3.00"))));
+
+        assertThat(overridden.estimateUsd("m", new AiCallUsage(1_000_000, 0, 0, 0))).isEqualByComparingTo("3.0");
+        assertThat(incomplete.estimateUsd("m", new AiCallUsage(1_000_000, 0, 0, 0))).isEqualByComparingTo("1.0");
+    }
+
+    @Test
     void defaultRetentionIsNinetyDays() {
         assertThat(new AiCostProperties(null, null, null).logRetentionDays()).isEqualTo(90);
     }
