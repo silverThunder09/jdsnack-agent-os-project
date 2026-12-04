@@ -4,7 +4,7 @@
 
 ## 현재 active Feature Spec
 
-- `ai-cost-admin-dashboard`: [.agent-os/specs/2026-12-03-ai-cost-admin-dashboard](../specs/2026-12-03-ai-cost-admin-dashboard/plan.md). Gemini 호출별 토큰 기록·예상 비용과 관리자 전용 대시보드 Phase 1 (Issue #263).
+- 없음. 다음 기능은 아래 후보에서 사용자 요청으로 시작합니다.
 
 ## 최근 완료 Feature Spec
 
