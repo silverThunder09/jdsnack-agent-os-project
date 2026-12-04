@@ -5,6 +5,11 @@ public record UserRecord(
         String provider,
         String providerSubject,
         String email,
-        String displayName
+        String displayName,
+        UserRole role
 ) {
+
+    public boolean isAdmin() {
+        return role == UserRole.ADMIN;
+    }
 }

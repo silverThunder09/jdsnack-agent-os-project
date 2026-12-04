@@ -48,13 +48,14 @@ public class UserRepository {
 
     public Optional<UserRecord> findById(String id) {
         return jdbcTemplate.query(
-                "SELECT user_id, provider, provider_subject, email, display_name FROM app_user WHERE user_id = ?",
+                "SELECT user_id, provider, provider_subject, email, display_name, role FROM app_user WHERE user_id = ?",
                 (resultSet, rowNum) -> new UserRecord(
                         resultSet.getString("user_id"),
                         resultSet.getString("provider"),
                         resultSet.getString("provider_subject"),
                         resultSet.getString("email"),
-                        resultSet.getString("display_name")
+                        resultSet.getString("display_name"),
+                        UserRole.fromDatabase(resultSet.getString("role"))
                 ),
                 id
         ).stream().findFirst();
@@ -62,14 +63,15 @@ public class UserRepository {
 
     private Optional<UserRecord> findByProviderSubject(String providerSubject) {
         return jdbcTemplate.query(
-                "SELECT user_id, provider, provider_subject, email, display_name FROM app_user "
+                "SELECT user_id, provider, provider_subject, email, display_name, role FROM app_user "
                         + "WHERE provider = 'google' AND provider_subject = ?",
                 (resultSet, rowNum) -> new UserRecord(
                         resultSet.getString("user_id"),
                         resultSet.getString("provider"),
                         resultSet.getString("provider_subject"),
                         resultSet.getString("email"),
-                        resultSet.getString("display_name")
+                        resultSet.getString("display_name"),
+                        UserRole.fromDatabase(resultSet.getString("role"))
                 ),
                 providerSubject
         ).stream().findFirst();

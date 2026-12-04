@@ -3,6 +3,9 @@ package com.jdsnack.interview;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.aicost.AiCallFeature;
+import com.jdsnack.aicost.AiCallLogRecorder;
+import com.jdsnack.aicost.AiCallTracker;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +35,8 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
     private final String apiKey;
     private final String model;
     private final Duration requestTimeout;
+
+    private AiCallLogRecorder callLogRecorder = AiCallLogRecorder.disabled();
 
     @Autowired
     public GeminiInterviewPreviewProvider(
@@ -72,29 +77,40 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             throw new GeminiApiException(ErrorCode.GEMINI_API_KEY_MISSING);
         }
 
+        AiCallTracker call = callLogRecorder.start(AiCallFeature.INTERVIEW, model, null);
         try {
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(geminiUri())
-                    .timeout(requestTimeout)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody(request)))
-                    .build();
+            try {
+                HttpRequest httpRequest = HttpRequest.newBuilder()
+                        .uri(geminiUri())
+                        .timeout(requestTimeout)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(request)))
+                        .build();
 
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
+                HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+                call.response(response.statusCode(), response.body());
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
+                }
+
+                var result = parseResponse(response.body());
+
+                call.succeeded();
+
+                return result;
+            } catch (GeminiApiException exception) {
+                throw exception;
+            } catch (JsonProcessingException exception) {
+                throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID, exception);
+            } catch (IOException exception) {
+                throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
             }
-
-            return parseResponse(response.body());
-        } catch (GeminiApiException exception) {
+        } catch (RuntimeException exception) {
+            call.failed(exception);
             throw exception;
-        } catch (JsonProcessingException exception) {
-            throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID, exception);
-        } catch (IOException exception) {
-            throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED, exception);
         }
     }
 
@@ -104,6 +120,11 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
 
     Duration requestTimeout() {
         return requestTimeout;
+    }
+
+    @Autowired(required = false)
+    void setCallLogRecorder(AiCallLogRecorder callLogRecorder) {
+        this.callLogRecorder = callLogRecorder == null ? AiCallLogRecorder.disabled() : callLogRecorder;
     }
 
     private URI geminiUri() {

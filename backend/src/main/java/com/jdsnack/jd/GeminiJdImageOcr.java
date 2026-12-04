@@ -3,6 +3,10 @@ package com.jdsnack.jd;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.aicost.AiCallFeature;
+import com.jdsnack.aicost.AiCallLogRecorder;
+import com.jdsnack.aicost.AiCallTracker;
+import com.jdsnack.common.ErrorCode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -33,6 +37,8 @@ public class GeminiJdImageOcr implements JdImageOcr {
     private final HttpClient httpClient;
     private final String apiKey;
     private final String model;
+
+    private AiCallLogRecorder callLogRecorder = AiCallLogRecorder.disabled();
 
     @Autowired
     public GeminiJdImageOcr(
@@ -68,6 +74,7 @@ public class GeminiJdImageOcr implements JdImageOcr {
             return "";
         }
 
+        AiCallTracker call = callLogRecorder.start(AiCallFeature.JD_OCR, model, null);
         try {
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(geminiUri())
@@ -76,14 +83,20 @@ public class GeminiJdImageOcr implements JdImageOcr {
                     .POST(HttpRequest.BodyPublishers.ofString(requestBody(imageBytes, mimeType)))
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            call.response(response.statusCode(), response.body());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                call.failed(ErrorCode.GEMINI_API_REQUEST_FAILED.name());
                 return "";
             }
-            return parseResponse(response.body());
+            String text = parseResponse(response.body());
+            call.succeeded();
+            return text;
         } catch (IOException | RuntimeException exception) {
+            call.failed(exception);
             return "";
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
+            call.failed(exception);
             return "";
         }
     }
@@ -108,6 +121,11 @@ public class GeminiJdImageOcr implements JdImageOcr {
                 .path("text")
                 .asText("");
         return stripFence(text);
+    }
+
+    @Autowired(required = false)
+    void setCallLogRecorder(AiCallLogRecorder callLogRecorder) {
+        this.callLogRecorder = callLogRecorder == null ? AiCallLogRecorder.disabled() : callLogRecorder;
     }
 
     private URI geminiUri() {
