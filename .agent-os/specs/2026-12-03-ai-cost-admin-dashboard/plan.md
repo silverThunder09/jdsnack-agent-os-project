@@ -1,9 +1,9 @@
 # 실행 계획
 
 - 구현 상태: `completed`
-- 활성화: 완료 Spec 보관(#265, #266) 뒤 형 승인으로 활성화. 머지되면 자동 루프가 준비된 첫 티켓을 Codex에 디스패치한다.
+- 활성화: 완료 Spec 보관(#265, #266) 뒤 개발자 승인으로 활성화. 머지되면 자동 루프가 준비된 첫 티켓을 Codex에 디스패치한다.
 - 출처: Issue #263, 기획안 https://claude.ai/artifact/KeriqWb6yRupuJRQ9LJ2DS
-- 구현: PR #290(T1~T3). Codex 사용 한도로 형 승인 아래 Claude 구현 폴백(`backend: claude-fallback`)으로 진행했고, 남은 티켓 재디스패치를 막으려고 한 PR에 묶었다.
+- 구현: PR #290(T1~T3). Codex 사용 한도로 개발자 승인 아래 Claude 구현 폴백(`backend: claude-fallback`)으로 진행했고, 남은 티켓 재디스패치를 막으려고 한 PR에 묶었다.
 
 ### T1. 백엔드 호출 로그·비용 계산
 
