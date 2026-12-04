@@ -4,10 +4,11 @@
 
 ## 현재 active Feature Spec
 
-- `ai-cost-admin-dashboard`: [.agent-os/specs/2026-12-03-ai-cost-admin-dashboard](../specs/2026-12-03-ai-cost-admin-dashboard/plan.md). Gemini 호출별 토큰 기록·예상 비용과 관리자 전용 대시보드 Phase 1 (Issue #263).
+- 없음. 다음 기능은 아래 후보에서 사용자 요청으로 시작합니다.
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **AI 비용·호출 로그 관리자 대시보드**는 [archive](../archive/specs/2026-12-03-ai-cost-admin-dashboard/)로 이동했습니다(PR #290, Issue #263).
 - 완료된 **분석 입력 및 결과 화면 디자인 개선**은 [archive](../archive/specs/2026-11-27-ui-redesign/)로 이동했습니다(PR #246, 무저장 전환 REQ-04는 PR #251).
 - 완료된 **원티드 JD Source Adapter**는 [archive](../archive/specs/2026-11-27-wanted-jd-adapter/)로 이동했습니다(PR #244).
 - 완료된 **JobKorea JD adapter**는 [archive](../archive/specs/2026-09-18-jobkorea-jd-adapter/)로 이동했습니다(T1~T3·전체 수용 기준 검증 완료).
