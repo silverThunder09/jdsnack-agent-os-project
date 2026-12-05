@@ -99,8 +99,10 @@ $launcher = @(
   'exit $LASTEXITCODE'
 )
 [System.IO.File]::WriteAllText($launcherPath, (($launcher -join "`r`n") + "`r`n"), $utf8NoBom)
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-  -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $launcherPath)
+# conhost --headless gives the launcher a console with no window, so Windows
+# Terminal never shows it as a tab that can be closed by accident.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' `
+  -Argument ('--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $launcherPath)
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
   -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `

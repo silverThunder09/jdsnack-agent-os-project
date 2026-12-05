@@ -37,6 +37,10 @@ grep -Fq -- 'LOOP_TRUSTED_AUTHOR="${JDSNACK_LOOP_TRUSTED_AUTHOR:-github-actions[
   || { echo 'loop worker must only trust work markers written by the dispatcher' >&2; exit 1; }
 grep -Fq -- '-ExecutionTimeLimit ([TimeSpan]::Zero)' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
   || { echo 'loop worker task must not have a time limit' >&2; exit 1; }
+grep -Fq -- "-Execute 'conhost.exe'" "$ROOT_DIR/scripts/install-loop-worker.ps1" \
+  || { echo 'loop worker task must run without a closable console window' >&2; exit 1; }
+grep -Fxq -- "trap '' HUP" "$LOOP_WORKER" \
+  || { echo 'loop worker must survive its launching console closing' >&2; exit 1; }
 grep -Fq -- 'Get-Command codex.exe -CommandType Application' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
   || { echo 'loop worker installer must resolve the Windows Codex CLI explicitly' >&2; exit 1; }
 grep -Fxq -- '*.sh text eol=lf' "$ROOT_DIR/.gitattributes" \
