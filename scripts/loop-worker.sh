@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The worker must outlive the console that launched it. Closing that window
+# (Windows Terminal can show the scheduled task's hidden console as a tab)
+# sends SIGHUP to the whole WSL session. Ignored signals are inherited, so
+# the executor and Codex keep running too.
+trap '' HUP
 
 # Loop worker. Runs on the owner's PC (Windows Task Scheduler -> WSL) under
 # the owner's own GitHub and Codex sign-ins. It takes one `loop:queued` work

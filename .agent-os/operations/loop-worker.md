@@ -47,6 +47,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -CodexP
 powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninstall
 ```
 
+- 작업은 `conhost.exe --headless`로 창 없이 실행되고, 워커는 `SIGHUP`을 무시하므로 터미널 창을 닫아도 꺼지지 않습니다. 작업 등록 방식이 바뀌면 설치 스크립트를 다시 실행합니다(기존 clone 재사용).
 - 설치 스크립트는 `%LOCALAPPDATA%\jdsnack-loop\repo`에 워커 전용 clone을 만들고, 로그온 시 시작·실패 시 1분 후 재시작·시간 제한 없음으로 `JDSnack Loop Worker` 작업을 등록합니다. 토큰은 저장하지 않고 매 주기 `gh auth token`으로 읽습니다.
 - 실패 항목 재시도: 이슈에서 `loop:failed`(와 `needs-human`)를 지우고 `loop:queued`를 붙입니다. 버그 이슈는 라벨만 지워도 다음 디스패처 실행이 다시 큐에 넣습니다.
 - 중단 해제: `loop:blocked` 라벨을 지웁니다.

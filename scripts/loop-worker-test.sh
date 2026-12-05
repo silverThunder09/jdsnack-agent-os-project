@@ -131,7 +131,17 @@ CODEX_PUSH_ATTEMPTS=1 run_worker
 [ "$(git -C "$remote" rev-parse codex/current-T1)" = "$(git -C "$clone" rev-parse HEAD)" ] || fail 'recovered work must be published'
 status_of 107 | grep -q '복구' || fail 'recovery must be reported'
 
-# 8. --loop mode (what the scheduled task runs) starts from its private copy,
+# 8. Closing the launching console sends SIGHUP to the whole session;
+#    the worker and the executor must keep running and finish the item.
+set_state "{\"issues\":[$(ticket_issue 109 '["loop:queued"]')]}"
+EXECUTOR_SLEEP=3 setsid bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60) &
+hup_pid=$!
+sleep 1.5
+kill -HUP -- "-$hup_pid" 2>/dev/null || kill -HUP "$hup_pid"
+wait "$hup_pid" || true
+[ "$(labels_of 109)" = '["loop:done"]' ] || fail "SIGHUP must not stop the worker: $(labels_of 109)"
+
+# 9. --loop mode (what the scheduled task runs) starts from its private copy,
 #    refreshes the clone from origin/main, and processes a queued item.
 loop_remote="$TEST_ROOT/loop-origin.git"
 git init -q --bare -b main "$loop_remote"
