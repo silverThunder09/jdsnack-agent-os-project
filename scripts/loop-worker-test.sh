@@ -35,6 +35,8 @@ while [ "$#" -gt 0 ]; do
 done
 printf 'decision=%s\n' "$(jq -c . "$decision_file")"
 printf 'issue_title=%s\n' "${JDSNACK_ISSUE_TITLE:-}"
+# Like codex exec, wait for stdin EOF. An open stdin must not hang the run.
+timeout 3 cat >/dev/null || { echo 'executor stdin was left open' >&2; exit 99; }
 case "${EXECUTOR_MODE:-ok}" in
   ok) sleep "${EXECUTOR_SLEEP:-0}"; echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
@@ -59,7 +61,8 @@ ticket_issue() {
 set_state() { printf '%s\n' "$1" > "$FAKE_GH_STATE"; }
 labels_of() { jq -c --argjson n "$1" '.issues[] | select(.number == $n) | .labels' "$FAKE_GH_STATE"; }
 status_of() { jq -r --argjson n "$1" '[.comments[] | select(.issue == $n and (.body | contains("jdsnack-loop-status")))] | last | .body' "$FAKE_GH_STATE"; }
-run_worker() { bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err"; }
+# Like the scheduled task, keep the worker's stdin open for the whole run.
+run_worker() { bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60); }
 
 # 1. Success: claim, heartbeat, done label, close, wake the dispatcher.
 set_state "{\"issues\":[$(ticket_issue 100 '["loop:queued"]')]}"

@@ -284,6 +284,9 @@ fi
 kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind')"
 key="$(printf '%s' "$payload" | "$JQ_BIN" -r '.key')"
 
+# Codex exec appends any piped stdin to its prompt and waits for EOF. The
+# scheduled task keeps stdin open, so every executor run gets /dev/null.
+
 # Claim: swap labels, then confirm nobody else changed them.
 set_labels "$number" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
 if ! loop_issue_labels "$number" | grep -qx "$LOOP_LABEL_RUNNING"; then
@@ -333,7 +336,7 @@ JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
 JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
 GITHUB_REPOSITORY="$(loop_repo)" \
   bash "$EXECUTOR_SCRIPT" --repo "$REPO" --decision-file "$decision_file" \
-    --event-key "item:$number:$attempts" --apply >"$log_file" 2>&1 || exit_code=$?
+    --event-key "item:$number:$attempts" --apply </dev/null >"$log_file" 2>&1 || exit_code=$?
 
 kill "$HEARTBEAT_PID" 2>/dev/null || true
 wait "$HEARTBEAT_PID" 2>/dev/null || true

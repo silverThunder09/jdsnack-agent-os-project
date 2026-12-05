@@ -70,7 +70,8 @@ require_binary() {
 
 run_codex() {
   printf 'Starting Codex exec for %s\n' "$branch"
-  env -u GH_TOKEN -u GITHUB_TOKEN "$CODEX_BIN" "$@"
+  # Codex exec reads piped stdin until EOF; never let it wait on the caller's stdin.
+  env -u GH_TOKEN -u GITHUB_TOKEN "$CODEX_BIN" "$@" </dev/null
 }
 
 read_codex_effort() {
