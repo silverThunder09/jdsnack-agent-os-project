@@ -41,6 +41,10 @@ case "${EXECUTOR_MODE:-ok}" in
   ok) sleep "${EXECUTOR_SLEEP:-0}"; echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
+  quota_in_code)
+    echo 'private val quotaExceeded = "daily quota"'
+    for line in $(seq 1 80); do echo "test output line $line"; done
+    echo 'codex push failed: Codex did not create a new commit' >&2; exit 1 ;;
 esac
 SH
 chmod +x "$JDSNACK_LOOP_EXECUTOR_SCRIPT"
@@ -97,6 +101,11 @@ EXECUTOR_MODE=quota run_worker
 [ "$(labels_of 102)" = '["loop:blocked","needs-human"]' ] || fail "quota labels: $(labels_of 102)"
 run_worker
 [ "$(labels_of 103)" = '["loop:queued"]' ] || fail 'blocked queue must not take new items'
+
+# 4b. "quota" inside source code or diffs early in the log is not a quota error.
+set_state "{\"issues\":[$(ticket_issue 110 '["loop:queued"]')]}"
+EXECUTOR_MODE=quota_in_code run_worker
+[ "$(labels_of 110)" = '["loop:failed","needs-human"]' ] || fail "quota word in code must not block: $(labels_of 110)"
 
 # 5. A queued label without a dispatcher marker is refused.
 set_state "{\"issues\":[$(ticket_issue 104 '["loop:queued"]' silverThunder09)]}"

@@ -263,4 +263,16 @@ TICKET_EVENT_KEY=ticket:published run_ticket "$TEST_ROOT/bin/codex-fixture" 0
 grep -q 'in_flight_branch_already_published' "$TEST_ROOT/ticket-output"
 test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 5
 
+# Codex may be unable to write .git (Windows sandbox): the executor commits
+# the changes Codex left in the work tree and publishes them.
+git -C "$runner_repo" push -q origin --delete "$ticket_branch"
+git -C "$runner_repo" branch -D "$ticket_branch" >/dev/null
+git -C "$runner_repo" update-ref -d "refs/remotes/origin/$ticket_branch" 2>/dev/null || true
+rm -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json"
+find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+TICKET_EVENT_KEY=ticket:uncommitted CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fq 'Executor committed Codex changes: feat(current): T1 구현' "$TEST_ROOT/ticket-output"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:draft.txt")" = 'draft to recover'
+
 printf 'Autonomous Spec loop tests passed\n'
