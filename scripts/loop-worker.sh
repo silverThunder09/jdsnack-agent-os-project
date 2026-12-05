@@ -197,6 +197,44 @@ newest_clone() {
   [ -n "$dir" ] && printf '%s\n' "$dir"
 }
 
+release_clone_processes() {
+  # Windows build tools that Codex started (Gradle daemon, Vite, Node) keep
+  # files in the clone open after Codex exits, so the clone cannot be deleted.
+  # Stop only processes whose command line names this clone.
+  local clone="$1" windows_path
+  command -v powershell.exe >/dev/null 2>&1 || return 0
+  command -v wslpath >/dev/null 2>&1 || return 0
+  windows_path="$(wslpath -w "$clone" 2>/dev/null)" || return 0
+  powershell.exe -NoProfile -NonInteractive -Command \
+    "\$p = '$windows_path'; Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne \$PID -and \$_.CommandLine -and \$_.CommandLine.Contains(\$p) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" \
+    </dev/null >/dev/null 2>&1 || true
+}
+
+cleanup_item_clones() {
+  # Remove work copies of items that are finished: the [Loop] issue is closed
+  # (done items are closed by the worker) or labeled loop:done. Failed and
+  # blocked items keep their copies for recovery until the issue is closed.
+  local dir number state labels clone
+  for dir in "$WORKTREE_ROOT"/item-*; do
+    [ -d "$dir" ] || continue
+    number="${dir##*/item-}"
+    case "$number" in ''|*[!0-9]*) continue ;; esac
+    state="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.state' 2>/dev/null || true)"
+    labels="$(loop_issue_labels "$number" 2>/dev/null || true)"
+    if [ "$state" != closed ] && ! printf '%s\n' "$labels" | grep -qx "$LOOP_LABEL_DONE"; then
+      continue
+    fi
+    for clone in "$dir"/jdsnack-*; do
+      [ -d "$clone" ] && release_clone_processes "$clone"
+    done
+    if rm -rf -- "$dir" 2>/dev/null; then
+      log "removed work copies of finished item #$number"
+    else
+      log "could not remove work copies of #$number yet; retrying next cycle"
+    fi
+  done
+}
+
 progress_details() {
   local number="$1" started="$2" clone commits files elapsed
   elapsed=$(( ($(date -u +%s) - started) / 60 ))
@@ -279,6 +317,8 @@ recover_running_item() {
   update_status "$number" "중단된 실행을 다시 대기열에 넣었습니다" "- 지금까지 시도: ${attempts}번"
   set_labels "$number" "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING"
 }
+
+cleanup_item_clones
 
 blocked="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_BLOCKED" | head -n 1)"
 if [ -n "$blocked" ]; then
