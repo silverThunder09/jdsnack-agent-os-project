@@ -36,6 +36,7 @@ while [ "$#" -gt 0 ]; do
     --once) MODE=once; shift ;;
     --loop) MODE=loop; shift ;;
     --loop-internal) MODE=loop-internal; shift ;;
+    --loop-bootstrap) MODE=loop-bootstrap; shift ;;
     --repo) REPO="$2"; shift 2 ;;
     --help|-h) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
@@ -74,12 +75,26 @@ git_with_github_auth() {
 # ---------------------------------------------------------------- loop mode
 if [ "$MODE" = loop ]; then
   # Bash reads scripts lazily; refreshing the clone would rewrite this file
-  # while it runs. Run the polling loop from a private copy instead.
-  # The copy sources loop-common.sh from its own directory, so copy it too.
-  runner_copy="$STATE_DIR/loop-runner.sh"
-  cp "$0" "$runner_copy"
+  # while it runs. Bootstrap from a private copy, refresh the clone, then run
+  # the polling loop from a copy of the refreshed script. A restart therefore
+  # always picks up the latest main without manual git commands.
+  # The copies source loop-common.sh from their own directory, so copy it too.
+  cp "$0" "$STATE_DIR/loop-bootstrap.sh"
   cp "$SCRIPT_DIR/loop-common.sh" "$STATE_DIR/loop-common.sh"
-  exec bash "$runner_copy" --loop-internal --repo "$REPO"
+  exec bash "$STATE_DIR/loop-bootstrap.sh" --loop-bootstrap --repo "$REPO"
+fi
+
+if [ "$MODE" = loop-bootstrap ]; then
+  if ensure_token &&
+    git_with_github_auth -C "$REPO" fetch -q origin main &&
+    git -C "$REPO" checkout -q --detach -f refs/remotes/origin/main; then
+    log "worker clone refreshed to $(git -C "$REPO" rev-parse --short HEAD)"
+  else
+    log "could not refresh worker clone at startup; using $(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  fi
+  cp "$REPO/scripts/loop-worker.sh" "$STATE_DIR/loop-runner.sh"
+  cp "$REPO/scripts/loop-common.sh" "$STATE_DIR/loop-common.sh"
+  exec bash "$STATE_DIR/loop-runner.sh" --loop-internal --repo "$REPO"
 fi
 
 if [ "$MODE" = loop-internal ]; then

@@ -26,7 +26,7 @@
 
 ## 워커 동작
 
-- 60초마다 워커 clone을 `origin/main`으로 갱신한 뒤 한 주기를 실행합니다.
+- 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 워커 코드가 바뀌면 `Stop-ScheduledTask`·`Start-ScheduledTask`로 재시작만 하면 새 코드로 돕니다(수동 `git pull` 불필요).
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
 - 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다.

@@ -137,6 +137,12 @@ loop_remote="$TEST_ROOT/loop-origin.git"
 git init -q --bare -b main "$loop_remote"
 git -C "$REPO" remote add origin "$loop_remote"
 git -C "$REPO" push -q origin main
+# origin/main is ahead of the worker clone: a restart must run the newer script.
+update_clone="$TEST_ROOT/loop-update"
+git clone -q -b main "$loop_remote" "$update_clone"
+sed -i 's/loop worker started for/loop worker (updated) started for/' "$update_clone/scripts/loop-worker.sh"
+git -C "$update_clone" -c user.name=t -c user.email=t@example.com commit -qam 'update worker'
+git -C "$update_clone" push -q origin main
 set_state "{\"issues\":[$(ticket_issue 108 '["loop:queued"]')]}"
 JDSNACK_LOOP_POLL_SECONDS=1 bash "$REPO/scripts/loop-worker.sh" --loop --repo "$REPO" 2>>"$TEST_ROOT/loop-mode.err" &
 loop_pid=$!
@@ -146,7 +152,7 @@ for _ in $(seq 1 30); do
 done
 kill "$loop_pid" 2>/dev/null || true
 wait "$loop_pid" 2>/dev/null || true
-grep -q 'loop worker started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start'; }
+grep -q 'loop worker (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
 [ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
 
 printf 'Loop worker tests passed\n'
