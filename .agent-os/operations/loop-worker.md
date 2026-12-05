@@ -27,10 +27,11 @@
 ## 워커 동작
 
 - 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 워커 코드가 바뀌면 `Stop-ScheduledTask`·`Start-ScheduledTask`로 재시작만 하면 새 코드로 돕니다(수동 `git pull` 불필요).
+- 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기가 `git diff --check` 후 `feat(<spec>): <티켓> 구현` 또는 `fix: Issue #<번호> 수정`으로 커밋하고 게시합니다.
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
 - 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다.
-- Codex 한도·로그인 오류: `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
+- Codex 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
 - 워커가 중간에 멈춘 항목(PC 종료, 재부팅)은 다음 주기에 복구합니다. 티켓·버그 항목의 작업 사본에 커밋이 있고 깨끗하면 그 브랜치를 게시하고, 아니면 다시 대기열에 넣습니다. 3번째 시도까지 실패하면 `loop:failed`.
 - 로그: `%LOCALAPPDATA%\jdsnack-loop\logs\` (`worker.log`, 항목별 `item-<번호>-<시각>.log`).
 

@@ -212,7 +212,9 @@ progress_details() {
 
 classify_failure() {
   # Codex quota and sign-in failures block the queue until the owner clears them.
-  if grep -Eiq 'usage limit|rate limit|quota|insufficient_quota|401 Unauthorized|not logged in|please log in|login required|refresh token' "$1"; then
+  # Only the end of the log counts: earlier lines hold source code and diffs
+  # that may mention words like "quota".
+  if tail -n 60 "$1" | grep -Eiq 'usage limit|rate limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token'; then
     printf 'blocked\n'
   else
     printf 'failed\n'
