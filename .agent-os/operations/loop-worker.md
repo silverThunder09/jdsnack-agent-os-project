@@ -33,6 +33,7 @@
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다.
 - Codex 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
 - 워커가 중간에 멈춘 항목(PC 종료, 재부팅)은 다음 주기에 복구합니다. 티켓·버그 항목의 작업 사본에 커밋이 있고 깨끗하면 그 브랜치를 게시하고, 아니면 다시 대기열에 넣습니다. 3번째 시도까지 실패하면 `loop:failed`.
+- 작업 사본 정리: 매 주기 시작 시 `[Loop]` 이슈가 닫혔거나 `loop:done`인 항목의 `worktrees\item-<번호>`를 지웁니다. 지우기 전에 그 사본 경로를 명령줄에 가진 Windows 프로세스(Gradle 데몬, Vite 등)를 종료해 파일 잠금을 풉니다. 실패·차단 항목의 사본은 복구용으로 이슈가 닫힐 때까지 남깁니다. 티켓 브랜치는 사본 안에만 있으므로 사본과 함께 사라지고, 원격 브랜치는 GitHub 저장소 설정 "Automatically delete head branches"로 머지 시 삭제합니다.
 - 로그: `%LOCALAPPDATA%\jdsnack-loop\logs\` (`worker.log`, 항목별 `item-<번호>-<시각>.log`).
 
 ## 설치·중지·재개 (형 PC, 한 번)

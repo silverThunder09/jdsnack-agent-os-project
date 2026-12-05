@@ -174,5 +174,16 @@ wait "$loop_pid" 2>/dev/null || true
 grep -q 'loop worker (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
 [ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
 
+# 10. Work copies of finished items are removed; failed items keep theirs.
+closed_item="$(ticket_issue 120 '["loop:done"]' | jq -c '.state = "closed"')"
+set_state "{\"issues\":[$closed_item,$(ticket_issue 121 '["loop:failed","needs-human"]'),$(ticket_issue 122 '["loop:done"]')]}"
+for item in 120 121 122; do
+  mkdir -p "$JDSNACK_LOOP_HOME/worktrees/item-$item/jdsnack-ticket.TEST/backend"
+done
+run_worker
+[ ! -e "$JDSNACK_LOOP_HOME/worktrees/item-120" ] || fail 'closed item copy must be removed'
+[ ! -e "$JDSNACK_LOOP_HOME/worktrees/item-122" ] || fail 'done item copy must be removed'
+[ -d "$JDSNACK_LOOP_HOME/worktrees/item-121/jdsnack-ticket.TEST" ] || fail 'failed item copy must be kept'
+
 printf 'Loop worker tests passed\n'
 
