@@ -75,8 +75,10 @@ git_with_github_auth() {
 if [ "$MODE" = loop ]; then
   # Bash reads scripts lazily; refreshing the clone would rewrite this file
   # while it runs. Run the polling loop from a private copy instead.
+  # The copy sources loop-common.sh from its own directory, so copy it too.
   runner_copy="$STATE_DIR/loop-runner.sh"
   cp "$0" "$runner_copy"
+  cp "$SCRIPT_DIR/loop-common.sh" "$STATE_DIR/loop-common.sh"
   exec bash "$runner_copy" --loop-internal --repo "$REPO"
 fi
 
