@@ -128,4 +128,23 @@ CODEX_PUSH_ATTEMPTS=1 run_worker
 [ "$(git -C "$remote" rev-parse codex/current-T1)" = "$(git -C "$clone" rev-parse HEAD)" ] || fail 'recovered work must be published'
 status_of 107 | grep -q '복구' || fail 'recovery must be reported'
 
+# 8. --loop mode (what the scheduled task runs) starts from its private copy,
+#    refreshes the clone from origin/main, and processes a queued item.
+loop_remote="$TEST_ROOT/loop-origin.git"
+git init -q --bare -b main "$loop_remote"
+git -C "$REPO" remote add origin "$loop_remote"
+git -C "$REPO" push -q origin main
+set_state "{\"issues\":[$(ticket_issue 108 '["loop:queued"]')]}"
+JDSNACK_LOOP_POLL_SECONDS=1 bash "$REPO/scripts/loop-worker.sh" --loop --repo "$REPO" 2>>"$TEST_ROOT/loop-mode.err" &
+loop_pid=$!
+for _ in $(seq 1 30); do
+  [ "$(labels_of 108)" = '["loop:done"]' ] && break
+  sleep 1
+done
+kill "$loop_pid" 2>/dev/null || true
+wait "$loop_pid" 2>/dev/null || true
+grep -q 'loop worker started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start'; }
+[ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
+
 printf 'Loop worker tests passed\n'
+
