@@ -25,7 +25,7 @@ flowchart LR
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
   Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview"]
-  Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea srcdoc\nimage OCR"]
+  Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Backend --> Legacy["Existing history\nowner read and delete"]

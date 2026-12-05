@@ -1,10 +1,14 @@
 package com.jdsnack.jd;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.parser.Parser;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -24,6 +28,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class JdFetchService {
@@ -33,6 +39,10 @@ public class JdFetchService {
     private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private static final String JOBKOREA_DESCRIPTION_FRAME_SELECTOR =
             "[data-jobview-section=job_description] iframe[srcdoc]";
+    private static final Pattern RSC_PUSH =
+            Pattern.compile("(?s)\\s*self\\.__next_f\\.push\\s*\\((\\[.*])\\)\\s*;?\\s*");
+    private static final Pattern RSC_SRC = Pattern.compile("\"src\"\\s*:\\s*(\"(?:[^\"\\\\]++|\\\\.)*+\")");
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final HttpClient httpClient;
     private final HttpClient imageHttpClient;
     private final JdHtmlExtractor jdHtmlExtractor;
@@ -190,35 +200,47 @@ public class JdFetchService {
         }
     }
 
-    /**
-     * JobKorea renders the posting body (상세요강) in a separate GI_Read_Comt_Ifrm document, or,
-     * on the current posting page, in a srcdoc iframe of the job_description section.
-     * Follows only an iframe declared on the fetched page that points at the same posting.
-     */
     private Optional<JdFetchResponse> tryJobKoreaDetail(
             FetchedHtml page,
             URI uri,
             String jdUrl,
             List<FetchedHtml> fetchedPages
-    ) throws InterruptedException {
-        String detailUrl = extractJobKoreaDetailIframeUrl(page.html(), page.uri(), jobKoreaPostingId(uri));
-        if (detailUrl.isBlank()) {
-            return tryJobKoreaEmbeddedDescription(page, jdUrl, fetchedPages);
+    ) throws IOException, InterruptedException {
+        Document document = Jsoup.parse(page.html(), page.uri().toString());
+        String pageTitle = JdHtmlExtractor.normalize(document.title());
+        String postingId = jobKoreaPostingId(uri);
+        Optional<URI> detailUri = extractJobKoreaDetailIframeUrl(document, page.uri(), postingId);
+        boolean fromRsc = detailUri.isEmpty();
+        if (fromRsc) {
+            Element embeddedFrame = document.selectFirst(JOBKOREA_DESCRIPTION_FRAME_SELECTOR);
+            if (embeddedFrame != null && !embeddedFrame.attr("srcdoc").isBlank()) {
+                return tryJobKoreaEmbeddedDescription(page, embeddedFrame, jdUrl, pageTitle, fetchedPages);
+            }
+            detailUri = extractJobKoreaRscDetailUrl(document, page.uri(), postingId);
+            if (detailUri.isEmpty()) {
+                return Optional.empty();
+            }
         }
+        FetchedHtml detailPage;
         try {
-            FetchedHtml fetchedDetail = fetchHtml(buildDetailRequest(URI.create(detailUrl), uri));
-            FetchedHtml detailPage = new FetchedHtml(fetchedDetail.uri(), fetchedDetail.html(), true);
-            fetchedPages.add(detailPage);
-            JdFetchResponse detail = jdHtmlExtractor.extractDetailDocument(detailPage.html(), jdUrl);
-            String pageTitle = JdHtmlExtractor.normalize(Jsoup.parse(page.html()).title());
-            return Optional.of(new JdFetchResponse(
-                    detail.jdText(),
-                    detail.sourceUrl(),
-                    pageTitle.isBlank() ? detail.title() : pageTitle,
-                    detail.fetchMode(),
-                    detail.sourceSite()
-            ));
+            FetchedHtml fetchedDetail = fetchHtml(buildDetailRequest(detailUri.get(), uri));
+            detailPage = new FetchedHtml(fetchedDetail.uri(), fetchedDetail.html(), true);
         } catch (ApiException | IOException exception) {
+            if (fromRsc) {
+                throw exception;
+            }
+            return Optional.empty();
+        }
+
+        fetchedPages.add(detailPage);
+        try {
+            return Optional.of(withPostingTitle(jdHtmlExtractor.extractDetailDocument(detailPage.html(), jdUrl), pageTitle));
+        } catch (ApiException exception) {
+            if (fromRsc) {
+                return Optional.of(imageOcrFallback.tryExtract(List.of(detailPage), jdUrl, "jobkorea")
+                        .map(detail -> withPostingTitle(detail, pageTitle))
+                        .orElseThrow(() -> exception));
+            }
             return Optional.empty();
         }
     }
@@ -230,57 +252,95 @@ public class JdFetchService {
      */
     private Optional<JdFetchResponse> tryJobKoreaEmbeddedDescription(
             FetchedHtml page,
+            Element frame,
             String jdUrl,
+            String pageTitle,
             List<FetchedHtml> fetchedPages
     ) {
-        Document document = Jsoup.parse(page.html(), page.uri().toString());
-        Element frame = document.selectFirst(JOBKOREA_DESCRIPTION_FRAME_SELECTOR);
-        if (frame == null || frame.attr("srcdoc").isBlank()) {
-            return Optional.empty();
-        }
         FetchedHtml descriptionPage = new FetchedHtml(page.uri(), frame.attr("srcdoc"), true);
         fetchedPages.add(descriptionPage);
         try {
             JdFetchResponse detail = jdHtmlExtractor.extractDetailDocument(descriptionPage.html(), jdUrl);
-            String pageTitle = JdHtmlExtractor.normalize(document.title());
-            return Optional.of(new JdFetchResponse(
-                    detail.jdText(),
-                    detail.sourceUrl(),
-                    pageTitle.isBlank() ? detail.title() : pageTitle,
-                    detail.fetchMode(),
-                    detail.sourceSite()
-            ));
+            return Optional.of(withPostingTitle(detail, pageTitle));
         } catch (ApiException exception) {
             return Optional.empty();
         }
     }
 
-    private String extractJobKoreaDetailIframeUrl(String html, URI pageUri, String postingId) {
+    private JdFetchResponse withPostingTitle(JdFetchResponse detail, String pageTitle) {
+        return new JdFetchResponse(
+                detail.jdText(),
+                detail.sourceUrl(),
+                pageTitle.isBlank() ? detail.title() : pageTitle,
+                detail.fetchMode(),
+                detail.sourceSite()
+        );
+    }
+
+    private Optional<URI> extractJobKoreaDetailIframeUrl(Document document, URI pageUri, String postingId) {
         if (postingId.isBlank()) {
-            return "";
+            return Optional.empty();
         }
-        for (Element iframe : Jsoup.parse(html, pageUri.toString()).select("iframe[src]")) {
-            String src = iframe.attr("src").trim();
-            if (src.isBlank()) {
+        for (Element iframe : document.select("iframe[src]")) {
+            Optional<URI> detailUri = resolveJobKoreaDetailUri(iframe.attr("src").trim(), pageUri, postingId);
+            if (detailUri.isPresent()) {
+                return detailUri;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<URI> extractJobKoreaRscDetailUrl(Document document, URI pageUri, String postingId) {
+        if (postingId.isBlank()) {
+            return Optional.empty();
+        }
+        StringBuilder payload = new StringBuilder();
+        for (Element script : document.select("script:not([src])")) {
+            Matcher push = RSC_PUSH.matcher(script.data());
+            if (!push.matches()) {
                 continue;
             }
-            URI detailUri;
             try {
-                detailUri = pageUri.resolve(src);
-            } catch (IllegalArgumentException exception) {
-                continue;
+                JsonNode segment = JSON.readTree(push.group(1));
+                if (segment.path(0).isIntegralNumber() && segment.path(0).intValue() == 1
+                        && segment.path(1).isTextual()) {
+                    payload.append(segment.path(1).textValue());
+                }
+            } catch (JsonProcessingException ignored) {
+                // Next.js emits JSON-encoded chunks. Ignore other JavaScript arguments.
             }
-            if (detailUri.getHost() == null
-                    || !"jobkorea".equals(sourceSiteFor(detailUri))
-                    || detailUri.getRawUserInfo() != null
-                    || detailUri.getPort() != -1
-                    || !JOBKOREA_DETAIL_PATH.equalsIgnoreCase(detailUri.getPath())
-                    || !postingId.equals(queryParamOrDefault(detailUri, "Gno", ""))) {
-                continue;
-            }
-            return detailUri.toString();
         }
-        return "";
+        Matcher source = RSC_SRC.matcher(payload);
+        while (source.find()) {
+            try {
+                String src = Parser.unescapeEntities(JSON.readValue(source.group(1), String.class), true);
+                Optional<URI> detailUri = resolveJobKoreaDetailUri(src, pageUri, postingId);
+                if (detailUri.isPresent()) {
+                    return detailUri;
+                }
+            } catch (JsonProcessingException ignored) {
+                // A malformed prop must not obscure another declared address.
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<URI> resolveJobKoreaDetailUri(String src, URI pageUri, String postingId) {
+        if (src.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            URI detailUri = pageUri.resolve(src);
+            if (isAllowedPageUri(detailUri, pageUri)
+                    && "jobkorea".equals(sourceSiteFor(detailUri))
+                    && JOBKOREA_DETAIL_PATH.equalsIgnoreCase(detailUri.getPath())
+                    && postingId.equals(queryParamOrDefault(detailUri, "Gno", ""))) {
+                return Optional.of(detailUri);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Ignore a malformed address declared by the posting page.
+        }
+        return Optional.empty();
     }
 
     private String jobKoreaPostingId(URI uri) {

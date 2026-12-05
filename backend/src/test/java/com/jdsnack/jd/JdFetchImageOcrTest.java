@@ -1,7 +1,13 @@
 package com.jdsnack.jd;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ApiException;
+import com.jdsnack.common.ErrorCode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
 import javax.net.ssl.SSLSession;
 import java.io.ByteArrayInputStream;
@@ -12,6 +18,7 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,6 +36,8 @@ class JdFetchImageOcrTest {
 
     private static final String JOB_URL = "https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123";
     private static final String JOBKOREA_URL = "https://www.jobkorea.co.kr/Recruit/GI_Read/777777";
+    private static final String RSC_MAIN = "jd/fixtures/jobkorea-rsc-main.html";
+    private static final String RSC_DETAIL = "jd/fixtures/jobkorea-rsc-detail-text.html";
     private static final String IMAGE_HTML = """
             <html><head><title>백엔드 개발자 채용</title></head><body>
               <div class="user_content"><img src="/images/jd.png" width="1200" height="2400"></div>
@@ -377,6 +386,155 @@ class JdFetchImageOcrTest {
 
             verify(httpClient, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         }
+    }
+
+    @Test
+    void jobKoreaReadsRscDetailAndKeepsPostingTitleAndRequestedUrl() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        String requestUrl = JOBKOREA_URL + "?ref=search";
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(htmlResponse(fixture(RSC_MAIN), URI.create(JOBKOREA_URL)))
+                .thenAnswer(call -> htmlResponse(fixture(RSC_DETAIL), call.<HttpRequest>getArgument(0).uri()));
+
+        JdFetchResponse result = new JdFetchService(client, new JdHtmlExtractor())
+                .fetch(new JdFetchRequest(requestUrl));
+
+        assertThat(result.sourceUrl()).isEqualTo(requestUrl);
+        assertThat(result.title()).isEqualTo("플랫폼 개발자 채용 | 잡코리아");
+        assertThat(result.sourceSite()).isEqualTo("jobkorea");
+        assertThat(result.fetchMode()).isEqualTo("static-html");
+        assertThat(result.jdText()).contains("채용 플랫폼의 검색 API를 설계하고 운영합니다.", "자격요건", "우대사항")
+                .doesNotContain("요약정보", "근무지 서울");
+        var captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(client, times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        HttpRequest detailRequest = captor.getValue();
+        assertThat(detailRequest.uri().toString()).isEqualTo(
+                "https://www.jobkorea.co.kr/Recruit/GI_Read_Comt_Ifrm?Gno=777777&isHiringCenter=false&hideMapView=false");
+        assertThat(detailRequest.headers().firstValue("Referer")).contains(requestUrl);
+        assertThat(detailRequest.timeout()).contains(Duration.ofSeconds(15));
+    }
+
+    @Test
+    void jobKoreaDecodesSplitPayloadAndUsesFirstValidDetailUrl() throws Exception {
+        String main = rscScript("1:[{\"src\":\"/Recruit/GI_Read_Comt_Ifrm?Gno=123\"},{\"sr")
+                + rscScript("c\":\"\\/recruit\\/gi_read_comt_ifrm?Gno=777777\\u0026first=true&amp;view=detail\"},"
+                + "{\"src\":\"/Recruit/GI_Read_Comt_Ifrm?Gno=777777&second=true\"}]\n");
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(htmlResponse(main, URI.create(JOBKOREA_URL)))
+                .thenAnswer(call -> htmlResponse(fixture(RSC_DETAIL), call.<HttpRequest>getArgument(0).uri()));
+
+        var result = new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        var captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(client, times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertThat(captor.getValue().uri().toString()).isEqualTo(
+                "https://www.jobkorea.co.kr/recruit/gi_read_comt_ifrm?Gno=777777&first=true&view=detail");
+        assertThat(result.title()).isEqualTo("플랫폼 개발자 상세요강");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "/Recruit/GI_Read_Comt_Ifrm?Gno=123",
+            "https://other.example/Recruit/GI_Read_Comt_Ifrm?Gno=777777",
+            "/Recruit/Other?Gno=777777",
+            "https://www.jobkorea.co.kr:443/Recruit/GI_Read_Comt_Ifrm?Gno=777777",
+            "https://user@www.jobkorea.co.kr/Recruit/GI_Read_Comt_Ifrm?Gno=777777"
+    })
+    void jobKoreaIgnoresInvalidRscDetailUrls(String source) throws Exception {
+        assertJobKoreaRscIsIgnored(JOBKOREA_URL, rscScript("1:{\"src\":\"" + source + "\"}\n"));
+    }
+
+    @Test
+    void jobKoreaRscRequiresNumericPostingIdInRequestedPath() throws Exception {
+        assertJobKoreaRscIsIgnored("https://www.jobkorea.co.kr/Recruit/GI_Read/not-a-number?Gno=777777",
+                fixture(RSC_MAIN));
+    }
+
+    @Test
+    void jobKoreaRscImageDetailUsesOcr() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        JdImageOcr ocr = availableOcr();
+        byte[] image = {6, 6, 6};
+        when(ocr.extractText(image, "image/png")).thenReturn(OCR_TEXT);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(call -> {
+                    HttpRequest request = call.getArgument(0);
+                    if ("file2.jobkorea.co.kr".equals(request.uri().getHost())) {
+                        return imageResponse("image/png", image, request.uri());
+                    }
+                    return jobKoreaPage(request, RSC_MAIN, "jd/fixtures/jobkorea-gi-read-detail-images.html");
+                });
+
+        var result = new JdFetchService(client, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        assertThat(result.fetchMode()).isEqualTo("image-ocr");
+        assertThat(result.sourceSite()).isEqualTo("jobkorea");
+        assertThat(result.sourceUrl()).isEqualTo(JOBKOREA_URL);
+        assertThat(result.title()).isEqualTo("플랫폼 개발자 채용 | 잡코리아");
+        assertThat(result.jdText()).isEqualTo(OCR_TEXT);
+        verify(ocr).extractText(image, "image/png");
+        verify(client, times(3)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    void jobKoreaRscDetailFailureDoesNotReturnOtherwiseExtractableOuterText() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        String main = fixture("jd/fixtures/jobkorea-backend-engineer.html")
+                .replace("</body>", rscScript("1:{\"src\":\"/Recruit/GI_Read_Comt_Ifrm?Gno=777777\"}\n") + "</body>");
+        JdHtmlExtractor extractor = new JdHtmlExtractor();
+        assertThat(extractor.extract(main, JOBKOREA_URL).jdText()).contains("담당업무");
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(htmlResponse(main, URI.create(JOBKOREA_URL)))
+                .thenAnswer(call -> htmlResponse("<img src=\"/description.png\">", call.<HttpRequest>getArgument(0).uri()))
+                .thenAnswer(call -> imageResponse("image/png", new byte[]{6}, call.<HttpRequest>getArgument(0).uri()));
+        JdImageOcr ocr = availableOcr();
+        when(ocr.extractText(any(), any())).thenReturn("");
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> new JdFetchService(client, extractor, ocr).fetch(new JdFetchRequest(JOBKOREA_URL)));
+
+        assertThat(error.errorCode()).isEqualTo(ErrorCode.JD_FETCH_EMPTY_CONTENT);
+        verify(ocr).extractText(new byte[]{6}, "image/png");
+        verify(client, times(3)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    void jobKoreaRscDetailRejectsRedirectOffTheAllowlist() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(htmlResponse(fixture(RSC_MAIN), URI.create(JOBKOREA_URL)))
+                .thenAnswer(call -> new TestResponse<>(302, InputStream.nullInputStream(),
+                        call.<HttpRequest>getArgument(0).uri(), Map.of("Location", List.of("https://other.example/"))));
+
+        ApiException error = assertThrows(ApiException.class,
+                () -> new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(JOBKOREA_URL)));
+
+        assertThat(error.errorCode()).isEqualTo(ErrorCode.JD_FETCH_FAILED);
+        verify(client, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "jobkorea-gi-read-main.html, 플랫폼 백엔드 API를 설계하고 운영합니다., 2",
+            "jobkorea-position-description-text.html, 보안 솔루션 백엔드 API를 Java/Spring으로 설계하고 개발합니다., 1"
+    })
+    void jobKoreaDeclaredIframeTakesPriorityOverRsc(String mainFixture, String expectedText, int requestCount)
+            throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        String main = fixture("jd/fixtures/" + mainFixture).replace("</body>",
+                rscScript("1:{\"src\":\"/Recruit/GI_Read_Comt_Ifrm?Gno=777777&rsc=true\"}\n") + "</body>");
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(htmlResponse(main, URI.create(JOBKOREA_URL)))
+                .thenAnswer(call -> htmlResponse(fixture("jd/fixtures/jobkorea-gi-read-detail-text.html"),
+                        call.<HttpRequest>getArgument(0).uri()));
+
+        var result = new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(JOBKOREA_URL));
+
+        assertThat(result.jdText()).contains(expectedText);
+        var captor = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(client, times(requestCount)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
+        assertThat(captor.getAllValues()).noneMatch(request -> request.uri().toString().contains("rsc=true"));
     }
 
     @Test
@@ -749,6 +907,20 @@ class JdFetchImageOcrTest {
                         .fetch(new JdFetchRequest(JOBKOREA_URL)));
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         verify(ocr, never()).extractText(any(), any());
+    }
+
+    private void assertJobKoreaRscIsIgnored(String url, String html) throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(htmlResponse(html, URI.create(url)));
+
+        assertThrows(ApiException.class,
+                () -> new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+        verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    private String rscScript(String payload) throws Exception {
+        return "<script>self.__next_f.push(" + new ObjectMapper().writeValueAsString(List.of(1, payload)) + ")</script>";
     }
 
     private JdImageOcr availableOcr() {
