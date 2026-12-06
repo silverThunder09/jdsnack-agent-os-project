@@ -4,10 +4,11 @@
 
 ## 현재 active Feature Spec
 
-- `jobkorea-rsc-detail-iframe`: [.agent-os/specs/2026-12-05-jobkorea-rsc-detail-iframe](../specs/2026-12-05-jobkorea-rsc-detail-iframe/plan.md). 잡코리아 새 공고 페이지에서 RSC payload의 상세요강 iframe 주소를 찾아 본문을 추출하는 버그 수정 (Issue #292).
+- 없음. 다음 기능은 아래 후보에서 사용자 요청으로 시작합니다.
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **잡코리아 RSC 상세요강 iframe 추출**은 [archive](../archive/specs/2026-12-05-jobkorea-rsc-detail-iframe/)로 이동했습니다(PR #300, Issue #292).
 - 완료된 **AI 비용·호출 로그 관리자 대시보드**는 [archive](../archive/specs/2026-12-03-ai-cost-admin-dashboard/)로 이동했습니다(PR #290, Issue #263).
 - 완료된 **분석 입력 및 결과 화면 디자인 개선**은 [archive](../archive/specs/2026-11-27-ui-redesign/)로 이동했습니다(PR #246, 무저장 전환 REQ-04는 PR #251).
 - 완료된 **원티드 JD Source Adapter**는 [archive](../archive/specs/2026-11-27-wanted-jd-adapter/)로 이동했습니다(PR #244).
