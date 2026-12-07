@@ -1,7 +1,7 @@
 # Work Start Checkpoint
 
 ## Target Spec
-- .agent-os/specs/2026-12-05-jobkorea-rsc-detail-iframe
+- .agent-os/archive/specs/2026-12-05-jobkorea-rsc-detail-iframe
 
 ## Risk Level
 - High-risk: 외부 URL 수집 경로에 상세 문서 탐색을 추가한다. SSRF 경계는 기존 검증을 그대로 재사용한다.

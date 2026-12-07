@@ -177,8 +177,8 @@
       "slug": "2026-12-05-jobkorea-rsc-detail-iframe",
       "title": "잡코리아 RSC 상세요강 iframe 추출",
       "priority": 16,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-05-jobkorea-rsc-detail-iframe",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-05-jobkorea-rsc-detail-iframe",
       "auto_promote": false,
       "start_condition": {"type": "manual_request"},
       "source_issue": 292

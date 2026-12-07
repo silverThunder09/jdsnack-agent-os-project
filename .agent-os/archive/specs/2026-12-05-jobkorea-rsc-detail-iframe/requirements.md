@@ -2,7 +2,7 @@
 
 출처: Issue #292. 2026-12-05 실제 공고 https://www.jobkorea.co.kr/Recruit/GI_Read/50123075 로 재현했다. 잡코리아 공고 페이지가 Next.js App Router 구조로 바뀌어, 서버가 받는 HTML에는 `iframe`과 `data-jobview-section="job_description"` 섹션이 모두 없다. 상세요강 iframe 주소는 `self.__next_f.push(...)` RSC payload 안의 `IframeViewer` prop(`"src":"/Recruit/GI_Read_Comt_Ifrm?Gno=50123075&isHiringCenter=false&hideMapView=false"`)에만 있다. 기존 iframe[src] 경로(#259)와 srcdoc 경로(#277)가 모두 빗나가 바깥 페이지 요약만 남는다. 상세 문서를 직접 요청하면 텍스트 본문이 정상으로 내려온다.
 
-기존 잡코리아 어댑터 계약([archive spec](../../archive/specs/2026-09-18-jobkorea-jd-adapter/requirements.md), [ADR-016](../../adr/adr-016-jd-source-adapter.md))은 그대로 유지하고, 상세 문서 주소를 찾는 경로 하나만 추가한다.
+기존 잡코리아 어댑터 계약([archive spec](../2026-09-18-jobkorea-jd-adapter/requirements.md), [ADR-016](../../../adr/adr-016-jd-source-adapter.md))은 그대로 유지하고, 상세 문서 주소를 찾는 경로 하나만 추가한다.
 
 ## REQ-01 RSC payload의 상세 문서 주소 탐색
 - 공고 페이지에 `iframe[src]`로 선언된 상세 문서도, job_description 섹션의 `iframe[srcdoc]`도 없으면, 페이지의 인라인 `<script>`에 있는 RSC payload에서 `GI_Read_Comt_Ifrm` 상세 문서 주소를 찾는다.
