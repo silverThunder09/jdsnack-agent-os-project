@@ -275,4 +275,77 @@ grep -Fq 'Executor committed Codex changes: feat(current): T1 구현' "$TEST_ROO
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:draft.txt")" = 'draft to recover'
 
+# Execute promotion with a local Git remote and pass its actual PR metadata to the CI contract.
+mkdir -p "$runner_repo/.agent-os/archive/specs"
+touch "$runner_repo/.agent-os/archive/specs/.gitkeep" "$runner_repo/.agent-os/product/roadmap.md" \
+  "$runner_repo/.agent-os/product/spec-backlog.md"
+cp "$ROOT_DIR/scripts/autonomous_spec_loop.py" "$runner_repo/scripts/"
+printf 'print("fixture documentation check passed")\n' > "$runner_repo/scripts/check-ai-readiness.py"
+git -C "$runner_repo" add .agent-os/archive .agent-os/product scripts
+git -C "$runner_repo" commit -qm 'promotion fixture setup'
+git -C "$runner_repo" push -q origin main
+
+cat > "$TEST_ROOT/promotion.json" <<'EOF'
+{"status":"promote_spec","candidate":{"id":"issue-304","slug":"issue-304","title":"[Feature] Export analysis report","source_issue":304}}
+EOF
+cat > "$TEST_ROOT/bin/spec-planner-fixture" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+cd "$3"
+mkdir -p .agent-os/specs/issue-304
+printf '# Requirements\n' > .agent-os/specs/issue-304/requirements.md
+printf 'active_specs:\n  - .agent-os/specs/issue-304\n' > .agent-os/standards/index.yml
+EOF
+chmod +x "$TEST_ROOT/bin/spec-planner-fixture"
+
+gh() {
+  case "$1 $2" in
+    'pr create')
+      shift 2
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --title) printf '%s\n' "$2" > "$PROMOTION_META/title" ;;
+          --body) printf '%s\n' "$2" > "$PROMOTION_META/body" ;;
+          --head) printf '%s\n' "$2" > "$PROMOTION_META/branch" ;;
+          --repo|--base) ;;
+          *) return 2 ;;
+        esac
+        shift 2
+      done
+      printf 'https://github.com/fixture/repo/pull/1\n'
+      ;;
+    'pr view')
+      case "$*" in
+        *'--json number'*) printf '1\n' ;;
+        *'--json title'*) cat "$PROMOTION_META/title" ;;
+        *'--json body'*) cat "$PROMOTION_META/body" ;;
+        *'--json files'*) git --git-dir="$PROMOTION_REMOTE" diff --name-only "main...$(cat "$PROMOTION_META/branch")" ;;
+        *) return 2 ;;
+      esac
+      ;;
+    'pr checks') bash "$PROMOTION_CONTRACT" "$3" ;;
+    'pr merge') ;;
+    'api repos/{owner}/{repo}/pulls/1/commits')
+      git --git-dir="$PROMOTION_REMOTE" log --format=%s "main..$(cat "$PROMOTION_META/branch")"
+      ;;
+    *) return 2 ;;
+  esac
+}
+export -f gh
+mkdir "$TEST_ROOT/promotion-meta"
+PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" \
+  PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN=gh GITHUB_REPOSITORY=fixture/repo \
+  GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 JDSNACK_LOOP_EXECUTOR=real \
+  GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com \
+  JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
+  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    --decision-file "$TEST_ROOT/promotion.json" --event-key promotion:fixture --apply \
+    > "$TEST_ROOT/promotion-output" 2>&1 || { cat "$TEST_ROOT/promotion-output" >&2; exit 1; }
+
+grep -Fxq 'PR contract passed' "$TEST_ROOT/promotion-output"
+promotion_title='docs(spec): Export analysis report Spec을 활성화 (#304)'
+test "$(cat "$TEST_ROOT/promotion-meta/title")" = "$promotion_title"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$(cat "$TEST_ROOT/promotion-meta/branch")")" = "$promotion_title"
+diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/promotion-meta/body")
+
 printf 'Autonomous Spec loop tests passed\n'
