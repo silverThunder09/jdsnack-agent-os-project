@@ -37,6 +37,7 @@
 - H2 테스트와 PostgreSQL 운영은 `backend/src/main/resources/db/migration/`의 같은 Flyway migration을 사용합니다.
 - `spring.sql.init`의 매 부팅 초기화는 사용하지 않으며, 적용된 migration은 수정하지 않고 새 버전 파일을 추가합니다.
 - 실제 PostgreSQL 연결·최초 migration·재기동 멱등성은 `PostgresMigrationTest`와 PR CI의 PostgreSQL 서비스로 확인합니다.
+- `saved_resume`은 `app_user`에 속하며 분석 이력과 독립적입니다. 저장 트랜잭션에서 사용자 행을 잠가 저장 개수 확인과 삽입을 직렬화합니다. 조회와 변경은 세션 사용자 ID로 범위를 제한합니다.
 
 ## Common changes and gotchas
 

@@ -103,6 +103,18 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST,
             "분석 입력을 확인해주세요."
     ),
+    INVALID_SAVED_RESUME_NAME(
+            HttpStatus.BAD_REQUEST,
+            "이력서 이름을 1~100자로 입력해 주세요."
+    ),
+    SAVED_RESUME_NOT_FOUND(
+            HttpStatus.NOT_FOUND,
+            "저장된 이력서를 찾을 수 없습니다. 다른 이력서를 선택해 주세요."
+    ),
+    SAVED_RESUME_LIMIT_REACHED(
+            HttpStatus.CONFLICT,
+            "이력서는 최대 5개까지 저장할 수 있습니다. 저장된 이력서를 삭제한 뒤 다시 시도해 주세요."
+    ),
     ANALYSIS_HISTORY_NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "요청한 분석 이력을 찾을 수 없습니다."

@@ -29,9 +29,12 @@ flowchart LR
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Backend --> Legacy["Existing history\nowner read and delete"]
+  Backend --> SavedResume["Saved resume text\nowner CRUD and reuse"]
+  SavedResume --> Analysis
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
   Flyway --> Legacy
+  Flyway --> SavedResume
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
 
@@ -76,5 +79,5 @@ flowchart LR
 - 외부 공개 엔드포인트는 reverse proxy 또는 ingress 뒤에서 하나의 서비스처럼 노출할 수 있습니다.
 - Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
-- 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
+- 새 분석의 입력과 결과는 요청에만 사용합니다. 사용자가 별도로 저장한 이력서 텍스트는 분석에 재사용할 수 있습니다. 소유자는 이전에 저장한 분석 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨우고, 디스패처는 한 번에 하나의 `loop:queued` 작업 항목만 만듭니다. Codex 실행(Spec 승격·티켓·버그)은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.

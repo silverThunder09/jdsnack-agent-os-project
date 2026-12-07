@@ -10,6 +10,24 @@
 
 이전에 저장한 분석은 소유자가 조회·내보내기·삭제할 수 있습니다. 분석 이력 생성, 이력을 통한 재시도, 자유 입력 피드백 경로는 410을 반환합니다. Flyway 마이그레이션은 기존 데이터를 일괄 삭제하지 않습니다.
 
+## 저장 이력서
+
+사용자가 저장을 요청한 이력서 텍스트는 분석 이력과 별도로 보관합니다. 모든 경로는 세션 인증이 필요합니다. 응답의 이력서 요약은 `{id, name}`이며 표준 응답 봉투의 `data`에 담습니다.
+
+| 요청 | 입력과 응답 |
+|---|---|
+| `GET /api/saved-resumes` | 내 이력서 요약 목록, 최신 생성순. HTTP 200 |
+| `POST /api/saved-resumes` JSON | `{name, resumeText}`. 저장한 이력서 요약, HTTP 201 |
+| `POST /api/saved-resumes` multipart | 문자열 필드 `name`과 PDF·DOCX 파트 `resumeFile`. 텍스트를 추출해 저장하고 이력서 요약을 반환, HTTP 201 |
+| `PATCH /api/saved-resumes/{id}` | `{name}`. 이름을 바꾼 이력서 요약, HTTP 200 |
+| `DELETE /api/saved-resumes/{id}` | 즉시 영구 삭제, HTTP 204 |
+
+- 이름은 양끝 공백 제거 후 1~100자입니다. 위반 시 400 `INVALID_SAVED_RESUME_NAME`을 반환합니다. 텍스트와 파일은 분석과 같은 입력 검증을 적용합니다.
+- 사용자당 최대 5개를 보관합니다. 초과 저장은 409 `SAVED_RESUME_LIMIT_REACHED`로 거부합니다. 저장에는 분석 한도를 사용하지 않습니다.
+- `POST /api/analysis` JSON에서 `resumeText` 대신 `savedResumeId`를 보낼 수 있습니다. ID와 텍스트를 동시에 보내거나 multipart로 ID를 보내면 400 `INVALID_ANALYSIS_INPUT`을 반환합니다.
+- 다른 사용자의 ID와 존재하지 않는 ID는 분석·이름 변경·삭제에서 404 `SAVED_RESUME_NOT_FOUND`를 반환합니다. 분석에서 저장 이력서 조회는 한도 차감 전에 수행합니다.
+- PDF·DOCX에서 추출한 텍스트만 보관합니다. 저장 이력서 삭제는 이전 분석 이력의 입력 사본과 결과에 영향을 주지 않습니다.
+
 Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 후 프론트를 배포합니다. 두 배포 사이에 열린 이전 프론트에서는 분석 이력 저장 단계가 410을 받을 수 있습니다.
 
 `AnalysisControllerTest`는 텍스트·파일 분석, 실패 항목 처리, 한도 차단, 기존 기록 소유권, DB 비저장을 확인합니다. 프론트 앱과 브라우저 테스트는 단일 분석 요청과 결과 표시 및 내보내기를 확인합니다.

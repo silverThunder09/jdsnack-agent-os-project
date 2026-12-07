@@ -8,6 +8,7 @@ import com.jdsnack.diagnose.DiagnoseService;
 import com.jdsnack.diagnose.ResumeExtractionService;
 import com.jdsnack.match.MatchPreviewRequest;
 import com.jdsnack.match.MatchPreviewService;
+import com.jdsnack.resume.SavedResumeService;
 import com.jdsnack.sentence.SentencePreviewRequest;
 import com.jdsnack.sentence.SentencePreviewResponse;
 import com.jdsnack.sentence.SentencePreviewService;
@@ -29,6 +30,7 @@ public class AnalysisService {
     private final AtsPreviewService atsService;
     private final SentencePreviewService sentenceService;
     private final AiUsageQuotaService quotaService;
+    private final SavedResumeService savedResumeService;
     private final Executor analysisExecutor;
 
     public AnalysisService(
@@ -38,6 +40,7 @@ public class AnalysisService {
             AtsPreviewService atsService,
             SentencePreviewService sentenceService,
             AiUsageQuotaService quotaService,
+            SavedResumeService savedResumeService,
             @Qualifier("analysisExecutor") Executor analysisExecutor
     ) {
         this.diagnoseService = diagnoseService;
@@ -46,16 +49,26 @@ public class AnalysisService {
         this.atsService = atsService;
         this.sentenceService = sentenceService;
         this.quotaService = quotaService;
+        this.savedResumeService = savedResumeService;
         this.analysisExecutor = analysisExecutor;
     }
 
     public AnalysisResponse analyze(String userId, AnalysisRequest request) {
         validate(request);
-        return analyze(userId, request, "TEXT", diagnoseService.validate(request.resumeText()));
+        if (request.savedResumeId() == null) {
+            return analyze(userId, request, "TEXT", diagnoseService.validate(request.resumeText()));
+        }
+        if (request.resumeText() != null || request.savedResumeId().isBlank()) {
+            throw new ApiException(ErrorCode.INVALID_ANALYSIS_INPUT);
+        }
+        return analyze(userId, request, "TEXT", savedResumeService.getText(userId, request.savedResumeId()));
     }
 
     public AnalysisResponse analyzeFile(String userId, AnalysisRequest request, MultipartFile file) {
         validate(request);
+        if (request.savedResumeId() != null) {
+            throw new ApiException(ErrorCode.INVALID_ANALYSIS_INPUT);
+        }
         return analyze(userId, request, "FILE", diagnoseService.validate(resumeExtractionService.extractText(file)));
     }
 
