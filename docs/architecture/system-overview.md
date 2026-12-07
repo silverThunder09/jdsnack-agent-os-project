@@ -25,6 +25,8 @@ flowchart LR
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
   Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview"]
+  Analysis -->|"JD 적합도 결과: Gap · 누락 키워드"| Frontend
+  Frontend -->|"모의 면접: 이력서 · JD · 선택적 분석 근거"| Analysis
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
@@ -77,4 +79,5 @@ flowchart LR
 - Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
+- 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 모의 면접 요청으로 이어집니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨우고, 디스패처는 한 번에 하나의 `loop:queued` 작업 항목만 만듭니다. Codex 실행(Spec 승격·티켓·버그)은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.

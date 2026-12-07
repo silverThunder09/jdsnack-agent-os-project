@@ -1,5 +1,7 @@
 package com.jdsnack.interview;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 public record InterviewPreviewResponse(
@@ -11,7 +13,18 @@ public record InterviewPreviewResponse(
     public record Question(
             String question,
             String category,
-            String keypoints
+            String keypoints,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Evidence evidence
     ) {
+        boolean isGapBased() {
+            return evidence != null && evidence.type() != EvidenceType.RESUME;
+        }
+    }
+
+    public record Evidence(EvidenceType type, String text) {
+    }
+
+    public enum EvidenceType {
+        GAP, MISSING_KEYWORD, RESUME
     }
 }
