@@ -143,6 +143,24 @@ class AiUsageAdminControllerTest {
     }
 
     @Test
+    void coverLetterCallsAreSummarizedAndFilterableSeparately() throws Exception {
+        insert("2026-12-01T01:00:00Z", AiCallFeature.COVER_LETTER, AiCallStatus.SUCCESS, "0.400000", userId);
+        insert("2026-12-01T02:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.100000", userId);
+
+        mockMvc.perform(get("/api/admin/ai-usage/summary?from=2026-12-01&to=2026-12-01").session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.byFeature[0].feature").value("COVER_LETTER"))
+                .andExpect(jsonPath("$.data.byFeature[0].callCount").value(1))
+                .andExpect(jsonPath("$.data.byFeature[0].costUsd").value(0.4));
+
+        mockMvc.perform(get("/api/admin/ai-usage/calls?from=2026-12-01&to=2026-12-01&feature=COVER_LETTER")
+                        .session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalCount").value(1))
+                .andExpect(jsonPath("$.data.items[0].feature").value("COVER_LETTER"));
+    }
+
+    @Test
     void invalidQueriesGet400() throws Exception {
         String[] invalid = {
                 "/api/admin/ai-usage/summary?from=2026/12/01",

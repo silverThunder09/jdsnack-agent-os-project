@@ -15,6 +15,7 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 - Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
 - ATS 점수·포맷 진단은 이력서 추출 텍스트와 JD를 서버의 결정론적 서비스에서 계산하며 외부 호출을 하지 않음
 - 새 분석은 요청 중에만 처리하고 선택한 항목의 결과를 응답으로 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
+- 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
 
 ## Dependency & data flow
@@ -24,7 +25,7 @@ flowchart LR
   Browser["Browser"] --> Frontend["React frontend\ncomponents → hooks → services"]
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
-  Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview"]
+  Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview · Cover letter"]
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]

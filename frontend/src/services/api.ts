@@ -22,6 +22,7 @@ import type {
   SentencePreviewOutcome,
   SentencePreviewResult,
 } from '../types/diagnosis'
+import type { CoverLetterRequest, CoverLetterResult } from '../types/coverLetter'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 const NETWORK_ERROR_MESSAGE = '네트워크 연결을 확인해주세요.'
@@ -69,6 +70,8 @@ const KNOWN_ERROR_CODES: ApiErrorCode[] = [
   'JD_MATCH_PREVIEW_NOT_ENABLED',
   'MOCK_INTERVIEW_NOT_ENABLED',
   'INTERVIEW_QUESTION_GENERATION_FAILED',
+  'COVER_LETTER_NOT_ENABLED',
+  'INVALID_COVER_LETTER_INPUT',
   'INVALID_ANALYSIS_INPUT',
   'ANALYSIS_HISTORY_NOT_FOUND',
   'INTERNAL_ERROR',
@@ -93,6 +96,34 @@ export async function analyzeResume(input: AnalysisInput, file: File | null): Pr
   }
   const payload = await parseJson<AnalysisResult>(response)
   if (response.ok && payload?.success && payload.data) return payload.data
+  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
+}
+
+/** 현재 분석 결과의 이력서 본문으로 자기소개서 문항별 경험 후보·개요·초안을 받는다. */
+export async function generateCoverLetter(request: CoverLetterRequest): Promise<CoverLetterResult> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/analysis/cover-letter`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(request),
+    })
+  } catch {
+    throw new NetworkError()
+  }
+  const payload = await parseJson<CoverLetterResult>(response)
+  if (response.ok && payload?.success && payload.data) {
+    const answers = Array.isArray(payload.data.answers) ? payload.data.answers : []
+    return {
+      answers: answers.map((answer) => ({
+        ...answer,
+        experiences: Array.isArray(answer.experiences) ? answer.experiences : [],
+        outline: Array.isArray(answer.outline) ? answer.outline : [],
+        draft: typeof answer.draft === 'string' ? answer.draft : '',
+      })),
+    }
+  }
   throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 

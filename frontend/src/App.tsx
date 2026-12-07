@@ -40,6 +40,7 @@ import {
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
 import { getAnalysisTaskKeys } from './features/analysis/analysisProgressState'
+import { quotaExceededMessage } from './features/analysis/quotaMessage'
 import type { AnalysisResult, ApiErrorCode, ResultState } from './types/diagnosis'
 import './App.css'
 
@@ -52,18 +53,6 @@ const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
   JD_TEXT_TOO_LONG: '채용 공고 내용을 10,000자 이내로 줄여주세요.',
   UNSUPPORTED_FILE_TYPE: 'PDF 또는 DOCX 파일로 교체해주세요.',
   FILE_TEXT_EXTRACTION_FAILED: '파일을 확인하거나 다른 PDF/DOCX 파일로 교체해주세요.',
-}
-
-function quotaExceededMessage(error: ApiContractError): string {
-  const metadata = error.metadata
-  const usageMessage = typeof metadata?.remaining === 'number' && typeof metadata.limit === 'number'
-    ? ` 남은 횟수: ${metadata.remaining}/${metadata.limit}회.`
-    : ''
-  const resetDate = metadata?.resetAt ? new Date(metadata.resetAt) : null
-  const resetMessage = resetDate && !Number.isNaN(resetDate.getTime())
-    ? ` 다음 이용 가능 시각: ${new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(resetDate)}`
-    : ''
-  return `${error.message}${usageMessage}${resetMessage}`
 }
 
 const ADMIN_PATH = '/admin/ai-usage'
@@ -329,7 +318,7 @@ function AuthenticatedApp() {
         ) : (
           <div className="analysis-flow-result">
             <AnalysisStepper currentStep={4} isStepDone={(step) => step < 4} />
-            <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress }} />
+            <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress, resumeText: analysisResult?.resumeText ?? '' }} />
           </div>
         )
       ) : currentView === 'admin' ? (

@@ -3,6 +3,7 @@ import { AnalysisPanel, FormatCheckList, KeywordList, SummaryCard } from './Anal
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
 import { AnalysisQualityCard } from './AnalysisQualityCard'
+import { CoverLetterSection } from './CoverLetterSection'
 import type { AnalysisQualityResult, ResultState } from '../../types/diagnosis'
 import type { AnalysisOptionKey } from './analysisUtils'
 
@@ -17,10 +18,11 @@ interface AnalysisResultViewProps {
   handleNewAnalysis: () => void
   analysisProgress: AnalysisProgressState
   analysisQuality?: AnalysisQualityResult | null
+  resumeText?: string
 }
 
 export function AnalysisResultView(props: AnalysisResultViewProps) {
-  const { submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, analysisProgress, analysisQuality } = props
+  const { submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, analysisProgress, analysisQuality, resumeText } = props
   return (
     <section className="result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
       <header className="result-page__head">
@@ -186,6 +188,8 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
           />
         ) : null}
       </div>
+
+      {resumeText ? <CoverLetterSection resumeText={resumeText} /> : null}
     </section>
   )
 }

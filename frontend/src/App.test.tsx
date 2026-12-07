@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -551,6 +551,43 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '새 분석' }))
     expect(currentStepLabel()).toContain('채용 공고 입력')
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
+  })
+
+  it('분석 결과 화면에서 추출된 이력서 본문으로 자기소개서 초안을 만들고 새 분석에서 비운다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(mockJsonResponse({
+        success: true,
+        data: {
+          answers: [{
+            question: '협업 경험',
+            maxLength: 200,
+            experiences: [resumeSourceText],
+            outline: [resumeSourceText],
+            draft: resumeSourceText,
+            status: 'READY',
+          }],
+        },
+      }))
+
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    expect(await screen.findByText('79점')).toBeInTheDocument()
+
+    const section = screen.getByRole('region', { name: '자기소개서 초안' })
+    await user.type(within(section).getByLabelText('1번 문항'), '협업 경험')
+    await user.clear(within(section).getByLabelText('1번 글자 수 제한'))
+    await user.type(within(section).getByLabelText('1번 글자 수 제한'), '200')
+    await user.click(within(section).getByRole('button', { name: '초안 만들기' }))
+
+    expect(await within(section).findByRole('article', { name: '1번 문항 결과' })).toBeInTheDocument()
+    const [, request] = vi.mocked(globalThis.fetch).mock.calls[2]
+    expect(JSON.parse(String(request?.body))).toEqual({ resumeText: resumeSourceText, questions: [{ text: '협업 경험', maxLength: 200 }] })
+
+    await user.click(screen.getByRole('button', { name: '새 분석' }))
+    expect(screen.queryByRole('region', { name: '자기소개서 초안' })).not.toBeInTheDocument()
   })
 
   it('입력 초기화는 JD 본문을 비운다', async () => {
