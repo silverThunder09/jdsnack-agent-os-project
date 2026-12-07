@@ -1,7 +1,7 @@
 import type { ApiErrorCode } from '../../types/diagnosis'
-import type { AnalysisOptionKey } from './analysisUtils'
 
-export type AnalysisTaskKey = 'resume' | 'match' | 'ats' | 'sentence'
+export const ANALYSIS_FEATURE_TASK_KEYS = ['match', 'sentence'] as const
+export type AnalysisTaskKey = 'resume' | (typeof ANALYSIS_FEATURE_TASK_KEYS)[number]
 export type AnalysisTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
 export type AnalysisRunStatus = 'idle' | 'running' | 'succeeded' | 'partial-failure' | 'failed'
 export type AnalysisProgressStage = 'preparing' | 'analyzing' | 'terminal'
@@ -19,16 +19,12 @@ export interface AnalysisProgressState {
   tasks: Partial<Record<AnalysisTaskKey, AnalysisProgressTask>>
 }
 
-export type AnalysisProgressOptions = Record<AnalysisOptionKey, boolean>
-
 export const ANALYSIS_TASK_LABELS: Record<AnalysisTaskKey, string> = {
   resume: '이력서 분석',
-  match: 'JD 적합도·키워드 분석',
-  ats: 'ATS 분석',
+  match: 'JD 적합도',
   sentence: '문장 첨삭',
 }
 
-const FEATURE_TASK_KEYS: AnalysisTaskKey[] = ['match', 'ats', 'sentence']
 const TERMINAL_TASK_STATUSES: AnalysisTaskStatus[] = ['succeeded', 'failed', 'skipped']
 
 function isTerminalTask(task: AnalysisProgressTask | undefined): boolean {
@@ -37,14 +33,6 @@ function isTerminalTask(task: AnalysisProgressTask | undefined): boolean {
 
 function isPendingOrRunning(task: AnalysisProgressTask | undefined): boolean {
   return task?.status === 'pending' || task?.status === 'running'
-}
-
-export function getAnalysisTaskKeys(options: AnalysisProgressOptions): AnalysisTaskKey[] {
-  const keys: AnalysisTaskKey[] = ['resume']
-  if (options.jdMatch || options.keyword) keys.push('match')
-  if (options.ats) keys.push('ats')
-  if (options.sentence) keys.push('sentence')
-  return keys
 }
 
 export function createIdleAnalysisProgressState(): AnalysisProgressState {
@@ -56,27 +44,23 @@ export function createIdleAnalysisProgressState(): AnalysisProgressState {
   }
 }
 
-export function createAnalysisProgressState(
-  runId: number,
-  options: AnalysisProgressOptions,
-): AnalysisProgressState {
-  const tasks: Partial<Record<AnalysisTaskKey, AnalysisProgressTask>> = {}
-  for (const key of getAnalysisTaskKeys(options)) {
-    tasks[key] = { status: 'pending' }
-  }
-
+export function createAnalysisProgressState(runId: number): AnalysisProgressState {
   return {
     runId,
     status: 'running',
     currentStage: 'preparing',
-    tasks,
+    tasks: {
+      resume: { status: 'pending' },
+      match: { status: 'pending' },
+      sentence: { status: 'pending' },
+    },
   }
 }
 
 function deriveStage(state: AnalysisProgressState): AnalysisProgressStage {
   if (isPendingOrRunning(state.tasks.resume)) return 'preparing'
 
-  if (FEATURE_TASK_KEYS.some((key) => isPendingOrRunning(state.tasks[key]))) {
+  if (ANALYSIS_FEATURE_TASK_KEYS.some((key) => isPendingOrRunning(state.tasks[key]))) {
     return 'analyzing'
   }
 
@@ -89,7 +73,7 @@ function deriveStatus(state: AnalysisProgressState): AnalysisRunStatus {
 
   if (state.tasks.resume?.status === 'failed') return 'failed'
 
-  const featureTasks = FEATURE_TASK_KEYS
+  const featureTasks = ANALYSIS_FEATURE_TASK_KEYS
     .map((key) => state.tasks[key])
     .filter((task): task is AnalysisProgressTask => Boolean(task))
   const hasFailure = featureTasks

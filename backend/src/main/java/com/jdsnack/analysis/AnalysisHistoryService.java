@@ -1,6 +1,7 @@
 package com.jdsnack.analysis;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
@@ -124,14 +125,20 @@ public class AnalysisHistoryService {
             return new AnalysisHistoryResult(
                     history.diagnosisJson() == null
                             ? null
-                            : objectMapper.readValue(history.diagnosisJson(), DiagnosisResultResponse.class),
+                            : readStoredResult(history.diagnosisJson(), DiagnosisResultResponse.class),
                     history.matchJson() == null
                             ? null
-                            : objectMapper.readValue(history.matchJson(), MatchPreviewResponse.class)
+                            : readStoredResult(history.matchJson(), MatchPreviewResponse.class)
             );
         } catch (JsonProcessingException exception) {
             throw new ApiException(ErrorCode.INTERNAL_ERROR, exception);
         }
+    }
+
+    private <T> T readStoredResult(String json, Class<T> resultType) throws JsonProcessingException {
+        return objectMapper.readerFor(resultType)
+                .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .readValue(json);
     }
 
     private ErrorDetail failure(AnalysisHistory history) {

@@ -1,11 +1,6 @@
 package com.jdsnack.analysis;
 
-public record AnalysisRequest(String resumeText, String jdText, String jdUrl, Options options) {
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
-    public record Options(boolean jdMatch, boolean ats, boolean sentence, boolean keyword) {
-
-        boolean hasSelection() {
-            return jdMatch || ats || sentence || keyword;
-        }
-    }
-}
+@JsonIgnoreProperties("options")
+public record AnalysisRequest(String resumeText, String jdText, String jdUrl) {}

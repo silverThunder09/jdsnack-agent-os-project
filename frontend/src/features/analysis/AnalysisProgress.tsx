@@ -26,18 +26,18 @@ function overallTitle(state: AnalysisProgressState): string {
   if (state.status === 'partial-failure') return '일부 분석을 완료하지 못했습니다'
   if (state.status === 'failed') return '분석을 완료하지 못했습니다'
   if (state.currentStage === 'preparing') return '이력서와 입력을 확인하고 있습니다'
-  return '선택한 분석을 진행하고 있습니다'
+  return '분석을 진행하고 있습니다'
 }
 
 function overallMessage(state: AnalysisProgressState): string {
-  if (state.status === 'succeeded') return '선택한 분석을 마쳤습니다. 필요한 결과는 내보내기로 저장할 수 있습니다.'
+  if (state.status === 'succeeded') return '분석을 마쳤습니다. 필요한 결과는 내보내기로 저장할 수 있습니다.'
   if (state.tasks.resume?.code === 'AI_QUOTA_EXCEEDED') {
     return state.tasks.resume.message ?? '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다. 다음 이용 가능 시각을 확인해 주세요.'
   }
   if (state.status === 'partial-failure') return '완료된 결과는 확인할 수 있습니다. 실패한 항목은 안내를 확인해 주세요.'
   if (state.status === 'failed') return '이력서 분석을 완료하지 못했습니다. 입력을 확인한 뒤 새 분석을 시작해 주세요.'
   if (state.currentStage === 'preparing') return '이력서 내용을 읽고 분석에 필요한 정보를 준비하고 있습니다.'
-  return '선택한 분석을 실제 요청 상태에 맞춰 처리하고 있습니다.'
+  return 'JD 적합도와 문장 첨삭 결과를 기다리고 있습니다.'
 }
 
 function taskEntries(state: AnalysisProgressState): [AnalysisTaskKey, AnalysisProgressTask][] {
