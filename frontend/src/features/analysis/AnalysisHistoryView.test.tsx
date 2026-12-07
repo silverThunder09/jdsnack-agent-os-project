@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisHistoryDetail } from '../../types/diagnosis'
 import { AnalysisHistoryView } from './AnalysisHistoryView'
+import { buildAnalysisHistoryMarkdown } from './analysisUtils'
 
 function detail(
   status: AnalysisHistoryDetail['status'],
@@ -102,6 +103,28 @@ describe('AnalysisHistoryView 내보내기', () => {
 
 describe('이전 분석 이력', () => {
   afterEach(() => cleanup())
+
+  it.each([false, true])('이전 전용 필드 유무(%s)에 관계없이 지원하는 결과를 표시하고 내보낸다', (legacyFields) => {
+    const history = {
+      ...detail('SUCCEEDED'),
+      result: {
+        diagnosis: { score: 84, summary: '진단 요약', strengths: [], improvements: [], sourceText: '원문' },
+        match: {
+          matchingScore: 79, summary: '적합도 요약', strengths: [], gaps: [], suggestions: [],
+          matchedKeywords: [], partialKeywords: [], missingKeywords: ['Kubernetes'],
+        },
+        ...(legacyFields ? { ats: { atsScore: 72 }, keyword: { label: '이전 키워드 분석' } } : {}),
+      },
+    }
+    renderView(history)
+
+    expect(screen.getByRole('heading', { name: '이력서 진단' })).toBeInTheDocument()
+    expect(screen.getByText('79점')).toBeInTheDocument()
+    expect(screen.queryByText(/ATS|이전 키워드 분석|72점/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
+    expect(buildAnalysisHistoryMarkdown(history)).toContain('Kubernetes')
+    expect(buildAnalysisHistoryMarkdown(history)).not.toMatch(/ATS|이전 키워드 분석|72점/)
+  })
 
   it('기존 의견을 보여주고 새 피드백 제출과 재시도를 제공하지 않는다', () => {
     renderView(detail('SUCCEEDED', true, {

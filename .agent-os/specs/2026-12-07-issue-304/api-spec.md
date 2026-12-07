@@ -9,8 +9,8 @@
 | `POST /api/analysis` JSON | `resumeText`, `jdText`, 선택적인 `jdUrl` |
 | `POST /api/analysis` multipart | `resumeFile`에 PDF·DOCX, JSON 파트 `input`에 `jdText`와 선택적인 `jdUrl` |
 
-- 새 프론트는 `options`를 보내지 않습니다. 구버전 프론트의 요청에 들어 있는 `options`는 읽어도 분석 구성을 바꾸지 않습니다.
-- 유효한 입력은 한도를 한 번 사용합니다. 성공 응답의 `data`는 `resumeText`, `match`, `sentence`를 반환합니다. 각 작업의 `{result, error}` 형식을 유지해 부분 실패를 전달합니다. JD 적합도 결과의 `missingKeywords`가 누락 키워드의 정본입니다. 번들 응답에서 `ats`를 제거합니다.
+- 새 프론트는 `options`를 보내지 않습니다. JSON 본문과 multipart `input`에 있는 구버전 `options`는 무시합니다.
+- 유효한 입력은 한도를 한 번 사용하고 JD 적합도와 문장 첨삭을 각각 한 번 실행합니다. 성공 응답의 `data`는 `resumeText`, `match`, `sentence`를 반환합니다. 각 작업의 `{result, error}` 형식을 유지해 부분 실패를 전달합니다. JD 적합도 결과의 `missingKeywords`가 누락 키워드의 정본입니다. 번들 응답에서 `ats`를 제거합니다.
 - 파일 제출은 직접 API를 호출하는 경우에도 기존 추출·본문 검증을 적용합니다. 파일 확인이 한도 검사나 제출 시 검증을 대신하지 않습니다.
 
 ## 업로드 파일 확인

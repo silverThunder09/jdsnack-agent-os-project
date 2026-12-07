@@ -283,8 +283,7 @@ export interface ResultState {
 export interface AnalysisInput {
   resumeText?: string
   jdText: string
-  jdUrl: string
-  options: { jdMatch: boolean; ats: boolean; sentence: boolean; keyword: boolean }
+  jdUrl?: string
 }
 
 interface AnalysisTask<T> {
@@ -294,7 +293,6 @@ interface AnalysisTask<T> {
 
 export interface AnalysisResult {
   resumeText: string
-  match: AnalysisTask<MatchPreviewResult> | null
-  ats: AnalysisTask<AtsPreviewResult> | null
-  sentence: AnalysisTask<SentencePreviewResult> | null
+  match: AnalysisTask<MatchPreviewResult>
+  sentence: AnalysisTask<SentencePreviewResult>
 }

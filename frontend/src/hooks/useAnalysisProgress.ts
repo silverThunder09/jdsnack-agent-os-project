@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from 'react'
 import {
   createAnalysisProgressState,
   createIdleAnalysisProgressState,
-  type AnalysisProgressOptions,
   type AnalysisProgressState,
   type AnalysisTaskKey,
   type AnalysisTaskStatus,
@@ -14,10 +13,10 @@ export function useAnalysisProgress() {
   const nextRunId = useRef(0)
   const [state, setState] = useState<AnalysisProgressState>(createIdleAnalysisProgressState)
 
-  const start = useCallback((options: AnalysisProgressOptions) => {
+  const start = useCallback(() => {
     const runId = nextRunId.current + 1
     nextRunId.current = runId
-    setState(createAnalysisProgressState(runId, options))
+    setState(createAnalysisProgressState(runId))
     return runId
   }, [])
 

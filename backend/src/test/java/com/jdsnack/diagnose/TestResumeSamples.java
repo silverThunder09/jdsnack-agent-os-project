@@ -10,7 +10,7 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
-final class TestResumeSamples {
+public final class TestResumeSamples {
 
     static final String FIXTURE_RESUME_TEXT =
             "Experienced backend engineer with Spring Boot REST API development, validation handling, and test automation delivery across projects.";
@@ -21,7 +21,7 @@ final class TestResumeSamples {
     private TestResumeSamples() {
     }
 
-    static byte[] createPdfBytes(String text) throws IOException {
+    public static byte[] createPdfBytes(String text) throws IOException {
         try (PDDocument document = new PDDocument();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             PDPage page = new PDPage();
@@ -40,7 +40,7 @@ final class TestResumeSamples {
         }
     }
 
-    static byte[] createDocxBytes(String text) throws IOException {
+    public static byte[] createDocxBytes(String text) throws IOException {
         try (XWPFDocument document = new XWPFDocument();
              ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
             document.createParagraph().createRun().setText(text);
