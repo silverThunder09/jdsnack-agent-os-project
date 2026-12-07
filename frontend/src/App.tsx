@@ -40,7 +40,7 @@ import {
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
 import { getAnalysisTaskKeys } from './features/analysis/analysisProgressState'
-import type { AnalysisResult, ApiErrorCode, ResultState } from './types/diagnosis'
+import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, ResultState } from './types/diagnosis'
 import './App.css'
 
 const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
@@ -137,6 +137,11 @@ function AuthenticatedApp() {
 
   const trimmedJd = jdText.trim()
   const hasResumeSource = Boolean(analysisResult?.resumeText)
+  const matchForInterview = analysisResult?.match?.result
+  const interviewAnalysisContext: InterviewAnalysisContext | undefined =
+    matchForInterview && (matchForInterview.gaps.length > 0 || matchForInterview.missingKeywords.length > 0)
+      ? { gaps: matchForInterview.gaps, missingKeywords: matchForInterview.missingKeywords }
+      : undefined
   const resultFor = (key: 'match' | 'ats' | 'sentence'): ResultState => {
     const task = analysisProgress.tasks[key]
     if (task?.status === 'failed' || task?.status === 'skipped') {
@@ -311,7 +316,17 @@ function AuthenticatedApp() {
 
   const handleInterviewSubmit = async () => {
     const resumeSource = analysisResult?.resumeText ?? ''
-    await submitInterview({ resumeSource: { type: 'FILE', value: resumeSource }, jobTitle: jobTitle.trim(), jdText: trimmedJd })
+    await submitInterview({
+      resumeSource: { type: 'FILE', value: resumeSource },
+      jobTitle: jobTitle.trim(),
+      jdText: trimmedJd,
+      ...(interviewAnalysisContext ? { analysisContext: interviewAnalysisContext } : {}),
+    })
+  }
+
+  const handlePrepareInterview = () => {
+    setCurrentView('interview')
+    syncViewPath('interview')
   }
 
   return (
@@ -329,13 +344,13 @@ function AuthenticatedApp() {
         ) : (
           <div className="analysis-flow-result">
             <AnalysisStepper currentStep={4} isStepDone={(step) => step < 4} />
-            <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress }} />
+            <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress, handlePrepareInterview: hasResumeSource ? handlePrepareInterview : undefined }} />
           </div>
         )
       ) : currentView === 'admin' ? (
         <AiUsageDashboard onGoHome={() => { setCurrentView('home'); syncViewPath('home') }} />
       ) : currentView === 'interview' ? (
-        <InterviewWorkspace {...{ jobTitle, setJobTitle, hasResumeSource, trimmedJd, isInterviewSubmitting, handleInterviewSubmit, interviewResult }} />
+        <InterviewWorkspace {...{ jobTitle, setJobTitle, hasResumeSource, trimmedJd, analysisContext: interviewAnalysisContext, isInterviewSubmitting, handleInterviewSubmit, interviewResult }} />
       ) : (
         <AnalysisHistoryView
           histories={histories}

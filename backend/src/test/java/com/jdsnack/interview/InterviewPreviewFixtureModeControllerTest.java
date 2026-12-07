@@ -30,8 +30,39 @@ class InterviewPreviewFixtureModeControllerTest {
                 .andExpect(jsonPath("$.data.questions[0].question").isString())
                 .andExpect(jsonPath("$.data.questions[0].category").value("experience"))
                 .andExpect(jsonPath("$.data.questions[0].keypoints").isString())
+                .andExpect(jsonPath("$.data.questions[0].evidence").doesNotExist())
                 .andExpect(jsonPath("$.data.strategy").isString())
                 .andExpect(jsonPath("$.data.summary").isString());
+    }
+
+    @Test
+    void analysisContextPutsGapBasedQuestionsFirst() throws Exception {
+        mockMvc.perform(post("/api/interview/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validRequest().replace(
+                                "\"jobTitle\"",
+                                "\"analysisContext\": {\"gaps\": [\"테스트 자동화 사례가 부족합니다.\"], \"missingKeywords\": [\"Kubernetes\"]}, \"jobTitle\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questions[0].evidence.type").value("GAP"))
+                .andExpect(jsonPath("$.data.questions[0].evidence.text").value("테스트 자동화 사례가 부족합니다."))
+                .andExpect(jsonPath("$.data.questions[0].keypoints").isString())
+                .andExpect(jsonPath("$.data.questions[1].evidence.type").value("MISSING_KEYWORD"))
+                .andExpect(jsonPath("$.data.questions[1].evidence.text").value("Kubernetes"))
+                .andExpect(jsonPath("$.data.questions[2].category").value("experience"))
+                .andExpect(jsonPath("$.data.questions[2].evidence").doesNotExist());
+    }
+
+    @Test
+    void emptyAnalysisContextKeepsExistingQuestions() throws Exception {
+        mockMvc.perform(post("/api/interview/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validRequest().replace(
+                                "\"jobTitle\"",
+                                "\"analysisContext\": {\"gaps\": [\"  \"], \"missingKeywords\": null}, \"jobTitle\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questions.length()").value(3))
+                .andExpect(jsonPath("$.data.questions[0].category").value("experience"))
+                .andExpect(jsonPath("$.data.questions[0].evidence").doesNotExist());
     }
 
     @Test

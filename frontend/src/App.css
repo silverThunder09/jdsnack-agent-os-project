@@ -964,6 +964,12 @@ button:disabled {
   text-transform: uppercase;
 }
 
+.question-card__evidence {
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid var(--primary);
+  background: rgba(0, 0, 0, 0.03);
+}
+
 @keyframes loading-slide {
   0% {
     transform: translateX(-120%);

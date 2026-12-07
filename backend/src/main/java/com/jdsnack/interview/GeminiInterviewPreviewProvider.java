@@ -147,7 +147,7 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
         )));
     }
 
-    private String prompt(InterviewPreviewRequest request) throws JsonProcessingException {
+    String prompt(InterviewPreviewRequest request) throws JsonProcessingException {
         return """
                 You are JDSnack, a Korean mock interview coach for software engineers.
                 Generate interview questions from the resume and optional job context. Return JSON only. Do not wrap it in markdown.

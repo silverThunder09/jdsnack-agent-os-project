@@ -36,7 +36,7 @@ class GeminiInterviewPreviewProviderCallLogTest {
 
         assertThat(result).isNotNull();
         assertThat(repository.rows).hasSize(1);
-        GeminiCallLogFixture.assertSuccessRow(repository.rows.get(0), AiCallFeature.INTERVIEW, null);
+        GeminiCallLogFixture.assertSuccessRow(repository.rows.get(0), AiCallFeature.INTERVIEW, "interview-v2");
     }
 
     @Test
@@ -49,6 +49,7 @@ class GeminiInterviewPreviewProviderCallLogTest {
         assertThat(row.status()).isEqualTo(AiCallStatus.FAILURE);
         assertThat(row.httpStatus()).isEqualTo(500);
         assertThat(row.failureCode()).isEqualTo("GEMINI_API_REQUEST_FAILED");
+        assertThat(row.promptVersion()).isEqualTo("interview-v2");
         assertThat(row.usage().promptTokens()).isNull();
     }
 
@@ -62,6 +63,7 @@ class GeminiInterviewPreviewProviderCallLogTest {
         AiCallLog row = onlyRow();
         assertThat(row.status()).isEqualTo(AiCallStatus.FAILURE);
         assertThat(row.failureCode()).isEqualTo("TIMEOUT");
+        assertThat(row.promptVersion()).isEqualTo("interview-v2");
         assertThat(row.httpStatus()).isNull();
     }
 

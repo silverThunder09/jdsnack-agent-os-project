@@ -16,6 +16,10 @@ public record InterviewPreviewResponse(
             String keypoints,
             @JsonInclude(JsonInclude.Include.NON_NULL) Evidence evidence
     ) {
+        public Question(String question, String category, String keypoints) {
+            this(question, category, keypoints, null);
+        }
+
         boolean isGapBased() {
             return evidence != null && evidence.type() != EvidenceType.RESUME;
         }
