@@ -79,6 +79,10 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
   const resumeSummary = resumeInputTab === 'file'
     ? (resumeFile ? `${resumeFile.name} · ${formatFileSize(resumeFile.size)}` : '파일 없음')
     : `텍스트 입력 · ${resumeText.trim().length.toLocaleString()}자`
+  // 수집 성공 문구는 단계형 화면 기준으로 다시 안내한다(본문 확인·수정은 붙여넣기 탭에서).
+  const jdFetchMessage = jdFetchState.status === 'fetched'
+    ? `${jdFetchState.title}.${jdFetchState.message.includes('OCR') ? ' 이미지형 공고를 OCR로 인식했으니 인식 결과를 확인해 주세요.' : ''}`
+    : jdFetchState.message
   const stepError = formError ? (
     <p className="form-error" role="alert">
       {formError}
@@ -155,7 +159,7 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
                 <p className="field-help">지원 사이트: 사람인·잡코리아·원티드의 공개 채용공고(HTML 및 이미지 OCR). 불러오지 못하면 JD 본문을 직접 붙여넣어 주세요.</p>
                 {jdFetchState.status !== 'idle' ? (
                   <p className={`field-help field-help--${jdFetchState.status}`} role={jdFetchState.status === 'fetch-error' ? 'alert' : 'status'}>
-                    {jdFetchState.message}
+                    {jdFetchMessage}
                   </p>
                 ) : null}
                 {jdFetchState.status === 'fetch-error' ? (
@@ -316,7 +320,7 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
               <button type="button" className="ghost-button step-nav__prev" onClick={handlePrevStep}>
                 ← 이전
               </button>
-            ) : <span />}
+            ) : null}
             {inputStep < 3 ? (
               <button type="button" className="cta-button step-nav__next" onClick={handleNextStep} disabled={inputStep === 1 && isFetchingJd}>
                 다음 →
