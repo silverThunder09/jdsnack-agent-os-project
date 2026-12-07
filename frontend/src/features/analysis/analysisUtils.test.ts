@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AnalysisHistoryDetail } from '../../types/diagnosis'
-import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
+import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, buildResultMarkdown, getAnalysisReadiness, inferJdSourceMetadata, matchGapItems } from './analysisUtils'
 
 function history(overrides: Partial<NonNullable<AnalysisHistoryDetail['result']>> = {}): AnalysisHistoryDetail {
   return {
@@ -51,6 +51,50 @@ describe('분석 이력 Markdown 내보내기', () => {
     expect(buildAnalysisHistoryMarkdown({ ...history(), status: 'RUNNING' })).toBe('')
     expect(buildAnalysisHistoryMarkdown({ ...history(), status: 'FAILED' })).toBe('')
     expect(buildAnalysisHistoryMarkdown(history())).toBe('')
+  })
+})
+
+describe('JD 적합도 Gap 보강 내보내기 (TC-306-01, TC-306-02)', () => {
+  const baseMatch = {
+    matchingScore: 70,
+    summary: '요약',
+    strengths: [],
+    gaps: ['배포 근거가 약합니다.', 'Kafka 경험이 보이지 않습니다.'],
+    suggestions: [],
+    matchedKeywords: [],
+    partialKeywords: [],
+    missingKeywords: [],
+  }
+  const gapDetails = [
+    { jdEvidence: 'CI/CD 운영 경험', rewriteExamples: ['GitHub Actions로 배포를 자동화했습니다.'], improvementAdvice: null },
+    { jdEvidence: 'Kafka 기반 이벤트 처리', rewriteExamples: [], improvementAdvice: '실제 경험을 확인해 보강하세요.' },
+  ]
+  const options = { jdMatch: true, ats: false, sentence: false, keyword: false }
+
+  it('결과 내보내기에 Gap별 JD 근거, 수정 예시, 보강 방법 안내를 포함한다', () => {
+    const markdown = buildResultMarkdown({ ...baseMatch, gapDetails }, undefined, undefined, options)
+
+    expect(markdown).toContain('- 배포 근거가 약합니다.\n  - JD 근거: CI/CD 운영 경험\n  - 이력서 수정 예시: GitHub Actions로 배포를 자동화했습니다.')
+    expect(markdown).toContain('- Kafka 경험이 보이지 않습니다.\n  - JD 근거: Kafka 기반 이벤트 처리\n  - 이력서에 관련 경험이 없음: 보강 방법 제안: 실제 경험을 확인해 보강하세요.')
+  })
+
+  it('gapDetails가 없는 과거 이력은 기존 Gap 문구만 내보낸다', () => {
+    const markdown = buildAnalysisHistoryMarkdown(history({ match: baseMatch }))
+
+    expect(markdown).toContain('### Gap\n- 배포 근거가 약합니다.\n- Kafka 경험이 보이지 않습니다.\n')
+    expect(markdown).not.toContain('JD 근거')
+  })
+
+  it('저장된 이력에 gapDetails가 있으면 이력 내보내기에도 포함한다', () => {
+    const markdown = buildAnalysisHistoryMarkdown(history({ match: { ...baseMatch, gapDetails } }))
+
+    expect(markdown).toContain('  - JD 근거: CI/CD 운영 경험')
+  })
+
+  it('gaps와 개수가 다르거나 형식이 맞지 않는 gapDetails는 무시한다', () => {
+    expect(matchGapItems({ gaps: baseMatch.gaps, gapDetails: [gapDetails[0]] }).every((item) => item.detail === null)).toBe(true)
+    expect(matchGapItems({ gaps: ['a'], gapDetails: [{ jdEvidence: '', rewriteExamples: [], improvementAdvice: null }] })[0].detail).toBeNull()
+    expect(matchGapItems({ gaps: ['a'], gapDetails: null })).toEqual([{ gap: 'a', detail: null }])
   })
 })
 

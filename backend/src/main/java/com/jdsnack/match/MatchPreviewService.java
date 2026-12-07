@@ -25,8 +25,9 @@ public class MatchPreviewService {
     private static final int MIN_RESUME_SOURCE_LENGTH = 50;
     private static final int MAX_RESUME_SOURCE_LENGTH = 10_000;
     private static final int MAX_KEYWORDS = 8;
+    private static final int MAX_JD_EVIDENCE_LENGTH = 160;
     private static final AnalysisExecutionVersion FIXTURE_EXECUTION_VERSION =
-            new AnalysisExecutionVersion("fixture", "match-fixture-v1");
+            new AnalysisExecutionVersion("fixture", "match-fixture-v2");
     private static final Set<String> STOP_WORDS = Set.of(
             "and", "the", "with", "for", "from", "that", "this", "have", "will",
             "into", "your", "about", "using", "through", "then", "than", "able",
@@ -165,8 +166,35 @@ public class MatchPreviewService {
                 buildSuggestions(gaps),
                 matchedKeywords,
                 List.of(),
-                missingKeywords
+                missingKeywords,
+                buildGapDetails(gaps, request.jdText())
         );
+    }
+
+    private List<MatchGapDetail> buildGapDetails(List<String> gaps, String jdText) {
+        if (gaps.isEmpty()) {
+            return null;
+        }
+
+        return gaps.stream()
+                .map(keyword -> new MatchGapDetail(
+                        jdEvidence(jdText, keyword),
+                        List.of(),
+                        "이력서에 " + keyword + " 관련 경험이 없음: 실제로 다룬 프로젝트나 학습 경험이 있다면 맥락·담당 역할·결과를 확인해 추가하고, 없다면 작은 실습으로 근거를 먼저 만들어 보세요."
+                ))
+                .toList();
+    }
+
+    private String jdEvidence(String jdText, String keyword) {
+        for (String segment : jdText.split("[\\r\\n.!?]+")) {
+            String trimmed = segment.trim().replaceAll("\\s+", " ");
+            if (trimmed.toLowerCase(Locale.ROOT).contains(keyword)) {
+                return trimmed.length() > MAX_JD_EVIDENCE_LENGTH
+                        ? trimmed.substring(0, MAX_JD_EVIDENCE_LENGTH).trim()
+                        : trimmed;
+            }
+        }
+        return keyword;
     }
 
     private List<String> extractKeywords(String text) {

@@ -36,6 +36,26 @@ class MatchPreviewFixtureModeControllerTest {
                 .andExpect(jsonPath("$.data.missingKeywords").isArray());
     }
 
+    @Test
+    void fixturePreviewQuotesJdEvidenceAndAdvisesWhenResumeHasNoEvidence() throws Exception {
+        mockMvc.perform(post("/api/match/preview")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "resumeSource": {
+                                    "type": "TEXT",
+                                    "value": "Spring Boot API 개발과 테스트 자동화 경험이 있으며 배포 운영도 다뤘고 협업 문서화를 지속했습니다."
+                                  },
+                                  "jdText": "Kubernetes 클러스터 운영 경험이 필요합니다. Spring Boot 기반 REST API 개발 경험을 요구합니다."
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.gaps[0]").value("kubernetes 관련 경험 또는 성과 근거가 이력서에서 약하게 보입니다."))
+                .andExpect(jsonPath("$.data.gapDetails[0].jdEvidence").value("Kubernetes 클러스터 운영 경험이 필요합니다"))
+                .andExpect(jsonPath("$.data.gapDetails[0].rewriteExamples").isEmpty())
+                .andExpect(jsonPath("$.data.gapDetails[0].improvementAdvice").value(org.hamcrest.Matchers.startsWith("이력서에 kubernetes 관련 경험이 없음:")));
+    }
+
     private String validRequest() {
         return """
                 {

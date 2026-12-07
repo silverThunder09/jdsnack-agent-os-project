@@ -1,4 +1,4 @@
-import type { AnalysisHistoryDetail, AtsPreviewResult, JdInputType, JdSourceSite, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
+import type { AnalysisHistoryDetail, AtsPreviewResult, JdInputType, JdSourceSite, MatchGapDetail, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
 import { validateJdText } from '../../hooks/useMatchPreview'
 
 export type JdTab = 'link' | 'paste'
@@ -97,6 +97,50 @@ export function clearSavedOptions() {
   window.localStorage.removeItem('jdsnack.analysis-input')
 }
 
+export const NO_RESUME_EVIDENCE_LABEL = '이력서에 관련 경험이 없음: 보강 방법 제안'
+
+export interface MatchGapItem {
+  gap: string
+  detail: MatchGapDetail | null
+}
+
+function isGapDetail(value: unknown): value is MatchGapDetail {
+  if (!value || typeof value !== 'object') return false
+  const detail = value as Record<string, unknown>
+  return typeof detail.jdEvidence === 'string'
+    && detail.jdEvidence.trim().length > 0
+    && (detail.rewriteExamples === undefined || Array.isArray(detail.rewriteExamples))
+}
+
+/** gaps와 gapDetails를 같은 순서로 묶는다. gapDetails가 없거나 형식이 맞지 않으면 기존 Gap 문구만 남긴다. */
+export function matchGapItems(match: Pick<MatchPreviewResult, 'gaps' | 'gapDetails'>): MatchGapItem[] {
+  const gaps = Array.isArray(match.gaps) ? match.gaps : []
+  const details = Array.isArray(match.gapDetails) && match.gapDetails.length === gaps.length ? match.gapDetails : []
+  return gaps.map((gap, index) => {
+    const raw: unknown = details[index]
+    if (!isGapDetail(raw)) return { gap, detail: null }
+    const rewriteExamples = (raw.rewriteExamples ?? []).filter((example): example is string => typeof example === 'string' && example.trim().length > 0)
+    const improvementAdvice = typeof raw.improvementAdvice === 'string' && raw.improvementAdvice.trim() ? raw.improvementAdvice : null
+    return { gap, detail: { jdEvidence: raw.jdEvidence, rewriteExamples, improvementAdvice } }
+  })
+}
+
+function gapMarkdown(match: Pick<MatchPreviewResult, 'gaps' | 'gapDetails'>): string {
+  const items = matchGapItems(match)
+  if (!items.length) return '- (없음)'
+  return items.map(({ gap, detail }) => {
+    const lines = [`- ${gap}`]
+    if (!detail) return lines.join('\n')
+    lines.push(`  - JD 근거: ${detail.jdEvidence}`)
+    if (detail.rewriteExamples.length) {
+      detail.rewriteExamples.forEach((example) => lines.push(`  - 이력서 수정 예시: ${example}`))
+    } else {
+      lines.push(`  - ${NO_RESUME_EVIDENCE_LABEL}: ${detail.improvementAdvice ?? '실제 경험을 확인해 보강해 보세요.'}`)
+    }
+    return lines.join('\n')
+  }).join('\n')
+}
+
 export function buildResultMarkdown(
   match: MatchPreviewResult | undefined,
   sentence: SentencePreviewResult | undefined,
@@ -105,7 +149,7 @@ export function buildResultMarkdown(
 ): string {
   const list = (items: string[]) => (items.length ? items.map((item) => `- ${item}`).join('\n') : '- (없음)')
   const sections = ['# JDSnack 분석 결과', '']
-  if (submittedOptions.jdMatch && match) sections.push(`## JD 적합도 점수: ${match.matchingScore}점`, '', '### 요약', match.summary, '', '### 강점', list(match.strengths), '', '### Gap', list(match.gaps), '', '### 제안', list(match.suggestions), '')
+  if (submittedOptions.jdMatch && match) sections.push(`## JD 적합도 점수: ${match.matchingScore}점`, '', '### 요약', match.summary, '', '### 강점', list(match.strengths), '', '### Gap', gapMarkdown(match), '', '### 제안', list(match.suggestions), '')
   if (submittedOptions.keyword && match) sections.push('## 키워드 분석', '', '### 매칭 키워드', list(match.matchedKeywords), '', '### 부분 매칭', list(match.partialKeywords), '', '### 누락 키워드', list(match.missingKeywords), '')
   if (submittedOptions.sentence) {
     sections.push('## 문장 첨삭', '')
@@ -157,7 +201,7 @@ export function buildAnalysisHistoryMarkdown(history: AnalysisHistoryDetail): st
       `## JD 적합도 점수: ${match.matchingScore}점`, '',
       '### 요약', match.summary, '',
       '### 강점', list(match.strengths), '',
-      '### Gap', list(match.gaps), '',
+      '### Gap', gapMarkdown(match), '',
       '### 제안', list(match.suggestions), '',
       '### 매칭 키워드', list(match.matchedKeywords), '',
       '### 부분 매칭 키워드', list(match.partialKeywords), '',

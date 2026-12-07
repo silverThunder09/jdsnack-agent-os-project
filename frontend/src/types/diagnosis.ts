@@ -58,6 +58,12 @@ export interface JdSections {
   experience: string
 }
 
+export interface MatchGapDetail {
+  jdEvidence: string
+  rewriteExamples: string[]
+  improvementAdvice: string | null
+}
+
 export interface MatchPreviewResult {
   matchingScore: number
   summary: string
@@ -67,6 +73,8 @@ export interface MatchPreviewResult {
   matchedKeywords: string[]
   partialKeywords: string[]
   missingKeywords: string[]
+  /** #306 이전 이력에는 없을 수 있다. 있으면 gaps와 같은 순서다. */
+  gapDetails?: MatchGapDetail[] | null
 }
 
 export interface AtsFormatCheck {

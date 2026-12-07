@@ -22,7 +22,7 @@ import static org.mockito.Mockito.when;
 /** TC-01·TC-02·TC-04: MATCH 호출 1건마다 로그 1행, 기록 실패는 결과를 바꾸지 않는다. */
 class GeminiMatchPreviewProviderCallLogTest {
 
-    private static final String SUCCESS_TEXT = "{\"matchingScore\":70,\"summary\":\"요약\",\"strengths\":[\"a\"],\"gaps\":[\"b\"],\"suggestions\":[\"c\"],\"matchedKeywords\":[\"Java\"],\"partialKeywords\":[],\"missingKeywords\":[\"Kafka\"]}";
+    private static final String SUCCESS_TEXT = "{\"matchingScore\":70,\"summary\":\"요약\",\"strengths\":[\"a\"],\"gaps\":[\"b\"],\"suggestions\":[\"c\"],\"matchedKeywords\":[\"Java\"],\"partialKeywords\":[],\"missingKeywords\":[\"Kafka\"],\"gapDetails\":[{\"jdEvidence\":\"JD 본문 원문\",\"resumeEvidence\":\"\",\"rewriteExamples\":[],\"improvementAdvice\":\"보강 안내\"}]}";
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient = mock(HttpClient.class);
@@ -36,7 +36,7 @@ class GeminiMatchPreviewProviderCallLogTest {
 
         assertThat(result).isNotNull();
         assertThat(repository.rows).hasSize(1);
-        GeminiCallLogFixture.assertSuccessRow(repository.rows.get(0), AiCallFeature.MATCH, "match-v1");
+        GeminiCallLogFixture.assertSuccessRow(repository.rows.get(0), AiCallFeature.MATCH, "match-v2");
     }
 
     @Test

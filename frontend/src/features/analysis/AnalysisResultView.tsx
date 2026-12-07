@@ -3,8 +3,8 @@ import { AnalysisPanel, FormatCheckList, KeywordList, SummaryCard } from './Anal
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
 import { AnalysisQualityCard } from './AnalysisQualityCard'
-import type { AnalysisQualityResult, ResultState } from '../../types/diagnosis'
-import type { AnalysisOptionKey } from './analysisUtils'
+import type { AnalysisQualityResult, MatchPreviewResult, ResultState } from '../../types/diagnosis'
+import { matchGapItems, NO_RESUME_EVIDENCE_LABEL, type AnalysisOptionKey } from './analysisUtils'
 
 interface AnalysisResultViewProps {
   submittedOptions: Record<AnalysisOptionKey, boolean>
@@ -89,9 +89,9 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
                   <h3>강점</h3>
                   <ul>{previewResult.matchPreview?.strengths.map((item) => <li key={item}>{item}</li>)}</ul>
                 </section>
-                <section className="detail-card">
+                <section className="detail-card match-detail__gaps">
                   <h3>Gap</h3>
-                  <ul>{previewResult.matchPreview?.gaps.map((item) => <li key={item}>{item}</li>)}</ul>
+                  <GapList match={previewResult.matchPreview} />
                 </section>
               </div>
             }
@@ -187,5 +187,36 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
         ) : null}
       </div>
     </section>
+  )
+}
+
+function GapList({ match }: { match?: MatchPreviewResult }) {
+  if (!match) return null
+  return (
+    <ul className="gap-list">
+      {matchGapItems(match).map(({ gap, detail }, index) => (
+        <li key={`${index}-${gap}`} className="gap-item">
+          <span className="gap-item__title">{gap}</span>
+          {detail ? (
+            <div className="gap-item__detail">
+              <p className="gap-item__evidence">
+                <strong>JD 근거</strong> <q>{detail.jdEvidence}</q>
+              </p>
+              {detail.rewriteExamples.length ? (
+                <div className="gap-item__examples">
+                  <strong>이력서 수정 예시</strong>
+                  <ul>{detail.rewriteExamples.map((example) => <li key={example}>{example}</li>)}</ul>
+                </div>
+              ) : (
+                <div className="gap-item__advice" role="note">
+                  <strong>{NO_RESUME_EVIDENCE_LABEL}</strong>
+                  <p>{detail.improvementAdvice ?? '실제 경험을 확인해 보강해 보세요.'}</p>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -27,8 +27,11 @@ import java.util.List;
 public class GeminiMatchPreviewProvider {
 
     private static final String DEFAULT_MODEL = "gemini-2.5-flash";
-    private static final String PROMPT_VERSION = "match-v1";
+    private static final String PROMPT_VERSION = "match-v2";
     private static final int MAX_KEYWORDS = 8;
+    private static final int MAX_REWRITE_EXAMPLES = 2;
+    static final String DEFAULT_IMPROVEMENT_ADVICE =
+            "이력서에서 이 요구사항과 관련된 경험을 확인하지 못했습니다. 실제로 수행한 프로젝트나 학습 경험이 있다면 맥락·담당 역할·결과를 확인해 추가하고, 없다면 작은 실습이나 학습으로 근거를 먼저 만들어 보세요.";
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -96,7 +99,7 @@ public class GeminiMatchPreviewProvider {
                     throw new GeminiApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
                 }
 
-                var result = parseResponse(response.body());
+                var result = parseResponse(response.body(), request);
 
                 call.succeeded();
 
@@ -155,7 +158,15 @@ public class GeminiMatchPreviewProvider {
                   "suggestions": ["Korean bullet"],
                   "matchedKeywords": ["JD keyword found directly in resume"],
                   "partialKeywords": ["JD keyword found by synonym or spelling variation"],
-                  "missingKeywords": ["JD keyword not found in resume"]
+                  "missingKeywords": ["JD keyword not found in resume"],
+                  "gapDetails": [
+                    {
+                      "jdEvidence": "phrase copied verbatim from JD Text that shows why this gap matters",
+                      "resumeEvidence": "phrase copied verbatim from Resume Text that the rewrite is based on, or empty string",
+                      "rewriteExamples": ["Korean resume sentence rewritten only from resumeEvidence"],
+                      "improvementAdvice": "Korean guidance when resumeEvidence is empty, otherwise empty string"
+                    }
+                  ]
                 }
 
                 Rules:
@@ -165,6 +176,12 @@ public class GeminiMatchPreviewProvider {
                 - focus on concrete resume evidence, missing keywords, and next resume improvements
                 - keyword arrays must be mutually exclusive and contain at most 8 concise items each
                 - if jdUrl exists, treat it as source metadata only
+                - gapDetails must have exactly the same length and order as gaps, one object per gap
+                - jdEvidence must be copied exactly from JD Text without paraphrasing
+                - resumeEvidence must be copied exactly from Resume Text; use an empty string when the resume has no related experience
+                - when resumeEvidence is not empty, write 1 or 2 rewriteExamples that rephrase only that experience and set improvementAdvice to ""
+                - rewriteExamples must not add roles, technologies, achievements, numbers, or experiences that are not in resumeEvidence
+                - when resumeEvidence is empty, rewriteExamples must be [] and improvementAdvice must explain how to verify or build real experience without inventing it
 
                 Resume Source Type:
                 %s
@@ -185,7 +202,7 @@ public class GeminiMatchPreviewProvider {
         );
     }
 
-    MatchPreviewResponse parseResponse(String responseBody) throws IOException {
+    MatchPreviewResponse parseResponse(String responseBody, MatchPreviewRequest request) throws IOException {
         JsonNode root = objectMapper.readTree(responseBody);
         String text = root.path("candidates")
                 .path(0)
@@ -219,6 +236,8 @@ public class GeminiMatchPreviewProvider {
             throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID);
         }
 
+        List<MatchGapDetail> gapDetails = gapDetails(payload.path("gapDetails"), gaps.size(), request);
+
         return new MatchPreviewResponse(
                 matchingScore,
                 summary,
@@ -227,8 +246,47 @@ public class GeminiMatchPreviewProvider {
                 suggestions,
                 matchedKeywords,
                 partialKeywords,
-                missingKeywords
+                missingKeywords,
+                gapDetails
         );
+    }
+
+    private List<MatchGapDetail> gapDetails(JsonNode node, int gapCount, MatchPreviewRequest request) {
+        if (!node.isArray() || node.size() != gapCount) {
+            throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID);
+        }
+
+        String normalizedJd = normalizeWhitespace(request.jdText());
+        String normalizedResume = normalizeWhitespace(request.resumeSource().value());
+        List<MatchGapDetail> details = new ArrayList<>();
+        for (JsonNode item : node) {
+            String jdEvidence = normalizeWhitespace(item.path("jdEvidence").asText(""));
+            if (jdEvidence.isBlank() || !normalizedJd.contains(jdEvidence)) {
+                throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID);
+            }
+
+            String resumeEvidence = normalizeWhitespace(item.path("resumeEvidence").asText(""));
+            boolean resumeEvidenceVerified = !resumeEvidence.isBlank() && normalizedResume.contains(resumeEvidence);
+            List<String> rewriteExamples = resumeEvidenceVerified
+                    ? toStringList(item.path("rewriteExamples")).stream()
+                            .map(String::trim)
+                            .distinct()
+                            .limit(MAX_REWRITE_EXAMPLES)
+                            .toList()
+                    : List.of();
+
+            String improvementAdvice = null;
+            if (rewriteExamples.isEmpty()) {
+                String advice = item.path("improvementAdvice").asText("").trim();
+                improvementAdvice = advice.isBlank() ? DEFAULT_IMPROVEMENT_ADVICE : advice;
+            }
+            details.add(new MatchGapDetail(jdEvidence, rewriteExamples, improvementAdvice));
+        }
+        return details;
+    }
+
+    private static String normalizeWhitespace(String value) {
+        return value == null ? "" : value.replaceAll("\\s+", " ").trim();
     }
 
     private String stripJsonFence(String text) {

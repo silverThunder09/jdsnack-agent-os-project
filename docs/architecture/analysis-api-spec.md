@@ -22,6 +22,8 @@ Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 �
 | `rewriteExamples` | 이력서에 근거가 있으면 고쳐 쓴 문장 1~2개. 근거를 확인하지 못하면 빈 배열 |
 | `improvementAdvice` | 예시가 없을 때 실제 경험을 확인하거나 보강하는 방법. 예시가 있으면 `null` |
 
-Gemini 매칭 prompt version은 `match-v2`입니다. 서버는 공백 차이를 정규화해 JD 근거가 원문에 있는지 확인하고, 확인할 수 없는 JD 근거를 잘못된 제공자 응답으로 처리합니다. 이력서 원문에서 확인한 발췌가 있어야 예시를 반환하며, prompt는 근거에 없는 역할·기술·성과·수치의 추가를 금지합니다. 검증에 사용한 이력서 발췌는 별도 응답 필드로 반환하지 않습니다. Fixture 모드는 키워드 기반으로 JD 근거와 보강 안내를 생성합니다.
+Gemini 매칭 prompt version은 `match-v2`입니다. 서버는 공백 차이를 정규화해 JD 근거가 원문에 있는지 확인하고, 확인할 수 없는 JD 근거나 `gaps`와 개수가 다르거나 빠진 `gapDetails`를 잘못된 제공자 응답(`GEMINI_API_RESPONSE_INVALID`)으로 처리합니다. 이력서 원문에서 확인한 발췌가 있어야 예시를 최대 2개까지 반환하고, 발췌를 확인하지 못하면 예시를 버리고 보강 안내(제공자 안내가 비어 있으면 서버 기본 안내)를 반환하며, prompt는 근거에 없는 역할·기술·성과·수치의 추가를 금지합니다. 검증에 사용한 이력서 발췌는 별도 응답 필드로 반환하지 않습니다. Fixture 모드(prompt version `match-fixture-v2`)는 이력서에 없는 JD 키워드만 Gap으로 만들기 때문에, JD에서 해당 키워드가 포함된 문장을 근거로 인용하고 예시 대신 보강 안내를 생성합니다.
+
+#306 검증: `GeminiMatchPreviewProviderTest`(근거 검증·예시 제한·prompt 규칙), `MatchPreviewFixtureModeControllerTest`, `MatchPreviewAiLocalModeControllerTest`, `MatchPreviewResponseCompatibilityTest`(이전 JSON 호환), 프론트 `AnalysisResultView.test.tsx`와 `analysisUtils.test.ts`(화면 표시·내보내기·이전 결과 폴백).
 
 `AnalysisControllerTest`는 텍스트·파일 분석, 실패 항목 처리, 한도 차단, 기존 기록 소유권, DB 비저장을 확인합니다. 프론트 앱과 브라우저 테스트는 단일 분석 요청과 결과 표시 및 내보내기를 확인합니다.

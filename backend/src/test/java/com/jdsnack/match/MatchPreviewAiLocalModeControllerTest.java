@@ -41,7 +41,11 @@ class MatchPreviewAiLocalModeControllerTest {
                         List.of("배포 경험이 있다면 프로젝트 맥락과 결과를 함께 적어 보세요.", "운영 성과를 숫자로 보강해 보세요."),
                         List.of("Spring Boot", "테스트 자동화"),
                         List.of("CI/CD"),
-                        List.of("Kubernetes")
+                        List.of("Kubernetes"),
+                        List.of(
+                                new MatchGapDetail("배포 경험", List.of("Spring Boot API를 배포한 과정을 단계별로 정리했습니다."), null),
+                                new MatchGapDetail("운영 지표", List.of(), "이력서에 관련 경험이 없음: 실제 운영 경험을 확인해 보강하세요.")
+                        )
                 ));
 
         mockMvc.perform(post("/api/match/preview")
@@ -52,7 +56,11 @@ class MatchPreviewAiLocalModeControllerTest {
                 .andExpect(jsonPath("$.data.gaps[0]").value("배포 경험을 더 구체적으로 드러내는 편이 좋습니다."))
                 .andExpect(jsonPath("$.data.matchedKeywords[0]").value("Spring Boot"))
                 .andExpect(jsonPath("$.data.partialKeywords[0]").value("CI/CD"))
-                .andExpect(jsonPath("$.data.missingKeywords[0]").value("Kubernetes"));
+                .andExpect(jsonPath("$.data.missingKeywords[0]").value("Kubernetes"))
+                .andExpect(jsonPath("$.data.gapDetails[0].jdEvidence").value("배포 경험"))
+                .andExpect(jsonPath("$.data.gapDetails[0].rewriteExamples[0]").value("Spring Boot API를 배포한 과정을 단계별로 정리했습니다."))
+                .andExpect(jsonPath("$.data.gapDetails[1].rewriteExamples").isEmpty())
+                .andExpect(jsonPath("$.data.gapDetails[1].improvementAdvice").value("이력서에 관련 경험이 없음: 실제 운영 경험을 확인해 보강하세요."));
     }
 
     @Test
