@@ -4,7 +4,7 @@
 
 ## 현재 active Feature Spec
 
-- 없음. 다음 기능은 아래 후보에서 사용자 요청으로 시작합니다.
+- [분석 화면 단순화](../specs/2026-12-07-issue-304/requirements.md) (Issue #304)
 
 ## 최근 완료 Feature Spec
 
