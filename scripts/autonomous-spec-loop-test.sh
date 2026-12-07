@@ -172,14 +172,16 @@ cat > "$TEST_ROOT/bin/codex-fixture" <<'EOF'
 set -eu
 test "$1" = exec
 test "$2" = --cd
-test "$(git -C "$3" branch --show-current)" = codex/current-T1
+test "$(git -C "$3" branch --show-current)" = "${CODEX_FIXTURE_BRANCH:-codex/current-T1}"
 printf '%s\n' "$3" >> "$CODEX_EXEC_LOG"
 test "$6" = --model
 test "$8" = --config
 printf '%s %s\n' "$7" "$9" > "$CODEX_EXEC_LOG.args"
 case "$CODEX_FIXTURE_CHANGE" in
   dirty)
-    printf '%s\n' 'draft to recover' > "$3/draft.txt"
+    fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
+    mkdir -p "$(dirname "$fixture_path")"
+    printf '%s\n' 'draft to recover' > "$fixture_path"
     ;;
   commit)
     printf '%s\n' 'commit to recover' > "$3/generated.txt"
@@ -274,6 +276,69 @@ TICKET_EVENT_KEY=ticket:uncommitted CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST
 grep -Fq 'Executor committed Codex changes: feat(current): T1 구현' "$TEST_ROOT/ticket-output"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:draft.txt")" = 'draft to recover'
+
+run_bug() {
+  local issue_number="$1" issue_title="$2" changed_file="$3" expected_exit="${4:-0}"
+  local actual_exit=0
+  jq -n --arg number "$issue_number" '{status:"dispatch_issue", issue_number:$number}' > "$TEST_ROOT/bug-decision.json"
+  GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
+    CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT=0 CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
+    CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="codex/issue-$issue_number" CODEX_FIXTURE_PATH="$changed_file" \
+    CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_WORKTREE_TMPDIR= \
+    JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+      --decision-file "$TEST_ROOT/bug-decision.json" --event-key "bug:$issue_number" \
+      --apply > "$TEST_ROOT/bug-output" 2>&1 || actual_exit=$?
+  if [ "$actual_exit" -ne "$expected_exit" ]; then
+    cat "$TEST_ROOT/bug-output" >&2
+    printf 'expected bug dispatch exit %s, got %s\n' "$expected_exit" "$actual_exit" >&2
+    return 1
+  fi
+}
+
+assert_published_bug_title() {
+  local issue_number="$1" expected_title="$2" actual_title changed_files ref
+  ref="refs/heads/codex/issue-$issue_number"
+  actual_title="$(git --git-dir="$runner_remote" log -1 --format=%s "$ref")"
+  if [ "$actual_title" != "$expected_title" ]; then
+    printf 'unexpected published commit title: %s\n' "$actual_title" >&2
+    return 1
+  fi
+  changed_files="$(git --git-dir="$runner_remote" diff-tree --no-commit-id --name-only -r "$ref")"
+  (
+    export actual_title changed_files ROOT_DIR
+    gh() {
+      case "$*" in
+        *'--json title --template'*) printf '%s\n' 'fix(loop): 버그 수정' ;;
+        *'--json body --template'*) cat "$ROOT_DIR/.github/pull_request_template.md" ;;
+        *'--json files --jq'*) printf '%s\n' "$changed_files" ;;
+        *'/commits --paginate --jq'*) printf '%s\n' "$actual_title" ;;
+        *) return 2 ;;
+      esac
+    }
+    export -f gh
+    bash "$ROOT_DIR/scripts/pr-contract-test.sh" "$issue_number"
+  )
+}
+
+run_bug 315 '[Bug] 실행기 커밋 제목 수정' scripts/fix.sh
+assert_published_bug_title 315 'fix(loop): 실행기 커밋 제목 수정 (#315)'
+run_bug 316 '[Bug] history detail fails' backend/test.txt
+assert_published_bug_title 316 'fix(backend): 버그 수정 (#316)'
+printf -v long_title '%*s' 200 ''
+run_bug 318 "[Bug] ${long_title// /가}" frontend/test.txt
+assert_published_bug_title 318 'fix(frontend): 버그 수정 (#318)'
+
+run_bug bad-number '[Bug] 실행기 커밋 제목 수정' .github/workflows/fix.yml 20
+grep -Fq '"reason":"bug_commit_title_unavailable"' "$TEST_ROOT/bug-output"
+grep -Fq 'Retained failed Codex worktree:' "$TEST_ROOT/bug-output"
+if git --git-dir="$runner_remote" show-ref --verify --quiet refs/heads/codex/issue-bad-number; then
+  echo 'bug dispatch published a branch after title generation failed' >&2
+  exit 1
+fi
+retained_bug_file="$(find "$runner_worktrees" -path '*/.github/workflows/fix.yml' -print -quit)"
+test -n "$retained_bug_file"
+test "$(git -C "$(dirname "$retained_bug_file")" rev-parse HEAD)" = "$published_sha"
 
 # Execute promotion with a local Git remote and pass its actual PR metadata to the CI contract.
 mkdir -p "$runner_repo/.agent-os/archive/specs"
