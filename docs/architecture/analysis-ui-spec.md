@@ -23,5 +23,6 @@
 - TC-02 · 짧은 입력 차단, 일일 한도 안내, 새 분석에서 이전 결과 초기화 확인
 - TC-03 · 이전 기록 조회 및 삭제, 저장·재시도 버튼 제외 확인
 - TC-04 · PDF·DOCX 분석 화면과 결과를 활용한 모의 면접 흐름 확인
+- 공고 비교(#308) · `AnalysisComparisonView.test.tsx`, `useAnalysisHistory.test.tsx`, `e2e/analysis-history-compare.spec.ts`에서 2~4개 선택 제한, 공고별 카드, **이력서가 다름** 표시, 375px 세로 배치 확인
 
 [분석 API 계약](analysis-api-spec.md)

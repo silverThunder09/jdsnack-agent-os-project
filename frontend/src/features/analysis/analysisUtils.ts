@@ -237,3 +237,14 @@ export function getFirstInvalidStep(readiness: AnalysisReadiness): AnalysisInput
   }
   return null
 }
+
+const JD_SOURCE_LABELS: Record<string, string> = {
+  jobkorea: '잡코리아',
+  saramin: '사람인',
+  wanted: '원티드',
+}
+
+/** 분석 이력의 JD 출처 라벨(사이트 코드 또는 "직접 입력 JD")을 화면용 이름으로 바꾼다. */
+export function jdSourceLabel(jdLabel: string): string {
+  return JD_SOURCE_LABELS[jdLabel] ?? jdLabel
+}

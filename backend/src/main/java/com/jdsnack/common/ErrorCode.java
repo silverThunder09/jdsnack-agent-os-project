@@ -107,6 +107,10 @@ public enum ErrorCode {
             HttpStatus.NOT_FOUND,
             "요청한 분석 이력을 찾을 수 없습니다."
     ),
+    INVALID_ANALYSIS_HISTORY_COMPARISON(
+            HttpStatus.BAD_REQUEST,
+            "비교할 분석 이력을 서로 다른 2~4개로 선택해주세요."
+    ),
     ANALYSIS_HISTORY_WRITE_DISABLED(
             HttpStatus.GONE,
             "새 분석은 결과 화면에서 확인하고 내보낼 수 있습니다."

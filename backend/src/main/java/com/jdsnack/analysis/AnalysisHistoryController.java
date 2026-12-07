@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -36,6 +37,14 @@ public class AnalysisHistoryController {
     @GetMapping("/api/analysis-histories")
     public ApiResponse<List<AnalysisHistorySummaryResponse>> list(HttpSession session) {
         return ApiResponse.success(historyService.list(userId(session)));
+    }
+
+    @GetMapping("/api/analysis-histories/compare")
+    public ApiResponse<AnalysisHistoryComparisonResponse> compare(
+            @RequestParam(name = "historyIds", required = false) List<String> historyIds,
+            HttpSession session
+    ) {
+        return ApiResponse.success(historyService.compare(userId(session), historyIds));
     }
 
     @GetMapping("/api/analysis-histories/{historyId}")

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiContractError,
   analyzeResume,
+  compareAnalysisHistories,
   deleteAnalysisHistory,
   diagnoseResume,
   diagnoseResumeFile,
@@ -82,6 +83,10 @@ describe('보호 API 서비스 계층', () => {
       {
         path: '/api/analysis-histories/history-1',
         invoke: () => getAnalysisHistory('history-1'),
+      },
+      {
+        path: '/api/analysis-histories/compare?historyIds=history-1&historyIds=history-2',
+        invoke: () => compareAnalysisHistories(['history-1', 'history-2']),
       },
     ]
 

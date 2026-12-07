@@ -170,6 +170,22 @@ export interface AnalysisHistoryDetail {
   feedback: AnalysisHistoryFeedback | null
 }
 
+export interface AnalysisHistoryComparisonItem {
+  id: string
+  createdAt: string
+  jdLabel: string
+  company: string | null
+  jobTitle: string | null
+  matchingScore: number | null
+  gaps: string[]
+  missingKeywords: string[]
+}
+
+export interface AnalysisHistoryComparison {
+  differentResumes: boolean
+  items: AnalysisHistoryComparisonItem[]
+}
+
 export type AnalysisFeedbackRating = 'LIKE' | 'DISLIKE'
 
 export interface AnalysisHistoryFeedback {

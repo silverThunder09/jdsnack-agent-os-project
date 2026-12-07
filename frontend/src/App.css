@@ -2532,6 +2532,64 @@ button:disabled {
   }
 }
 
+/* Issue #308 — 분석 이력 공고 비교 */
+.history-compare-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+.history-compare-bar__action { min-height: 2.5rem; cursor: pointer; }
+.history-compare-bar__action:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.history-compare-hint { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.85rem; }
+.history-list__row { display: flex; align-items: flex-start; gap: 0.6rem; }
+.history-list__check { flex: none; width: 1.15rem; height: 1.15rem; margin-top: 1rem; cursor: pointer; }
+.history-list__check:disabled { cursor: not-allowed; }
+.history-list__row .history-list__item { flex: 1; min-width: 0; }
+.comparison-warning {
+  margin: 1rem 0 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid #f5d38a;
+  border-radius: 0.9rem;
+  background: #fff8e6;
+  color: #7a4b00;
+}
+.comparison-warning strong { margin-right: 0.4rem; }
+.comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--comparison-columns, 2), minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+.comparison-card {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: #fff;
+  box-shadow: 0 1rem 2.5rem rgba(32, 41, 70, 0.06);
+  overflow-wrap: anywhere;
+}
+.comparison-card__head h2 { margin: 0; font-size: 1.1rem; }
+.comparison-card__head p { margin: 0.3rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.comparison-card__score { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.comparison-card__score span { color: var(--muted); font-weight: 700; }
+.comparison-card__score strong { color: var(--primary); font-size: 1.8rem; }
+.comparison-card__section h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
+.comparison-card__section ol { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; }
+.comparison-card__keywords { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+.comparison-card__keywords li { padding: 0.2rem 0.55rem; border-radius: 999px; background: #fdecec; color: #b42318; font-size: 0.8rem; font-weight: 700; }
+
+@media (max-width: 860px) {
+  .comparison-grid { grid-template-columns: 1fr; }
+}
+
 /* Issue #263 — AI 비용·호출 로그 관리자 대시보드 */
 .admin-page { display: grid; gap: 1rem; width: min(100%, 78rem); margin: 0 auto; }
 .admin-page__head h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.03em; }

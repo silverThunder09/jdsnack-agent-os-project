@@ -131,7 +131,7 @@ function AuthenticatedApp() {
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
   const { fetchJd, isFetchingJd, jdFetchState } = useMatchPreview()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview } = useInterviewPreview()
-  const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
+  const { histories, selectedHistory, comparisonIds, comparison, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory, toggleComparison, compare: compareHistories, closeComparison } = useAnalysisHistory()
   const { reset: resetAnalysisProgress, start: startAnalysisProgress, state: analysisProgress, updateTask: updateAnalysisTask } = useAnalysisProgress()
   const analysisRunStarted = useRef(false)
 
@@ -320,7 +320,7 @@ function AuthenticatedApp() {
       currentView={currentView}
       isSidebarOpen={isSidebarOpen}
       showAdminMenu={user?.role === 'ADMIN'}
-      onNavigate={(view) => { setCurrentView(view); syncViewPath(view); setIsSidebarOpen(false); if (view === 'history') void loadHistories() }}
+      onNavigate={(view) => { setCurrentView(view); syncViewPath(view); setIsSidebarOpen(false); if (view === 'history') { closeComparison(); void loadHistories() } }}
       onToggleSidebar={() => setIsSidebarOpen((current) => !current)}
     >
       {currentView === 'home' ? (
@@ -346,6 +346,11 @@ function AuthenticatedApp() {
           onSelect={selectHistory}
           onDelete={removeHistory}
           onExport={handleExportHistory}
+          comparisonIds={comparisonIds}
+          comparison={comparison}
+          onToggleComparison={toggleComparison}
+          onCompare={compareHistories}
+          onCloseComparison={closeComparison}
         />
       )}
     </AppShell>

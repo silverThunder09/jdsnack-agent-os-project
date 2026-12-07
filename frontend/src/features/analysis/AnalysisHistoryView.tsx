@@ -1,7 +1,13 @@
 import type {
+  AnalysisHistoryComparison,
   AnalysisHistoryDetail,
   AnalysisHistorySummary,
 } from '../../types/diagnosis'
+import { AnalysisComparisonView } from './AnalysisComparisonView'
+import { jdSourceLabel } from './analysisUtils'
+
+const MIN_COMPARISON = 2
+const MAX_COMPARISON = 4
 
 interface AnalysisHistoryViewProps {
   histories: AnalysisHistorySummary[]
@@ -12,6 +18,11 @@ interface AnalysisHistoryViewProps {
   onSelect: (historyId: string) => Promise<void>
   onDelete: (historyId: string) => Promise<void>
   onExport: () => void
+  comparisonIds?: string[]
+  comparison?: AnalysisHistoryComparison | null
+  onToggleComparison?: (historyId: string) => void
+  onCompare?: () => Promise<void>
+  onCloseComparison?: () => void
 }
 
 function formatDate(value: string): string {
@@ -27,7 +38,29 @@ function statusLabel(status: AnalysisHistorySummary['status']): string {
   return '분석 중'
 }
 
-export function AnalysisHistoryView({ histories, selectedHistory, isLoading, error, onLoad, onSelect, onDelete, onExport }: AnalysisHistoryViewProps) {
+const noop = () => undefined
+
+export function AnalysisHistoryView({
+  histories,
+  selectedHistory,
+  isLoading,
+  error,
+  onLoad,
+  onSelect,
+  onDelete,
+  onExport,
+  comparisonIds = [],
+  comparison = null,
+  onToggleComparison = noop,
+  onCompare = async () => undefined,
+  onCloseComparison = noop,
+}: AnalysisHistoryViewProps) {
+  if (comparison) {
+    return <AnalysisComparisonView comparison={comparison} onBack={onCloseComparison} />
+  }
+
+  const selectedCount = comparisonIds.length
+  const canCompare = selectedCount >= MIN_COMPARISON && selectedCount <= MAX_COMPARISON
   const handleDelete = async () => {
     if (!selectedHistory || !window.confirm('이 분석 이력과 입력 데이터를 삭제할까요? 삭제 후 복구할 수 없습니다.')) return
     await onDelete(selectedHistory.id)
@@ -54,21 +87,47 @@ export function AnalysisHistoryView({ histories, selectedHistory, isLoading, err
           {histories.length === 0 ? (
             <p className="history-empty">아직 저장된 분석 내역이 없습니다.</p>
           ) : (
-            <div className="history-list__items">
-              {histories.map((history) => (
+            <>
+              <div className="history-compare-bar">
+                <span aria-live="polite">비교 선택 {selectedCount}/{MAX_COMPARISON}</span>
                 <button
-                  key={history.id}
                   type="button"
-                  className={`history-list__item${selectedHistory?.id === history.id ? ' history-list__item--active' : ''}`}
-                  onClick={() => void onSelect(history.id)}
+                  className="secondary-button history-compare-bar__action"
+                  onClick={() => void onCompare()}
+                  disabled={!canCompare || isLoading}
                 >
-                  <span className={`history-status history-status--${history.status.toLowerCase()}`}>{statusLabel(history.status)}</span>
-                  <strong>{history.jdLabel}</strong>
-                  <span>{formatDate(history.createdAt)}</span>
-                  <small>{history.summary ?? '분석 결과 요약이 없습니다.'}</small>
+                  공고 비교
                 </button>
-              ))}
-            </div>
+              </div>
+              {!canCompare ? <p className="history-compare-hint">비교할 공고를 {MIN_COMPARISON}~{MAX_COMPARISON}개 선택하세요.</p> : null}
+              <div className="history-list__items">
+                {histories.map((history) => {
+                  const isChecked = comparisonIds.includes(history.id)
+                  return (
+                    <div key={history.id} className="history-list__row">
+                      <input
+                        type="checkbox"
+                        className="history-list__check"
+                        aria-label={`${jdSourceLabel(history.jdLabel)} ${formatDate(history.createdAt)} 비교 선택`}
+                        checked={isChecked}
+                        disabled={!isChecked && selectedCount >= MAX_COMPARISON}
+                        onChange={() => onToggleComparison(history.id)}
+                      />
+                      <button
+                        type="button"
+                        className={`history-list__item${selectedHistory?.id === history.id ? ' history-list__item--active' : ''}`}
+                        onClick={() => void onSelect(history.id)}
+                      >
+                        <span className={`history-status history-status--${history.status.toLowerCase()}`}>{statusLabel(history.status)}</span>
+                        <strong>{history.jdLabel}</strong>
+                        <span>{formatDate(history.createdAt)}</span>
+                        <small>{history.summary ?? '분석 결과 요약이 없습니다.'}</small>
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
           )}
         </section>
 

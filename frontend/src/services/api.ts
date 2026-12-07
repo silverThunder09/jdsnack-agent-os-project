@@ -2,6 +2,7 @@ import type {
   ApiErrorCode,
   AnalysisInput,
   AnalysisResult,
+  AnalysisHistoryComparison,
   AnalysisHistoryDetail,
   AnalysisHistorySummary,
   ApiError,
@@ -519,6 +520,28 @@ export async function getAnalysisHistory(historyId: string): Promise<AnalysisHis
   }
 
   const payload = await parseJson<AnalysisHistoryDetail>(response)
+  if (payload?.success && payload.data) {
+    return payload.data
+  }
+
+  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
+}
+
+export async function compareAnalysisHistories(historyIds: string[]): Promise<AnalysisHistoryComparison> {
+  const query = new URLSearchParams()
+  historyIds.forEach((historyId) => query.append('historyIds', historyId))
+  let response: Response
+
+  try {
+    response = await fetch(`${API_BASE_URL}/api/analysis-histories/compare?${query.toString()}`, {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    throw new NetworkError()
+  }
+
+  const payload = await parseJson<AnalysisHistoryComparison>(response)
   if (payload?.success && payload.data) {
     return payload.data
   }

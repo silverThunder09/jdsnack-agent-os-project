@@ -27,4 +27,6 @@ Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 �
 | `items[].company`, `jobTitle` | 저장된 JD에 명시된 회사·직무 라벨의 값. 확인할 수 없으면 `null` |
 | `items[].matchingScore`, `gaps`, `missingKeywords` | 저장된 JD 적합도 점수, 저장 순서 기준 최대 3개 Gap, 누락 키워드. 없는 값은 점수 `null`, 목록은 빈 배열 |
 
-비교 응답에는 이력서·JD 원문을 포함하지 않습니다. 비교는 소유자의 이력과 입력 사본을 읽고 끝나며, AI 호출·한도 차감·이력 저장을 하지 않습니다.
+비교 응답에는 이력서·JD 원문을 포함하지 않습니다. 비교는 소유자의 이력과 입력 사본을 읽고 끝나며, AI 호출·한도 차감·이력 저장을 하지 않습니다. 회사·직무는 JD 본문 줄 머리의 `회사:`·`회사명:`·`기업:`·`Company:`와 `직무:`·`모집 직무:`·`포지션:`·`Position:`·`Job Title:` 같은 라벨 값만 읽고 추론하지 않습니다.
+
+`AnalysisHistoryComparisonControllerTest`는 선택 개수·중복·빈 ID 검증, 인증·소유권, 요청 순서·Gap 3개 제한, 이력서 차이 표시, 조회 전후 `ai_call_log`·한도·이력 행 수 불변을 확인합니다.
