@@ -13,3 +13,18 @@
 Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 후 프론트를 배포합니다. 두 배포 사이에 열린 이전 프론트에서는 분석 이력 저장 단계가 410을 받을 수 있습니다.
 
 `AnalysisControllerTest`는 텍스트·파일 분석, 실패 항목 처리, 한도 차단, 기존 기록 소유권, DB 비저장을 확인합니다. 프론트 앱과 브라우저 테스트는 단일 분석 요청과 결과 표시 및 내보내기를 확인합니다.
+
+## 분석 이력 비교
+
+`GET /api/analysis-histories/compare?historyIds=id1&historyIds=id2`는 로그인 세션과 서로 다른 분석 이력 ID 2~4개를 받습니다. 개수 위반·중복·빈 ID에는 400 `INVALID_ANALYSIS_HISTORY_COMPARISON`, 소유하지 않거나 존재하지 않는 이력이 하나라도 있으면 404 `ANALYSIS_HISTORY_NOT_FOUND`를 반환합니다.
+
+응답 `data`에는 `differentResumes`와 요청 순서대로 정렬된 `items`가 있습니다. 다음 필드를 사용합니다.
+
+| 필드 | 값 |
+|---|---|
+| `differentResumes` | 저장된 이력서 텍스트가 하나라도 다를 때 `true` |
+| `items[].id`, `createdAt`, `jdLabel` | 원래 이력 ID, 생성 시각, JD 출처 또는 직접 입력 라벨 |
+| `items[].company`, `jobTitle` | 저장된 JD에 명시된 회사·직무 라벨의 값. 확인할 수 없으면 `null` |
+| `items[].matchingScore`, `gaps`, `missingKeywords` | 저장된 JD 적합도 점수, 저장 순서 기준 최대 3개 Gap, 누락 키워드. 없는 값은 점수 `null`, 목록은 빈 배열 |
+
+비교 응답에는 이력서·JD 원문을 포함하지 않습니다. 비교는 소유자의 이력과 입력 사본을 읽고 끝나며, AI 호출·한도 차감·이력 저장을 하지 않습니다.

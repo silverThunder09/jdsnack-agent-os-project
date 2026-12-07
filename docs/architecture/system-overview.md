@@ -29,6 +29,8 @@ flowchart LR
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Backend --> Legacy["Existing history\nowner read and delete"]
+  Frontend -->|"GET /api/analysis-histories/compare"| Comparison["Stored JD match comparison"]
+  Comparison --> Legacy
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
   Flyway --> Legacy
