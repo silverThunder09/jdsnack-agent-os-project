@@ -51,23 +51,26 @@ function markdownList(items: string[] | null | undefined): string {
   return items?.length ? items.map((item) => `- ${item}`).join('\n') : '- (없음)'
 }
 
+/** 결과 화면과 같은 순서: 점수·요약 → 보강할 점(Gap)·제안 → 누락 키워드 → 강점. */
+function matchMarkdownSections(match: MatchPreviewResult): string[] {
+  return [
+    `## JD 적합도 점수: ${match.matchingScore}점`, '',
+    '### 요약', match.summary, '',
+    '### 보강할 점 (Gap)', markdownList(match.gaps), '',
+    '### 제안', markdownList(match.suggestions), '',
+    '### 누락 키워드', match.missingKeywords?.length
+      ? markdownList(match.missingKeywords)
+      : '누락 키워드가 없습니다.', '',
+    '### 강점', markdownList(match.strengths), '',
+  ]
+}
+
 export function buildResultMarkdown(
   match: MatchPreviewResult | undefined,
   sentence: SentencePreviewResult | undefined,
 ): string {
   const sections = ['# JDSnack 분석 결과', '']
-  if (match) {
-    sections.push(
-      `## JD 적합도 점수: ${match.matchingScore}점`, '',
-      '### 요약', match.summary, '',
-      '### 강점', markdownList(match.strengths), '',
-      '### Gap', markdownList(match.gaps), '',
-      '### 제안', markdownList(match.suggestions), '',
-      '### 누락 키워드', match.missingKeywords?.length
-        ? markdownList(match.missingKeywords)
-        : '누락 키워드가 없습니다.', '',
-    )
-  }
+  if (match) sections.push(...matchMarkdownSections(match))
   if (sentence) {
     sections.push('## 문장 첨삭', '')
     if (!sentence.edits.length) sections.push('첨삭할 문장이 없습니다.', '')
@@ -85,24 +88,19 @@ export function buildAnalysisHistoryMarkdown(history: AnalysisHistoryDetail): st
   if (!diagnosis && !match) return ''
 
   const sections = ['# JDSnack 분석 결과', '', `- 이력 ID: ${history.id}`, `- 생성일: ${history.createdAt}`, '']
+  if (match) {
+    sections.push(
+      ...matchMarkdownSections(match),
+      '### 매칭 키워드', markdownList(match.matchedKeywords), '',
+      '### 부분 매칭 키워드', markdownList(match.partialKeywords), '',
+    )
+  }
   if (diagnosis) {
     sections.push(
       `## 이력서 진단 점수: ${diagnosis.score}점`, '',
       '### 요약', diagnosis.summary, '',
       '### 강점', markdownList(diagnosis.strengths), '',
       '### 개선 제안', markdownList(diagnosis.improvements), '',
-    )
-  }
-  if (match) {
-    sections.push(
-      `## JD 적합도 점수: ${match.matchingScore}점`, '',
-      '### 요약', match.summary, '',
-      '### 강점', markdownList(match.strengths), '',
-      '### Gap', markdownList(match.gaps), '',
-      '### 제안', markdownList(match.suggestions), '',
-      '### 매칭 키워드', markdownList(match.matchedKeywords), '',
-      '### 부분 매칭 키워드', markdownList(match.partialKeywords), '',
-      '### 누락 키워드', markdownList(match.missingKeywords), '',
     )
   }
   return sections.join('\n')

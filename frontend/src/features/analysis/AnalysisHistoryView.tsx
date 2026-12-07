@@ -1,7 +1,13 @@
+import { AnalysisPanel } from './AnalysisPanels'
+import { MatchReport, ScoreHero } from './AnalysisReport'
 import type {
   AnalysisHistoryDetail,
   AnalysisHistorySummary,
+  ResultState,
 } from '../../types/diagnosis'
+
+/** 저장된 결과는 이미 성공한 분석이므로 결과 화면과 같은 패널을 성공 상태로 렌더링한다. */
+const SAVED_RESULT: ResultState = { status: 'success', title: '', message: '' }
 
 interface AnalysisHistoryViewProps {
   histories: AnalysisHistorySummary[]
@@ -104,25 +110,30 @@ export function AnalysisHistoryView({ histories, selectedHistory, isLoading, err
               ) : !selectedHistory.result?.diagnosis && !selectedHistory.result?.match ? (
                 <p className="history-empty" role="status">저장된 분석 결과가 없어 내보낼 수 없습니다.</p>
               ) : null}
+              {selectedHistory.result?.match ? (
+                <div className="history-report">
+                  <ScoreHero score={selectedHistory.result.match.matchingScore} summary={selectedHistory.result.match.summary} />
+                  <AnalysisPanel
+                    badge="무엇을 고칠지"
+                    title="JD 적합도"
+                    description="보강할 점과 제안부터 확인하고, 누락 키워드와 강점을 이어서 보세요."
+                    result={SAVED_RESULT}
+                    successContent={<MatchReport match={selectedHistory.result.match} />}
+                  />
+                </div>
+              ) : null}
+              {selectedHistory.result?.diagnosis ? (
+                <div className="history-result-card">
+                  <h3>이력서 진단</h3>
+                  <p className="history-result-card__score">이전 진단 점수 {selectedHistory.result.diagnosis.score}점</p>
+                  <p>{selectedHistory.result.diagnosis.summary}</p>
+                </div>
+              ) : null}
               <div className="history-detail__input">
                 <h3>제출한 JD</h3>
                 <p>{selectedHistory.input.jdText}</p>
                 {selectedHistory.input.sourceUrl ? <a href={selectedHistory.input.sourceUrl} target="_blank" rel="noreferrer">원본 공고 열기</a> : null}
               </div>
-              {selectedHistory.result?.diagnosis ? (
-                <div className="history-result-card">
-                  <h3>이력서 진단</h3>
-                  <strong>{selectedHistory.result.diagnosis.score}점</strong>
-                  <p>{selectedHistory.result.diagnosis.summary}</p>
-                </div>
-              ) : null}
-              {selectedHistory.result?.match ? (
-                <div className="history-result-card">
-                  <h3>JD 적합도</h3>
-                  <strong>{selectedHistory.result.match.matchingScore}점</strong>
-                  <p>{selectedHistory.result.match.summary}</p>
-                </div>
-              ) : null}
               {selectedHistory.feedback ? (
                 <div className="history-result-card">
                   <h3>남긴 피드백</h3>

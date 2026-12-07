@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -255,6 +255,14 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('heading', { name: '누락 키워드' }).closest('.preview-panel')).toHaveTextContent('JD 적합도')
     expect(screen.getAllByText('Kubernetes')).toHaveLength(1)
     expect(screen.getByText('Spring Boot 운영 경험이 JD와 맞습니다.')).toBeInTheDocument()
+    const scoreHero = screen.getByRole('region', { name: '분석 점수 요약' })
+    expect(within(screen.getByRole('region', { name: '분석 결과' })).getAllByText(/^\d+점$/)).toEqual([within(scoreHero).getByText('79점')])
+    const gap = screen.getByText('테스트 자동화 사례를 더 드러내면 좋습니다.')
+    const suggestion = screen.getByText('협업 개선 사례를 한 줄 더 보강해 보세요.')
+    const strength = screen.getByText('Spring Boot 운영 경험이 JD와 맞습니다.')
+    expect(gap.compareDocumentPosition(strength) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(suggestion.compareDocumentPosition(strength) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByRole('button', { name: '개선문 1 복사' })).toBeEnabled()
     expect(screen.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'false')
     expect(screen.getByText(edits[0].improved)).toBeInTheDocument()

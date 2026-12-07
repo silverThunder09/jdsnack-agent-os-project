@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AnalysisHistoryDetail } from '../../types/diagnosis'
@@ -124,6 +124,27 @@ describe('이전 분석 이력', () => {
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
     expect(buildAnalysisHistoryMarkdown(history)).toContain('Kubernetes')
     expect(buildAnalysisHistoryMarkdown(history)).not.toMatch(/ATS|이전 키워드 분석|72점/)
+  })
+
+  it('JD 적합도 이력은 결과 화면과 같은 점수·보강할 점 우선 구성으로 표시한다', () => {
+    renderView({
+      ...detail('SUCCEEDED'),
+      result: {
+        diagnosis: null,
+        match: {
+          matchingScore: 79, summary: '적합도 요약', strengths: ['운영 경험'], gaps: ['테스트 근거 부족'], suggestions: ['테스트 성과 보강'],
+          matchedKeywords: [], partialKeywords: [], missingKeywords: ['Kubernetes'],
+        },
+      },
+    })
+
+    const hero = screen.getByRole('region', { name: '분석 점수 요약' })
+    expect(within(hero).getByText('79점')).toBeInTheDocument()
+    expect(within(hero).getByText('적합도 요약')).toBeInTheDocument()
+    const order = ['보강할 점과 제안', '누락 키워드', '강점'].map((name) => screen.getByRole('heading', { name }))
+    expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(hero.compareDocumentPosition(screen.getByRole('heading', { name: '제출한 JD' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('기존 의견을 보여주고 새 피드백 제출과 재시도를 제공하지 않는다', () => {

@@ -216,6 +216,25 @@ test('모바일 분석 입력과 결과는 가로 넘침 없이 표시된다', a
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.viewport)
 })
 
+test('360px 결과 화면은 점수 1개와 고칠 점 우선 구성을 가로 넘침 없이 보여준다', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await mockFixtureFlow(page)
+  await page.goto('/')
+  await pasteJdAndUpload(page)
+  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+
+  const result = page.getByRole('region', { name: '분석 결과' })
+  await expect(result.getByRole('region', { name: '분석 점수 요약' })).toBeVisible()
+  await expect(result.getByText(/^\d+점$/)).toHaveCount(1)
+  const headings = await result.getByRole('heading', { level: 3 }).allTextContents()
+  expect(headings.indexOf('보강할 점과 제안')).toBeGreaterThanOrEqual(0)
+  expect(headings.indexOf('보강할 점과 제안')).toBeLessThan(headings.indexOf('누락 키워드'))
+  expect(headings.indexOf('누락 키워드')).toBeLessThan(headings.indexOf('강점'))
+  await expect(result.getByRole('button', { name: '개선문 1 복사' })).toBeVisible()
+  const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth }))
+  expect(size.scroll).toBeLessThanOrEqual(size.viewport)
+})
+
 for (const missingKeywords of [['Kubernetes'], []]) {
   test(`결과·Markdown·인쇄에 누락 키워드를 한 곳에 표시한다 (${missingKeywords.length}건)`, async ({ page }) => {
     await mockFixtureFlow(page, missingKeywords)

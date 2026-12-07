@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AnalysisHistoryDetail } from '../../types/diagnosis'
-import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
+import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, buildResultMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
 
 function history(overrides: Partial<NonNullable<AnalysisHistoryDetail['result']>> = {}): AnalysisHistoryDetail {
   return {
@@ -41,6 +41,22 @@ describe('분석 이력 Markdown 내보내기', () => {
     expect(markdown).toContain('- Spring Boot')
     expect(markdown).not.toContain('ATS')
     expect(markdown).not.toContain('문장 첨삭')
+  })
+
+  it('결과 화면과 같은 순서로 Gap·제안 → 누락 키워드 → 강점을 내보낸다', () => {
+    const match = {
+      matchingScore: 79, summary: '적합도 요약',
+      strengths: ['강점 항목'], gaps: ['Gap 항목'], suggestions: ['제안 항목'],
+      matchedKeywords: [], partialKeywords: [], missingKeywords: ['Kubernetes'],
+    }
+    const sentence = { edits: [{ original: '원문 문장', improved: '개선 문장', reason: '사유' }] }
+    for (const markdown of [buildResultMarkdown(match, sentence), buildAnalysisHistoryMarkdown(history({ match }))]) {
+      const positions = ['## JD 적합도 점수: 79점', '### 보강할 점 (Gap)', '### 제안', '### 누락 키워드', '### 강점'].map((heading) => markdown.indexOf(heading))
+      expect(positions.every((position) => position >= 0)).toBe(true)
+      expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+    }
+    const resultMarkdown = buildResultMarkdown(match, sentence)
+    expect(resultMarkdown.indexOf('### 강점')).toBeLessThan(resultMarkdown.indexOf('## 문장 첨삭'))
   })
 
   it('파일명에 이력 ID와 생성일을 포함한다', () => {
