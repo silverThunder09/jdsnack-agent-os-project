@@ -2,12 +2,12 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { buildResultMarkdown } from './features/analysis/analysisUtils'
+import type { AnalysisResult } from './types/diagnosis'
 
 const validJdText =
   'Spring Boot 기반 REST API 개발과 운영 경험이 필요하며, 테스트 자동화와 협업 경험을 중요하게 봅니다.'
 const resumeSourceText =
-  'Spring Boot 기반 서비스 설계와 운영, 테스트 자동화, 협업 개선 경험이 있습니다.'
+  'Spring Boot 기반 서비스 설계와 운영, 테스트 자동화, 배포 파이프라인 및 협업 개선 경험이 있습니다.'
 
 function mockJsonResponse(payload: unknown) {
   return { ok: true, json: async () => payload } as Response
@@ -50,33 +50,20 @@ function matchResult() {
   }
 }
 
-function atsResult() {
-  return {
-    atsScore: 72,
-    summary: 'ATS 진단 요약입니다.',
-    strengths: ['연락처 단서가 확인됩니다.'],
-    risks: ['Kubernetes 키워드가 누락되었습니다.'],
-    suggestions: ['Kubernetes 경험과 성과를 추가해 보세요.'],
-    matchedKeywords: ['Spring Boot'],
-    missingKeywords: ['Kubernetes'],
-    formatChecks: [{ label: '연락처 단서', passed: true, message: '연락처가 확인됩니다.' }],
-  }
-}
-
 const edits = [{
   original: 'Spring Boot 기반 API를 개발했습니다.',
   improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 배포 안정성을 높였습니다.',
   reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
 }]
 
-function analysisPayload(options = { match: true, ats: true, sentence: true }, sentenceEdits = edits) {
+function analysisPayload(overrides: Partial<AnalysisResult> = {}) {
   return mockJsonResponse({
     success: true,
     data: {
       resumeText: resumeSourceText,
-      match: options.match ? { result: matchResult(), error: null } : null,
-      ats: options.ats ? { result: atsResult(), error: null } : null,
-      sentence: options.sentence ? { result: { edits: sentenceEdits }, error: null } : null,
+      match: { result: matchResult(), error: null },
+      sentence: { result: { edits }, error: null },
+      ...overrides,
     },
   })
 }
@@ -97,7 +84,8 @@ function historyListPayload() {
 
 async function fillJd(user: ReturnType<typeof userEvent.setup>, text = validJdText) {
   await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-  await user.type(screen.getByLabelText('JD 내용 붙여넣기'), text)
+  await user.click(screen.getByLabelText('JD 내용 붙여넣기'))
+  await user.paste(text)
 }
 
 async function goToResumeStep(user: ReturnType<typeof userEvent.setup>) {
@@ -105,11 +93,9 @@ async function goToResumeStep(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: '다음 →' }))
 }
 
-/** JD 입력 → 이력서 업로드를 거쳐 3단계(분석 항목·최종 확인)까지 이동한다. */
 async function fillJdAndResume(user: ReturnType<typeof userEvent.setup>) {
   await goToResumeStep(user)
   await user.upload(screen.getByLabelText('파일 선택'), makeResumeFile())
-  await user.click(screen.getByRole('button', { name: '다음 →' }))
 }
 
 function currentStepLabel() {
@@ -224,7 +210,7 @@ describe('새로운 분석 시작 페이지', () => {
     await user.type(jdArea, '백엔드')
     expect(screen.getByText('3 / 10,000')).toBeInTheDocument()
     await user.clear(jdArea)
-    await user.type(jdArea, validJdText)
+    await user.paste(validJdText)
     await user.click(screen.getByRole('button', { name: '다음 →' }))
 
     await user.upload(screen.getByLabelText('파일 선택'), makeResumeFile())
@@ -237,36 +223,25 @@ describe('새로운 분석 시작 페이지', () => {
     await goToResumeStep(user)
 
     await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
-    await user.type(screen.getByLabelText('이력서 내용'), resumeSourceText)
+    await user.click(screen.getByLabelText('이력서 내용'))
+    await user.paste(resumeSourceText)
 
     expect(screen.getByLabelText('이력서 내용')).toHaveValue(resumeSourceText)
     expect(screen.getByText(`${resumeSourceText.length} / 10,000`)).toBeInTheDocument()
   })
 
-  it('ATS 분석과 키워드 분석·문장 첨삭은 선택 가능하고 준비중 태그가 표시되지 않는다', async () => {
+  it('파일 한 건을 제출해 JD 적합도와 문장 첨삭을 함께 표시한다', async () => {
     const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload())
+
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-
-    expect(screen.getByText('JD 적합도')).toBeInTheDocument()
-    expect(screen.getByText('ATS 분석')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: /문장 첨삭/ })).toBeEnabled()
-    expect(screen.getByText('키워드 분석')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: /ATS 분석/ })).toBeEnabled()
-    expect(screen.queryByText('준비중')).not.toBeInTheDocument()
+    expect(screen.getByText('2 / 2단계')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /맞춤 첨삭/ })).not.toBeInTheDocument()
     for (const item of ['이력서 관리', '요금제']) {
       expect(screen.getByRole('button', { name: item })).toBeDisabled()
     }
-  })
-
-  it('분석 시작하기는 JD 적합도와 ATS 결과 패널을 보여준다', async () => {
-    const user = userEvent.setup()
-    vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(analysisPayload())
-
-    await renderAuthenticatedApp()
-    await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
     expect(await screen.findByText('79점')).toBeInTheDocument()
@@ -275,19 +250,14 @@ describe('새로운 분석 시작 페이지', () => {
       method: 'POST',
       body: expect.any(FormData),
     }))
-
-    expect(await screen.findByText('72점')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'AI 분석 품질' })).not.toBeInTheDocument()
-    expect(screen.getByText('ATS 진단 요약입니다.')).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'ATS 키워드' })).toHaveTextContent('Spring Boot')
-    expect(screen.getByRole('region', { name: 'ATS 키워드' })).toHaveTextContent('Kubernetes')
-    expect(await screen.findByText('Spring Boot 운영 경험이 JD와 맞습니다.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /ATS|키워드 분석/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '누락 키워드' }).closest('.preview-panel')).toHaveTextContent('JD 적합도')
+    expect(screen.getAllByText('Kubernetes')).toHaveLength(1)
+    expect(screen.getByText('Spring Boot 운영 경험이 JD와 맞습니다.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'false')
-    expect(screen.getByRole('region', { name: 'ATS 키워드' })).toHaveTextContent('Kubernetes')
-    expect(await screen.findByText('Spring Boot REST API를 설계하고 테스트 자동화로 배포 안정성을 높였습니다.')).toBeInTheDocument()
-    expect(screen.getByText('해당 키워드가 없습니다.')).toBeInTheDocument()
-    expect(screen.queryByText('준비 중인 분석입니다')).not.toBeInTheDocument()
+    expect(screen.getByText(edits[0].improved)).toBeInTheDocument()
   })
 
   it('quota 초과 시 결과 없이 남은 횟수와 초기화 시각을 표시한다', async () => {
@@ -319,69 +289,51 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('button', { name: '내보내기' })).not.toBeInTheDocument()
   })
 
-  it('키워드만 선택해도 매칭을 호출하고 JD 적합도 패널 없이 키워드 결과를 보여준다', async () => {
+  it.each(['match', 'sentence'] as const)('%s 분석이 실패해도 성공한 결과를 표시한다', async (failedTask) => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(analysisPayload({ match: true, ats: false, sentence: false }))
+    const failureMessage = '요청을 처리하지 못했습니다.'
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload({
+      [failedTask]: { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: failureMessage } },
+    }))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('checkbox', { name: /JD 적합도/ }))
-    await user.click(screen.getByRole('checkbox', { name: /ATS 분석/ }))
-    await user.click(screen.getByRole('checkbox', { name: /문장 첨삭/ }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
-    expect(await screen.findByRole('heading', { name: '키워드 분석' })).toBeInTheDocument()
-    expect(screen.getByText('Spring Boot', { selector: 'li' })).toBeInTheDocument()
-    expect(screen.queryByText('79점')).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'JD 적합도' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '일부 분석을 완료하지 못했습니다' })).toBeInTheDocument()
+    const title = failedTask === 'match' ? 'JD 적합도' : '문장 첨삭'
+    expect(screen.getByRole('heading', { name: title }).closest('.preview-panel')).toHaveTextContent(failureMessage)
+    expect(screen.getByText(failedTask === 'match' ? edits[0].improved : '79점')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('button', { name: '내보내기' })).toBeInTheDocument()
   })
 
-  it('문장 첨삭만 선택하면 Before→After 결과를 보여준다', async () => {
+  it('누락 키워드와 문장 첨삭 결과가 비어 있으면 각각 빈 상태를 표시한다', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(analysisPayload({ match: false, ats: false, sentence: true }))
-
-    await renderAuthenticatedApp()
-    await fillJdAndResume(user)
-    await user.click(screen.getByRole('checkbox', { name: /JD 적합도/ }))
-    await user.click(screen.getByRole('checkbox', { name: /키워드 분석/ }))
-    await user.click(screen.getByRole('checkbox', { name: /ATS 분석/ }))
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
-
-    expect(await screen.findByRole('heading', { name: '문장 첨삭' })).toBeInTheDocument()
-    expect(screen.getByText('Spring Boot 기반 API를 개발했습니다.')).toBeInTheDocument()
-    expect(screen.getByText('Spring Boot REST API를 설계하고 테스트 자동화로 배포 안정성을 높였습니다.')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'JD 적합도' })).not.toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('button', { name: '내보내기' })).toBeInTheDocument()
-  })
-
-  it('문장 첨삭 결과가 비어 있으면 빈 상태를 표시한다', async () => {
-    const user = userEvent.setup()
-    vi.mocked(globalThis.fetch)
-      .mockResolvedValueOnce(analysisPayload(undefined, []))
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload({
+      match: { result: { ...matchResult(), missingKeywords: [] }, error: null },
+      sentence: { result: { edits: [] }, error: null },
+    }))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
     expect(await screen.findByText('첨삭할 문장이 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('누락 키워드가 없습니다.')).toBeInTheDocument()
   })
 
   it('필수 입력이 없으면 분석 시작 버튼이 비활성화되어 실행되지 않는다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
 
-    // JD만 입력하고 이력서 파일은 올리지 않음
     await goToResumeStep(user)
-    await user.click(screen.getByRole('button', { name: '다음 →' }))
+    const start = screen.getByRole('button', { name: '분석 시작하기 →' })
+    await user.click(start)
 
-    expect(screen.getByRole('alert')).toHaveTextContent('이력서 파일을 업로드해 주세요.')
+    expect(screen.getByText('이력서 파일을 올리거나 내용을 입력해 주세요.')).toBeInTheDocument()
     expect(currentStepLabel()).toContain('이력서 입력')
-    expect(screen.queryByRole('button', { name: '분석 시작하기 →' })).not.toBeInTheDocument()
+    expect(start).toBeDisabled()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -398,18 +350,26 @@ describe('새로운 분석 시작 페이지', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('분석 항목을 모두 해제하면 시작 버튼과 호출을 막는다', async () => {
+  it('이전 저장 옵션이 모두 꺼져 있어도 텍스트 이력서를 옵션 없이 한 번 제출한다', async () => {
     const user = userEvent.setup()
+    window.localStorage.setItem('jdsnack.analysis-input', JSON.stringify({
+      options: { jdMatch: false, ats: false, keyword: false, sentence: false },
+    }))
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload())
     await renderAuthenticatedApp()
+    await goToResumeStep(user)
+    await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
+    await user.click(screen.getByLabelText('이력서 내용'))
+    await user.paste(resumeSourceText)
+    expect(screen.getByRole('button', { name: '분석 시작하기 →' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
-    await fillJdAndResume(user)
-    for (const checkbox of screen.getAllByRole('checkbox')) {
-      await user.click(checkbox)
-    }
-
-    expect(screen.getByRole('button', { name: '분석 시작하기 →' })).toBeDisabled()
-    expect(screen.getByText('분석 항목을 1개 이상 선택해 주세요.')).toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText(edits[0].improved)).toBeInTheDocument()
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ jdText: validJdText, resumeText: resumeSourceText }),
+    }))
   })
 
   it('분석 후 모의 면접 뷰에서 질문을 생성한다', async () => {
@@ -450,7 +410,7 @@ describe('새로운 분석 시작 페이지', () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(analysisPayload())
-    const createObjectURL = vi.fn(() => 'blob:mock')
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:mock')
     URL.createObjectURL = createObjectURL
     URL.revokeObjectURL = vi.fn()
     const printSpy = vi.fn()
@@ -463,23 +423,18 @@ describe('새로운 분석 시작 페이지', () => {
 
     await user.click(screen.getByRole('button', { name: '내보내기' }))
     expect(createObjectURL).toHaveBeenCalled()
-    const markdown = buildResultMarkdown(
-      undefined,
-      undefined,
-      {
-        atsScore: 72,
-        summary: 'ATS 진단 요약입니다.',
-        strengths: [],
-        risks: [],
-        suggestions: ['Kubernetes 경험과 성과를 추가해 보세요.'],
-        matchedKeywords: ['Spring Boot'],
-        missingKeywords: ['Kubernetes'],
-        formatChecks: [],
-      },
-      { jdMatch: false, ats: true, sentence: false, keyword: false },
-    )
-    expect(markdown).toContain('### 매칭 키워드')
-    expect(markdown).toContain('- Spring Boot')
+    const [blob] = createObjectURL.mock.calls[0]
+    const markdown = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = reject
+      reader.readAsText(blob)
+    })
+    expect(markdown).toContain('## JD 적합도 점수: 79점')
+    expect(markdown.match(/### 누락 키워드/g)).toHaveLength(1)
+    expect(markdown.match(/Kubernetes/g)).toHaveLength(1)
+    expect(markdown).toContain('## 문장 첨삭')
+    expect(markdown).not.toMatch(/ATS|## 키워드 분석/)
 
     await user.click(screen.getByRole('button', { name: '인쇄' }))
     expect(printSpy).toHaveBeenCalled()
@@ -489,7 +444,8 @@ describe('새로운 분석 시작 페이지', () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
     await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    await user.type(screen.getByLabelText('JD 내용 붙여넣기'), validJdText)
+    await user.click(screen.getByLabelText('JD 내용 붙여넣기'))
+    await user.paste(validJdText)
 
     cleanup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(authSessionPayload())
@@ -498,27 +454,21 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue('')
   })
 
-  it('단계를 오가도 JD·이력서 파일·분석 옵션이 보존된다', async () => {
+  it('두 단계를 오가도 JD와 이력서 파일을 보존하고 단계 제목으로 포커스를 옮긴다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    expect(currentStepLabel()).toContain('분석 항목·최종 확인')
-    expect(screen.getByRole('region', { name: '입력 내용 확인' })).toHaveTextContent('resume.pdf')
-    await user.click(screen.getByRole('checkbox', { name: /문장 첨삭/ }))
-
-    await user.click(screen.getByRole('button', { name: '← 이전' }))
+    expect(currentStepLabel()).toContain('이력서 입력')
     expect(screen.getByText('resume.pdf')).toBeInTheDocument()
+
     await user.click(screen.getByRole('button', { name: '← 이전' }))
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
     expect(screen.getByRole('heading', { name: /채용 공고 \(JD\) 입력/ })).toHaveFocus()
 
-    await user.click(screen.getByRole('button', { name: /분석 항목·최종 확인/ }))
-    expect(currentStepLabel()).toContain('분석 항목·최종 확인')
-    expect(screen.getByRole('checkbox', { name: /문장 첨삭/ })).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /JD 적합도/ })).toBeChecked()
-
-    await user.click(screen.getByRole('button', { name: '이력서 수정' }))
+    await user.click(screen.getByRole('button', { name: /이력서 입력/ }))
     expect(currentStepLabel()).toContain('이력서 입력')
+    expect(screen.getByRole('heading', { name: /이력서 업로드/ })).toHaveFocus()
+    expect(screen.getByText('resume.pdf')).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
@@ -532,7 +482,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(currentStepLabel()).toContain('채용 공고 입력')
   })
 
-  it('최종 확인 단계에서만 분석을 시작하고 중복 제출을 막는다', async () => {
+  it('이력서 단계에서 분석을 시작하고 중복 제출을 막는다', async () => {
     const user = userEvent.setup()
     let resolveAnalysis: (value: Response) => void = () => {}
     vi.mocked(globalThis.fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveAnalysis = resolve }))
@@ -542,7 +492,8 @@ describe('새로운 분석 시작 페이지', () => {
     const start = screen.getByRole('button', { name: '분석 시작하기 →' })
     await user.dblClick(start)
 
-    expect(currentStepLabel()).toContain('분석 진행·결과')
+    expect(screen.queryByRole('navigation', { name: '분석 단계' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByRole('button', { name: '새 분석' })).toBeDisabled()
     resolveAnalysis(await analysisPayload())
     expect(await screen.findByText('79점')).toBeInTheDocument()
@@ -557,7 +508,8 @@ describe('새로운 분석 시작 페이지', () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
     await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    await user.type(screen.getByLabelText('JD 내용 붙여넣기'), validJdText)
+    await user.click(screen.getByLabelText('JD 내용 붙여넣기'))
+    await user.paste(validJdText)
     await user.click(screen.getByRole('button', { name: '입력 초기화' }))
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue('')
   })

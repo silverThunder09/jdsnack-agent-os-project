@@ -21,8 +21,8 @@ export function ComingSoonPanel({ title, description }: { title: string; descrip
   return <section className="preview-panel"><div className="preview-panel__header"><span>준비중</span><div><h2>{title}</h2><p>{description}</p></div></div><StatusMessage badge="준비 중" title="준비 중인 분석입니다" message="이 분석 항목은 현재 준비 중입니다. 곧 제공될 예정이에요." tone="neutral" /></section>
 }
 
-export function KeywordList({ items }: { items: string[] }) {
-  return items.length === 0 ? <p className="keyword-empty">해당 키워드가 없습니다.</p> : <ul className="keyword-list">{items.map((item) => <li key={item}>{item}</li>)}</ul>
+export function KeywordList({ items, emptyMessage = '해당 키워드가 없습니다.' }: { items: string[]; emptyMessage?: string }) {
+  return items.length === 0 ? <p className="keyword-empty">{emptyMessage}</p> : <ul className="keyword-list">{items.map((item) => <li key={item}>{item}</li>)}</ul>
 }
 
 export function FormatCheckList({ checks }: { checks: { label: string; passed: boolean; message: string }[] }) {
