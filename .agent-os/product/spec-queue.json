@@ -182,6 +182,17 @@
       "auto_promote": false,
       "start_condition": {"type": "manual_request"},
       "source_issue": 292
+    },
+    {
+      "id": "issue-304",
+      "slug": "issue-304",
+      "title": "[Feature] 분석 화면 단순화: ATS 점수·키워드 분석·AI 품질 카드·항목 선택 단계 제거",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/2026-12-07-issue-304",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 304
     }
   ]
 }
