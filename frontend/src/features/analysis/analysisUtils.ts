@@ -211,3 +211,29 @@ export function getAnalysisReadiness({ resumeFile, resumeText = '', jdText, sele
 export function getPrevalidationReasons(input: AnalysisInput): string[] {
   return Object.values(getAnalysisReadiness(input)).filter((reason): reason is string => reason !== null)
 }
+
+export type AnalysisInputStep = 1 | 2 | 3
+export type AnalysisFlowStep = AnalysisInputStep | 4
+export type AnalysisReadiness = ReturnType<typeof getAnalysisReadiness>
+
+export const ANALYSIS_FLOW_STEPS: { step: AnalysisFlowStep; label: string }[] = [
+  { step: 1, label: '채용 공고 입력' },
+  { step: 2, label: '이력서 입력' },
+  { step: 3, label: '분석 항목·최종 확인' },
+  { step: 4, label: '분석 진행·결과' },
+]
+
+/** 해당 입력 단계를 통과하지 못하게 하는 첫 검증 오류. 없으면 null. */
+export function getStepError(step: AnalysisInputStep, readiness: AnalysisReadiness): string | null {
+  if (step === 1) return readiness.jd
+  if (step === 2) return readiness.resume
+  return readiness.options
+}
+
+/** 분석 시작 전 검증에 실패한 가장 앞 단계. 모두 통과하면 null. */
+export function getFirstInvalidStep(readiness: AnalysisReadiness): AnalysisInputStep | null {
+  for (const step of [1, 2, 3] as const) {
+    if (getStepError(step, readiness)) return step
+  }
+  return null
+}
