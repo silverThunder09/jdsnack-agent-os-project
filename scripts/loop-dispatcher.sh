@@ -110,6 +110,32 @@ done
 open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
   --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
 
+spec_work_item_numbers() {
+  local key="$1"
+  # A recently created issue can be absent from the label-filtered list.
+  loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues" --paginate \
+    -f state=all -f "creator=$LOOP_TRUSTED_AUTHOR" -f per_page=100 \
+    --jq '.[] | select(.pull_request == null)' |
+    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
+      select(.state == "open" or any(.labels[]; .name == $done))
+      | select((.body // "" | split("\n") | index($key_line)) != null)
+      | .number'
+}
+
+wait_for_spec_work_item() {
+  local key="$1" created="$2" attempt items
+  # Keep the serialized Actions job running until the next dispatch can see this item.
+  for attempt in 1 2 3 4 5 6; do
+    if items="$(spec_work_item_numbers "$key")" && grep -Fxq -- "$created" <<< "$items"; then
+      return 0
+    fi
+    if [ "$attempt" -lt 6 ]; then
+      sleep 5
+    fi
+  done
+  needs_human spec_work_item_visibility_unconfirmed
+}
+
 enqueue() {
   # $1 issue number to label (empty: create a new item issue), $2 kind, $3 key,
   # $4 title for a new item, $5 decision JSON
@@ -130,6 +156,9 @@ enqueue() {
     created="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \
       -f "labels[]=$LOOP_LABEL_QUEUED" --jq '.number')"
     summary "- Work item issue: #$created"
+    if [ "$kind" = spec ]; then
+      wait_for_spec_work_item "$key" "$created"
+    fi
   fi
 }
 
@@ -205,11 +234,17 @@ case "$status" in
   promote_spec)
     slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.slug')"
     candidate_id="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.id')"
+    key="spec:$candidate_id"
     if branch_exists "automation/spec-${slug}-"; then
       result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
       exit 0
     fi
-    enqueue "" spec "spec:${candidate_id}" "[Loop] ${slug} Spec 승격" "$decision"
+    existing_items="$(spec_work_item_numbers "$key")" || needs_human spec_work_item_lookup_failed
+    if [ -n "$existing_items" ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"spec_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
+      exit 0
+    fi
+    enqueue "" spec "$key" "[Loop] ${slug} Spec 승격" "$decision"
     ;;
   *)
     result "$decision"
