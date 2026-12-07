@@ -1335,6 +1335,60 @@ button:disabled {
   cursor: pointer;
 }
 
+/* saved resumes */
+.saved-resume-save {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.saved-resume-save__controls {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.saved-resume-save__controls .text-input {
+  flex: 1;
+}
+
+.saved-resume-list__items {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.saved-resume-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.7rem 0.85rem;
+}
+
+.saved-resume-item--selected {
+  border-color: var(--primary);
+}
+
+.saved-resume-item__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.saved-resume-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
 /* options */
 .option-grid {
   display: grid;

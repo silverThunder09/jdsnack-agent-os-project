@@ -2,7 +2,7 @@ import type { AnalysisHistoryDetail, AtsPreviewResult, JdInputType, JdSourceSite
 import { validateJdText } from '../../hooks/useMatchPreview'
 
 export type JdTab = 'link' | 'paste'
-export type ResumeInputTab = 'text' | 'file'
+export type ResumeInputTab = 'text' | 'file' | 'saved'
 export type AnalysisPhase = 'input' | 'result'
 export type AnalysisOptionKey = 'jdMatch' | 'ats' | 'sentence' | 'keyword'
 
@@ -10,6 +10,7 @@ export const JD_MAX_LENGTH = 10_000
 export const RESUME_REQUIRED_MESSAGE = '이력서 파일을 업로드해 주세요.'
 export const UNSUPPORTED_RESUME_FILE_MESSAGE = '지원하지 않는 파일 형식입니다. PDF 또는 DOCX 파일을 올려 주세요.'
 export const ANALYSIS_OPTION_REQUIRED_MESSAGE = '분석 항목을 1개 이상 선택해 주세요.'
+export const SAVED_RESUME_REQUIRED_MESSAGE = '사용할 저장된 이력서를 선택해 주세요.'
 
 export interface JdSourceMetadata {
   inputType: JdInputType
@@ -193,11 +194,19 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-type AnalysisInput = { resumeFile: File | null; resumeText?: string; jdText: string; selectedOptionCount: number }
+type AnalysisInput = {
+  resumeFile: File | null
+  resumeText?: string
+  /** 저장된 이력서 탭을 쓰는 중이면 선택한 ID(없으면 null). 다른 탭이면 생략한다. */
+  savedResumeId?: string | null
+  jdText: string
+  selectedOptionCount: number
+}
 
-export function getAnalysisReadiness({ resumeFile, resumeText = '', jdText, selectedOptionCount }: AnalysisInput) {
+export function getAnalysisReadiness({ resumeFile, resumeText = '', savedResumeId, jdText, selectedOptionCount }: AnalysisInput) {
   let resumeError: string | null = null
-  if (!resumeFile && !resumeText.trim()) resumeError = RESUME_REQUIRED_MESSAGE
+  if (savedResumeId !== undefined) resumeError = savedResumeId ? null : SAVED_RESUME_REQUIRED_MESSAGE
+  else if (!resumeFile && !resumeText.trim()) resumeError = RESUME_REQUIRED_MESSAGE
   else if (resumeFile && !inferResumeMode(resumeFile)) resumeError = UNSUPPORTED_RESUME_FILE_MESSAGE
   else if (!resumeFile && resumeText.trim().length < 50) resumeError = '이력서 내용이 너무 짧습니다. 최소 50자 이상 입력해주세요.'
   else if (!resumeFile && resumeText.trim().length > 10_000) resumeError = '이력서 내용이 너무 깁니다. 10,000자 이내로 입력해주세요.'

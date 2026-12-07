@@ -4,6 +4,9 @@ import type { JdFetchState } from '../../hooks/useMatchPreview'
 import { ACCURACY_TIPS, ANALYSIS_FLOW_STEPS, ANALYSIS_OPTIONS, type AnalysisFlowStep, type AnalysisInputStep, type AnalysisOptionKey, type JdTab, type ResumeInputTab, formatFileSize, JD_MAX_LENGTH, getAnalysisReadiness, getStepError } from './analysisUtils'
 import { AnalysisStepper } from './AnalysisStepper'
 import { UiIcon } from '../../components/UiIcon'
+import type { SavedResumesState } from '../../hooks/useSavedResumes'
+import type { SavedResumeSummary } from '../../types/diagnosis'
+import { SavedResumeList, SaveResumeForm } from './SavedResumePanel'
 
 interface AnalysisInputViewProps {
   jdTab: JdTab
@@ -37,15 +40,22 @@ interface AnalysisInputViewProps {
   handleNextStep: () => void
   handlePrevStep: () => void
   handleSelectStep: (step: AnalysisInputStep) => void
+  savedResumes: Pick<SavedResumesState, 'resumes' | 'isLoading' | 'error' | 'isSaving' | 'saveError' | 'saveNotice'>
+  selectedSavedResume: SavedResumeSummary | null
+  handleSaveResume: (name: string) => Promise<boolean>
+  handleUseSavedResume: (resume: SavedResumeSummary) => void
+  handleRenameSavedResume: (id: string, name: string) => Promise<boolean>
+  handleDeleteSavedResume: (resume: SavedResumeSummary) => Promise<void>
 }
 
 export function AnalysisInputView(props: AnalysisInputViewProps) {
-  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput, inputStep, handleNextStep, handlePrevStep, handleSelectStep } = props
+  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput, inputStep, handleNextStep, handlePrevStep, handleSelectStep, savedResumes, selectedSavedResume, handleSaveResume, handleUseSavedResume, handleRenameSavedResume, handleDeleteSavedResume } = props
   const selectedOptions = ANALYSIS_OPTIONS.filter((option) => options[option.key])
   const selectedCount = selectedOptions.length
   const readiness = getAnalysisReadiness({
     resumeFile: resumeInputTab === 'file' ? resumeFile : null,
     resumeText: resumeInputTab === 'text' ? resumeText : '',
+    ...(resumeInputTab === 'saved' ? { savedResumeId: selectedSavedResume?.id ?? null } : {}),
     jdText,
     selectedOptionCount: selectedCount,
   })
@@ -76,9 +86,12 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
   }, [inputStep])
 
   const jdSourceLabel = jdUrl.trim() && jdFetchState.status === 'fetched' ? '링크에서 불러온 본문' : '직접 입력한 본문'
-  const resumeSummary = resumeInputTab === 'file'
-    ? (resumeFile ? `${resumeFile.name} · ${formatFileSize(resumeFile.size)}` : '파일 없음')
-    : `텍스트 입력 · ${resumeText.trim().length.toLocaleString()}자`
+  const resumeSummary = resumeInputTab === 'saved'
+    ? (selectedSavedResume ? `저장된 이력서 · ${selectedSavedResume.name}` : '선택한 저장 이력서 없음')
+    : resumeInputTab === 'file'
+      ? (resumeFile ? `${resumeFile.name} · ${formatFileSize(resumeFile.size)}` : '파일 없음')
+      : `텍스트 입력 · ${resumeText.trim().length.toLocaleString()}자`
+  const canSaveCurrentResume = (resumeInputTab === 'text' && resumeText.trim().length > 0) || (resumeInputTab === 'file' && Boolean(resumeFile))
   // 수집 성공 문구는 단계형 화면 기준으로 다시 안내한다(본문 확인·수정은 붙여넣기 탭에서).
   const jdFetchMessage = jdFetchState.status === 'fetched'
     ? `${jdFetchState.title}.${jdFetchState.message.includes('OCR') ? ' 이미지형 공고를 OCR로 인식했으니 인식 결과를 확인해 주세요.' : ''}`
@@ -209,8 +222,21 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
               <button type="button" role="tab" aria-selected={resumeInputTab === 'file'} className={resumeInputTab === 'file' ? 'input-tab input-tab--active' : 'input-tab'} onClick={() => setResumeInputTab('file')}>
                 파일 업로드
               </button>
+              <button type="button" role="tab" aria-selected={resumeInputTab === 'saved'} className={resumeInputTab === 'saved' ? 'input-tab input-tab--active' : 'input-tab'} onClick={() => setResumeInputTab('saved')}>
+                저장된 이력서
+              </button>
             </div>
-            {resumeInputTab === 'text' ? (
+            {resumeInputTab === 'saved' ? (
+              <SavedResumeList
+                resumes={savedResumes.resumes}
+                selectedId={selectedSavedResume?.id ?? null}
+                isLoading={savedResumes.isLoading}
+                error={savedResumes.error}
+                onUse={handleUseSavedResume}
+                onRename={handleRenameSavedResume}
+                onDelete={handleDeleteSavedResume}
+              />
+            ) : resumeInputTab === 'text' ? (
               <>
                 <label className="field-label" htmlFor="resume-text">이력서 내용</label>
                 <textarea id="resume-text" className="text-area" placeholder="기존 이력서 내용을 붙여넣어 주세요." value={resumeText} onChange={(event) => setResumeText(event.target.value)} rows={8} aria-invalid={Boolean(formError) || undefined} />
@@ -246,6 +272,9 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
                   ✕
                 </button>
               </div>
+            ) : null}
+            {canSaveCurrentResume ? (
+              <SaveResumeForm isSaving={savedResumes.isSaving} error={savedResumes.saveError} notice={savedResumes.saveNotice} onSave={handleSaveResume} />
             ) : null}
             {stepError}
           </section>

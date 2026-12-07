@@ -28,6 +28,9 @@ export type ApiErrorCode =
   | 'ANALYSIS_HISTORY_NOT_FOUND'
   | 'ANALYSIS_NOT_COMPLETED'
   | 'INVALID_FEEDBACK_INPUT'
+  | 'INVALID_SAVED_RESUME_NAME'
+  | 'SAVED_RESUME_NOT_FOUND'
+  | 'SAVED_RESUME_LIMIT_REACHED'
   | 'INTERNAL_ERROR'
 
 export interface DiagnoseRequest {
@@ -282,6 +285,8 @@ export interface ResultState {
 
 export interface AnalysisInput {
   resumeText?: string
+  /** 저장된 이력서로 분석할 때만 보낸다. resumeText·파일과 함께 보내지 않는다. */
+  savedResumeId?: string
   jdText: string
   jdUrl: string
   options: { jdMatch: boolean; ats: boolean; sentence: boolean; keyword: boolean }
@@ -297,4 +302,9 @@ export interface AnalysisResult {
   match: AnalysisTask<MatchPreviewResult> | null
   ats: AnalysisTask<AtsPreviewResult> | null
   sentence: AnalysisTask<SentencePreviewResult> | null
+}
+
+export interface SavedResumeSummary {
+  id: string
+  name: string
 }

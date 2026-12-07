@@ -7,6 +7,7 @@ import { useInterviewPreview } from './hooks/useInterviewPreview'
 import { useMatchPreview } from './hooks/useMatchPreview'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
+import { useSavedResumes } from './hooks/useSavedResumes'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { AnalysisStepper } from './features/analysis/AnalysisStepper'
@@ -40,7 +41,7 @@ import {
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
 import { getAnalysisTaskKeys } from './features/analysis/analysisProgressState'
-import type { AnalysisResult, ApiErrorCode, ResultState } from './types/diagnosis'
+import type { AnalysisResult, ApiErrorCode, ResultState, SavedResumeSummary } from './types/diagnosis'
 import './App.css'
 
 const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
@@ -117,6 +118,7 @@ function AuthenticatedApp() {
   const [resumeInputTab, setResumeInputTab] = useState<ResumeInputTab>('file')
   const [resumeText, setResumeText] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
+  const [selectedSavedResume, setSelectedSavedResume] = useState<SavedResumeSummary | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [options, setOptions] = useState<Record<AnalysisOptionKey, boolean>>(
     () => loadSavedOptions() ?? { ...DEFAULT_OPTIONS },
@@ -133,6 +135,7 @@ function AuthenticatedApp() {
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview } = useInterviewPreview()
   const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
   const { reset: resetAnalysisProgress, start: startAnalysisProgress, state: analysisProgress, updateTask: updateAnalysisTask } = useAnalysisProgress()
+  const savedResumes = useSavedResumes()
   const analysisRunStarted = useRef(false)
 
   const trimmedJd = jdText.trim()
@@ -149,7 +152,13 @@ function AuthenticatedApp() {
   const atsResult = { ...resultFor('ats'), atsPreview: analysisResult?.ats?.result ?? undefined }
   const sentenceResult = { ...resultFor('sentence'), sentencePreview: analysisResult?.sentence?.result ?? undefined }
   const selectedOptionKeys = ANALYSIS_OPTIONS.filter((option) => options[option.key]).map((option) => option.key)
-  const readinessInput = { resumeFile: resumeInputTab === 'file' ? resumeFile : null, resumeText: resumeInputTab === 'text' ? resumeText : '', jdText, selectedOptionCount: selectedOptionKeys.length }
+  const readinessInput = {
+    resumeFile: resumeInputTab === 'file' ? resumeFile : null,
+    resumeText: resumeInputTab === 'text' ? resumeText : '',
+    ...(resumeInputTab === 'saved' ? { savedResumeId: selectedSavedResume?.id ?? null } : {}),
+    jdText,
+    selectedOptionCount: selectedOptionKeys.length,
+  }
   const readiness = getAnalysisReadiness(readinessInput)
   const prevalidationReasons = getPrevalidationReasons(readinessInput)
   const canStart = prevalidationReasons.length === 0
@@ -171,6 +180,7 @@ function AuthenticatedApp() {
     setJdUrl('')
     setResumeText('')
     setResumeFile(null)
+    setSelectedSavedResume(null)
     setResumeInputTab('file')
     setOptions({ ...DEFAULT_OPTIONS })
     setFormError('')
@@ -226,7 +236,37 @@ function AuthenticatedApp() {
   }
   const toggleOption = (key: AnalysisOptionKey) => { setOptions((current) => ({ ...current, [key]: !current[key] })); setFormError('') }
   const handleResumeTextChange = (value: string) => { setResumeText(value); setFormError('') }
-  const handleResumeInputTabChange = (tab: ResumeInputTab) => { setResumeInputTab(tab); setFormError('') }
+  const handleResumeInputTabChange = (tab: ResumeInputTab) => {
+    setResumeInputTab(tab)
+    setFormError('')
+    savedResumes.clearSaveFeedback()
+    // 저장 이력서 목록은 탭을 처음 열 때 불러온다.
+    if (tab === 'saved' && !savedResumes.hasLoaded && !savedResumes.isLoading) void savedResumes.load()
+  }
+  const handleSaveResume = async (name: string) => {
+    if (resumeInputTab === 'file') {
+      if (!resumeFile) return false
+      return Boolean(await savedResumes.save(name, { file: resumeFile }))
+    }
+    return Boolean(await savedResumes.save(name, { resumeText }))
+  }
+  // 저장된 이력서를 고르면 이력서 단계를 마치고 바로 분석 항목 단계로 이동한다.
+  const handleUseSavedResume = (resume: SavedResumeSummary) => {
+    setSelectedSavedResume(resume)
+    setFormError('')
+    setInputStep(3)
+  }
+  const handleRenameSavedResume = async (id: string, name: string) => {
+    const renamed = await savedResumes.rename(id, name)
+    if (renamed) setSelectedSavedResume((current) => (current?.id === id ? renamed : current))
+    return Boolean(renamed)
+  }
+  const handleDeleteSavedResume = async (resume: SavedResumeSummary) => {
+    if (!window.confirm(`‘${resume.name}’ 이력서를 영구 삭제할까요? 삭제 후에는 되돌릴 수 없습니다. 이전 분석 내역에는 영향을 주지 않습니다.`)) return
+    if (await savedResumes.remove(resume.id)) {
+      setSelectedSavedResume((current) => (current?.id === resume.id ? null : current))
+    }
+  }
 
   // 다음 단계 진입은 기존 시작 전 검증 규칙(getAnalysisReadiness)을 단계별로 재사용한다.
   const handleNextStep = () => {
@@ -276,6 +316,7 @@ function AuthenticatedApp() {
         jdUrl: jdUrl.trim(),
         options,
         ...(resumeInputTab === 'text' ? { resumeText } : {}),
+        ...(resumeInputTab === 'saved' && selectedSavedResume ? { savedResumeId: selectedSavedResume.id } : {}),
       }, resumeInputTab === 'file' ? resumeFile : null)
       setAnalysisResult(response)
       updateAnalysisTask(runId, 'resume', 'succeeded')
@@ -305,6 +346,7 @@ function AuthenticatedApp() {
     setAnalysisResult(null)
     setResumeText('')
     setResumeFile(null)
+    setSelectedSavedResume(null)
     analysisRunStarted.current = false
     resetAnalysisProgress()
   }
@@ -325,7 +367,7 @@ function AuthenticatedApp() {
     >
       {currentView === 'home' ? (
         analysisPhase === 'input' ? (
-        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput, inputStep, handleNextStep, handlePrevStep, handleSelectStep }} />
+        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput, inputStep, handleNextStep, handlePrevStep, handleSelectStep, savedResumes, selectedSavedResume, handleSaveResume, handleUseSavedResume, handleRenameSavedResume, handleDeleteSavedResume }} />
         ) : (
           <div className="analysis-flow-result">
             <AnalysisStepper currentStep={4} isStepDone={(step) => step < 4} />
