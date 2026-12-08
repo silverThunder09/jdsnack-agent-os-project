@@ -29,7 +29,8 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 ## 워커 동작
 
 - 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 워커 코드가 바뀌면 `Stop-ScheduledTask`·`Start-ScheduledTask`로 재시작만 하면 새 코드로 돕니다(수동 `git pull` 불필요).
-- 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기가 `git diff --check` 후 `feat(<spec>): <티켓> 구현` 또는 `fix: Issue #<번호> 수정`으로 커밋하고 게시합니다.
+- 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기는 스테이징한 변경을 `git diff --cached --check`로 검증하고, 티켓은 `feat(<spec>): <티켓> 구현`으로 커밋해 게시합니다.
+- 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
 - 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다.
