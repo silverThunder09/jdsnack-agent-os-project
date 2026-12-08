@@ -1,0 +1,46 @@
+# 자동화 목표 흐름과 정비 계획
+
+## 목적
+
+개발자가 정한 **자동화 목표 흐름**의 정본입니다. 역할 문서(`AGENTS.md`, `CLAUDE.md`, [Worker 모델 배정](worker-backends.md), [루프 워커](loop-worker.md), [PR 자동화 루프](pr-automation-loop.md))는 이 흐름에 맞춰 정비합니다. 아래 "현재 상태" 열은 2026-12-09 `main`(`0b33aab`) 기준 조사 결과이며, 각 정비 단계가 머지될 때 같은 PR에서 갱신합니다.
+
+모델명과 effort는 이 문서에 적지 않습니다. 정본은 루트 `backends.json`입니다.
+
+## 목표 흐름
+
+1. **Spec 기획**: 개발자 또는 Claude(`doc-planner`)가 Spec 문서를 작성하거나, `codex-auto` Feature 이슈를 Codex가 자동 승격합니다. Spec PR이 main에 머지되면 구현이 시작됩니다.
+2. **구현**: 개발자 PC 루프 워커가 Codex(`workers.codex.implementation`)로 준비된 티켓 하나를 구현합니다. 실행기가 티켓 변경 범위로 백엔드·프론트 구현 페르소나를 골라 프롬프트에 "먼저 읽을 파일" 한 줄로 지정합니다.
+3. **한도 폴백**: Codex 인증·쿼터 오류로 멈추면 승인 대기 없이 Claude(`workers.claude.implementation-fallback`)가 같은 티켓을 이어서 구현하고, 전환 사실을 Discord로 알립니다. PR 본문에 `backend: claude-fallback`을 표시합니다.
+4. **자체 리뷰**: 브랜치 게시 전에 Claude(`workers.claude.review`)가 diff를 5점 루브릭으로 검토합니다. PASS 4점 이상이면 게시하고, 미달이면 지적사항을 구현 backend에 돌려 수정합니다.
+5. **PR 생성**: 실행기가 게시한 브랜치로 PR 계약 형식의 PR을 자동 생성합니다.
+6. **CI**: `PR CI Router`와 필수 check가 실행됩니다.
+7. **Codex PR 리뷰**: CI 통과 후 Codex가 읽기 전용으로 리뷰합니다(`scripts/review-policy.json`의 `primaryReviewer`).
+8. **머지**: PASS 4점 이상과 모든 필수 게이트가 통과하면 Squash auto-merge를 큐에 넣습니다. 단, Claude 폴백 PR이 위험도 `High-risk` 구간이면 자동 머지하지 않고 개발자가 직접 머지합니다.
+9. **반려와 보고**: 4점 미만·`REQUEST_CHANGES`·`COMMENT`이면 `리뷰 반려: codex/<branch>` 이슈를 만들어 구현 backend가 같은 브랜치를 수정하고 다시 리뷰합니다. 같은 PR에서 3회 리뷰 시도 후에도 통과하지 못하거나 사람 판단이 필요하면 `needs-human` 이슈를 남기고 Discord로 알립니다.
+
+## 현재 상태와 차이
+
+| 단계 | 현재 상태 (근거) | 정비 단계 |
+|---|---|---|
+| 1 Spec 기획 | Codex 자동 승격만 자동화되어 있음(`scripts/autonomous-spec-loop.sh` Spec 승격). Claude `doc-planner`는 수동 호출용 | 유지 |
+| 2 구현 페르소나 | 구현 페르소나 없음. 실행기 인라인 한 줄 프롬프트만 사용. `.codex/agents`·`.claude/agents`는 `code-reviewer`·`doc-planner` 미러이며 자동화가 읽지 않음 | 6 |
+| 3 한도 폴백 | `loop:blocked` + `needs-human`으로 멈춤만 함. Claude 호출 코드 없음 | 5 |
+| 4 자체 리뷰 | Claude 리뷰 없음. pre-push 훅은 Codex 리뷰이며 워커 clone에 설치하는 코드 없음 | 4 |
+| 5 PR 생성 | 워커는 PR을 만들지 않고 PR 만들기 링크만 남김 | 1 |
+| 6~8 CI·리뷰·머지 | 목표와 같음. `codex/*` 브랜치만 대상. `backend: claude-fallback` 표식 검사 없음 | 5 |
+| 9 반려·보고 | 반려는 PR 댓글·review check 실패로만 남고 `리뷰 반려` 이슈를 자동 생성하지 않아 재수정이 이어지지 않음. Discord 알림은 macOS Keychain에서만 webhook을 읽어 Windows에서 동작하지 않고, 리뷰 워크플로는 알림을 호출하지 않음 | 2, 3 |
+
+## 정비 순서
+
+각 단계는 PR 하나로 진행하고, 실제 이슈 한 건 또는 개발자 PC 실행으로 확인한 뒤 다음 단계로 넘어갑니다. 하네스 정비 PR은 Claude가 `claude/` 브랜치로 만들고 개발자가 머지합니다.
+
+| 단계 | 내용 |
+|---|---|
+| 0 | 이 문서 작성, 폴백 PR 머지 규칙 모순 정리 |
+| 1 | 워커가 게시 후 PR 자동 생성 |
+| 2 | 리뷰 반려 시 `리뷰 반려` 이슈 생성 → 재수정 → 3회 실패 시 `needs-human` 이슈 |
+| 3 | Discord webhook을 Windows·Actions에서 읽도록 변경, 리뷰·머지·폴백 단계 알림 연결 |
+| 4 | 게시 전 Claude 자체 리뷰 |
+| 5 | 한도 시 Claude 자동 폴백, 폴백 PR의 `High-risk` 머지 제외 |
+| 6 | 백엔드·프론트 구현 페르소나와 실행기 라우팅 |
+| 7 | 티켓 머지 후 `plan.md` 상태 미갱신, 실행 중 main 진행 시 게시 실패 |
