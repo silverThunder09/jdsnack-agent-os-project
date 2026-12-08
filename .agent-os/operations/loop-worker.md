@@ -30,18 +30,19 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 
 - 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 워커 코드가 바뀌면 `Stop-ScheduledTask`·`Start-ScheduledTask`로 재시작만 하면 새 코드로 돕니다(수동 `git pull` 불필요).
 - 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기는 스테이징한 변경을 `git diff --cached --check`로 검증하고, 티켓은 `feat(<spec>): <티켓> 구현`으로 커밋해 게시합니다.
+- 티켓·버그를 게시하기 전에 최신 `origin/main`을 가져옵니다. `main`이 앞서면 작업 브랜치에 merge하고 브랜치 diff 공백 검사와 변경 경로에 해당하는 검증을 다시 실행합니다. 백엔드는 `bash ./gradlew test`, 프론트는 `npm ci` 후 `npm run test`, 자동화·문서는 `bash scripts/docs-harness.sh`를 사용합니다. 검증 중 `main`이 또 전진하면 최대 세 번까지 반영과 검증을 반복합니다. 통과한 커밋을 create-only로 게시하고 원격 SHA를 확인합니다.
 - 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
 - 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
-- 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사가 실패하면 상태 댓글 첫 줄에 검사 이름과 종료 코드를 표시합니다.
+- 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사 실패, `main`과의 충돌, `main` 반영 후 테스트 실패는 상태 댓글의 첫 표시 줄에 표시합니다. 충돌 시 merge를 중단해 원래 커밋을 보존하고, 테스트 실패 시 merge한 커밋을 보존합니다.
 - Codex 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
-- 워커가 중간에 멈춘 항목(PC 종료, 재부팅)은 다음 주기에 복구합니다. 티켓·버그 항목의 작업 사본에 커밋이 있고 깨끗하면 그 브랜치를 게시하고, 아니면 다시 대기열에 넣습니다. 3번째 시도까지 실패하면 `loop:failed`.
+- 재배정된 티켓·버그에는 같은 작업의 깨끗한 사본에 남은 커밋을 재사용합니다. 새 티켓 이슈로 배정되어도 이전 이슈의 신뢰된 표식과 티켓 키·브랜치가 일치하면 그 사본을 찾습니다. 워커가 중간에 멈춘 항목도 다음 주기에 같은 방식으로 복구합니다. 보존 커밋은 최신 `main` 기준으로 재검증한 뒤 게시합니다. 중단된 항목에 복구할 커밋이 없으면 다시 대기열에 넣으며, 실행이 세 번 중단되면 `loop:failed`로 기록합니다.
 - 작업 사본 정리: 매 주기 시작 시 `[Loop]` 이슈가 닫혔거나 `loop:done`인 항목의 `worktrees\item-<번호>`를 지웁니다. 지우기 전에 그 사본 경로를 명령줄에 가진 Windows 프로세스(Gradle 데몬, Vite 등)를 종료해 파일 잠금을 풉니다. 실패·차단 항목의 사본은 복구용으로 이슈가 닫힐 때까지 남깁니다. 티켓 브랜치는 사본 안에만 있으므로 사본과 함께 사라지고, 원격 브랜치는 GitHub 저장소 설정 "Automatically delete head branches"로 머지 시 삭제합니다.
 - 로그: `%LOCALAPPDATA%\jdsnack-loop\logs\` (`worker.log`, 항목별 `item-<번호>-<시각>.log`).
 
 ## 설치·중지·재개 (형 PC, 한 번)
 
-준비: WSL에 `git jq python3`, Windows에 `gh`(로그인됨)와 Codex(로그인됨).
+준비: WSL에 `git jq python3`와 재검증에 필요한 Java 17·Node.js·npm, Windows에 `gh`(로그인됨)와 Codex(로그인됨).
 
 ```powershell
 # 저장소 루트에서

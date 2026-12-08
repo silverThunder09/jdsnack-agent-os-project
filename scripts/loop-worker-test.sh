@@ -64,9 +64,9 @@ ticket_payload='{"version":1,"kind":"ticket","key":"ticket:current:T1","decision
 issue_payload='{"version":1,"kind":"issue","key":"issue:20","decision":{"status":"dispatch_issue","issue_number":"20"}}'
 
 ticket_issue() {
-  # $1 number, $2 labels JSON, $3 author
+  # $1 number, $2 labels JSON, $3 author, $4 payload
   jq -cn --argjson n "$1" --argjson labels "$2" --arg author "${3:-github-actions[bot]}" \
-    --arg body "item $(marker "$ticket_payload")" \
+    --arg body "item $(marker "${4:-$ticket_payload}")" \
     '{number:$n, title:"[Loop] current T1 구현", body:$body, labels:$labels, state:"open", author:$author}'
 }
 
@@ -144,6 +144,7 @@ seed="$TEST_ROOT/seed"
 git init -q -b main "$seed"
 git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qm base --allow-empty
 git -C "$seed" push -q "$remote" main
+git -C "$REPO" remote add origin "$remote"
 clone="$JDSNACK_LOOP_HOME/worktrees/item-107/jdsnack-ticket.abc"
 git clone -q -b main "$remote" "$clone"
 git -C "$clone" switch -qc codex/current-T1
@@ -154,6 +155,61 @@ CODEX_PUSH_ATTEMPTS=1 run_worker
 [ "$(labels_of 107)" = '["loop:done"]' ] || fail "recovered labels: $(labels_of 107)"
 [ "$(git -C "$remote" rev-parse codex/current-T1)" = "$(git -C "$clone" rev-parse HEAD)" ] || fail 'recovered work must be published'
 status_of 107 | grep -q '복구' || fail 'recovery must be reported'
+
+# 7b. Reassignment under a different item number reuses the same ticket's
+#     commits, revalidates the merged main, and never calls the executor.
+retry_payload="${ticket_payload//current/retry}"
+retry_clone="$JDSNACK_LOOP_HOME/worktrees/item-130/jdsnack-ticket.retained"
+git clone -q -b main "$remote" "$retry_clone"
+git -C "$retry_clone" switch -qc codex/retry-T1
+mkdir -p "$retry_clone/backend"
+cat > "$retry_clone/backend/gradlew" <<'SH'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+test -f ../main.txt
+test "${VALIDATION_MODE:-pass}" = pass
+SH
+git -C "$retry_clone" add backend/gradlew
+git -C "$retry_clone" -c user.name=t -c user.email=t@example.com commit -qm 'retained ticket commit'
+retry_sha="$(git -C "$retry_clone" rev-parse HEAD)"
+printf 'main update\n' > "$seed/main.txt"
+git -C "$seed" add main.txt
+git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qm 'advance main'
+git -C "$seed" push -q "$remote" main
+set_state "{\"issues\":[$(ticket_issue 130 '["loop:failed","needs-human"]' '' "$retry_payload"),$(ticket_issue 131 '["loop:queued"]' '' "$retry_payload")]}"
+VALIDATION_MODE=fail EXECUTOR_MODE=fail CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 131)" = '["loop:failed","needs-human"]' ] || fail 'validation failure labels'
+status_of 131 | sed -n '2p' | grep -Fq 'main 반영 후 테스트 실패' || fail 'validation failure must be visible in the first line'
+status_of 131 | grep -Fq "$retry_clone" || fail 'failed validation must report the retained clone'
+[ -d "$retry_clone" ] || fail 'failed validation must preserve the clone'
+test -z "$(git -C "$seed" ls-remote "$remote" refs/heads/codex/retry-T1)"
+jq '.issues[1].labels = ["loop:queued"]' "$FAKE_GH_STATE" > "$TEST_ROOT/requeued.json"
+mv "$TEST_ROOT/requeued.json" "$FAKE_GH_STATE"
+EXECUTOR_MODE=fail CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 131)" = '["loop:done"]' ] || fail 'reassigned work with passing tests must publish without running the executor'
+git -C "$remote" merge-base --is-ancestor "$retry_sha" codex/retry-T1
+status_of 131 | grep -Fq '보존된 작업 사본의 커밋을 게시했습니다' || fail 'retained commit reuse must be reported'
+
+# 7c. An interrupted run with a conflicting main update must preserve its
+#     original commit and show the conflict in the status headline.
+conflict_payload="${ticket_payload//current/conflict}"
+conflict_clone="$JDSNACK_LOOP_HOME/worktrees/item-132/jdsnack-ticket.retained"
+git clone -q -b main "$remote" "$conflict_clone"
+git -C "$conflict_clone" switch -qc codex/conflict-T1
+printf 'ticket edit\n' > "$conflict_clone/main.txt"
+git -C "$conflict_clone" -c user.name=t -c user.email=t@example.com commit -qam 'conflicting ticket'
+conflict_sha="$(git -C "$conflict_clone" rev-parse HEAD)"
+printf 'conflicting main edit\n' > "$seed/main.txt"
+git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qam 'edit main again'
+git -C "$seed" push -q "$remote" main
+set_state "{\"issues\":[$(ticket_issue 132 '["loop:running"]' '' "$conflict_payload")]}"
+EXECUTOR_MODE=fail CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 132)" = '["loop:failed","needs-human"]' ] || fail 'merge conflict labels'
+status_of 132 | sed -n '2p' | grep -Fq 'main 변경과 충돌' || fail 'merge conflict must be visible in the first line'
+[ "$(git -C "$conflict_clone" rev-parse HEAD)" = "$conflict_sha" ] || fail 'merge conflict must preserve the ticket commit'
+test -z "$(git -C "$conflict_clone" status --porcelain)"
+test -z "$(git -C "$seed" ls-remote "$remote" refs/heads/codex/conflict-T1)"
 
 # 8. Closing the launching console sends SIGHUP to the whole session;
 #    the worker and the executor must keep running and finish the item.
@@ -169,7 +225,7 @@ wait "$hup_pid" || true
 #    refreshes the clone from origin/main, and processes a queued item.
 loop_remote="$TEST_ROOT/loop-origin.git"
 git init -q --bare -b main "$loop_remote"
-git -C "$REPO" remote add origin "$loop_remote"
+git -C "$REPO" remote set-url origin "$loop_remote"
 git -C "$REPO" push -q origin main
 # origin/main is ahead of the worker clone: a restart must run the newer script.
 update_clone="$TEST_ROOT/loop-update"
