@@ -79,6 +79,20 @@ set_state '{"branches":["codex/current-T1"],"issues":[]}'
 grep -q 'ticket_branch_already_published' "$TEST_ROOT/out" || fail 'published ticket must not be queued'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'published ticket created an item'
 
+# 4b. An open failed item for the same ticket waits for the owner instead of
+#     creating a new item on every dispatch (#353, #355-#357).
+failed_body="$(printf -- '- 키: `ticket:current:T1`')"
+set_state "$(jq -n --arg body "$failed_body" '{"issues":[
+  {"number":50,"title":"[Loop] current T1 구현","body":$body,"labels":["loop:failed","needs-human"],"state":"open","author":"github-actions[bot]"}]}')"
+[ "$(dispatch --apply)" = 0 ] || fail 'open failed ticket exit code'
+grep -Fq '"reason":"ticket_work_item_already_open"' "$TEST_ROOT/out" || fail 'open failed ticket item must block a duplicate'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'open failed ticket created a duplicate item'
+
+# A closed failed item lets the ticket be dispatched again.
+set_state "$(jq '(.issues[0]).state = "closed"' "$FAKE_GH_STATE")"
+[ "$(dispatch --apply)" = 0 ] || fail 'closed failed ticket exit code'
+grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'closed failed ticket must allow a new item'
+
 # 5. A codex-auto Feature issue is promoted when no Spec is active, even on an unrelated event.
 make_repo none
 set_state '{"issues":[

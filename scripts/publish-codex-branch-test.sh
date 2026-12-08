@@ -244,4 +244,35 @@ assert_eq "$conflict_sha" "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" 'conflict
 test -z "$(git -C "$TEST_ROOT/work" status --porcelain)"
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/conflict)"
 
+# On the WSL loop worker, Java and Node live on Windows: validation must run
+# the build through Windows PowerShell instead of WSL bash.
+mkdir -p "$TEST_ROOT/win-bin"
+cat > "$TEST_ROOT/win-bin/wslpath" <<'EOF'
+#!/usr/bin/env bash
+test "$1" = -w
+printf 'C:%s\n' "${2##*/work}" | tr '/' '\\'
+EOF
+cat > "$TEST_ROOT/win-bin/powershell.exe" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WINDOWS_BUILD_LOG"
+exit "${FAKE_WINDOWS_BUILD_EXIT:-0}"
+EOF
+chmod +x "$TEST_ROOT/win-bin/wslpath" "$TEST_ROOT/win-bin/powershell.exe"
+export WINDOWS_BUILD_LOG="$TEST_ROOT/windows-build.log"
+validation_runs_before="$(wc -l < "$VALIDATION_LOG" | tr -d ' ')"
+git -C "$TEST_ROOT/work" switch -q -c codex/windows-fail "$ticket_sha"
+windows_code=0
+PATH="$TEST_ROOT/win-bin:$PATH" FAKE_WINDOWS_BUILD_EXIT=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows-fail --create-only --sync-main || windows_code=$?
+assert_eq 20 "$windows_code" 'failing Windows build blocks publish'
+assert_eq main_validation_failed "$(cat "$failure_file")" 'structured Windows validation failure'
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/windows-fail)"
+git -C "$TEST_ROOT/work" switch -q -c codex/windows "$ticket_sha"
+PATH="$TEST_ROOT/win-bin:$PATH" CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows --create-only --sync-main
+assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/windows)" 'Windows-validated HEAD published'
+expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat test; exit \$LASTEXITCODE"
+assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
+assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'WSL bash gradlew not used on Windows'
+
 printf 'Codex branch publish tests passed\n'
