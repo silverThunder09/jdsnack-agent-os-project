@@ -160,7 +160,7 @@ mkdir -p "$runner_repo/.agent-os/standards" "$runner_repo/.agent-os/product" \
 printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/standards/index.yml"
 printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
-cp "$ROOT_DIR/backends.json" "$runner_repo/"
+cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
 git -C "$runner_repo" add .
 git -C "$runner_repo" commit -qm fixture
@@ -182,6 +182,15 @@ case "$CODEX_FIXTURE_CHANGE" in
     fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
     mkdir -p "$(dirname "$fixture_path")"
     printf '%s\n' 'draft to recover' > "$fixture_path"
+    ;;
+  pdf|trailing-whitespace)
+    fixture_path="$3/$CODEX_FIXTURE_PATH"
+    mkdir -p "$(dirname "$fixture_path")"
+    if [ "$CODEX_FIXTURE_CHANGE" = pdf ]; then
+      cp "$CODEX_FIXTURE_PDF" "$fixture_path"
+    else
+      printf 'text with trailing whitespace \n' > "$fixture_path"
+    fi
     ;;
   commit)
     printf '%s\n' 'commit to recover' > "$3/generated.txt"
@@ -283,7 +292,8 @@ run_bug() {
   jq -n --arg number "$issue_number" '{status:"dispatch_issue", issue_number:$number}' > "$TEST_ROOT/bug-decision.json"
   GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
     CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT=0 CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
-    CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="codex/issue-$issue_number" CODEX_FIXTURE_PATH="$changed_file" \
+    CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-dirty}" CODEX_FIXTURE_BRANCH="codex/issue-$issue_number" \
+    CODEX_FIXTURE_PATH="$changed_file" CODEX_FIXTURE_PDF="$ROOT_DIR/frontend/e2e/fixtures/resume-image-only.pdf" \
     CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_WORKTREE_TMPDIR= \
     JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
     bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
@@ -328,6 +338,23 @@ assert_published_bug_title 316 'fix(backend): 버그 수정 (#316)'
 printf -v long_title '%*s' 200 ''
 run_bug 318 "[Bug] ${long_title// /가}" frontend/test.txt
 assert_published_bug_title 318 'fix(frontend): 버그 수정 (#318)'
+
+# The executor must preserve the PDF bytes and still reject trailing whitespace in text.
+pdf_fixture=frontend/e2e/fixtures/resume-image-only.pdf
+CODEX_FIXTURE_CHANGE=pdf run_bug 335 '[Bug] PDF 픽스처 추가' "$pdf_fixture"
+git --git-dir="$runner_remote" show "refs/heads/codex/issue-335:$pdf_fixture" > "$TEST_ROOT/published.pdf"
+cmp "$ROOT_DIR/$pdf_fixture" "$TEST_ROOT/published.pdf"
+
+failure_file="$TEST_ROOT/executor-failure"
+JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_FIXTURE_CHANGE=trailing-whitespace \
+  run_bug 336 '[Bug] 공백 검사 예제' whitespace.txt 2
+grep -Fxq 'staged_diff_check_failed' "$failure_file"
+grep -Fxq 'whitespace.txt:1: trailing whitespace.' "$TEST_ROOT/bug-output"
+grep -Fq 'Retained failed Codex worktree:' "$TEST_ROOT/bug-output"
+if git --git-dir="$runner_remote" show-ref --verify --quiet refs/heads/codex/issue-336; then
+  echo 'text containing trailing whitespace must not be published' >&2
+  exit 1
+fi
 
 run_bug bad-number '[Bug] 실행기 커밋 제목 수정' .github/workflows/fix.yml 20
 grep -Fq '"reason":"bug_commit_title_unavailable"' "$TEST_ROOT/bug-output"

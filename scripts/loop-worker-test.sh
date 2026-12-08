@@ -40,6 +40,14 @@ timeout 3 cat >/dev/null || { echo 'executor stdin was left open' >&2; exit 99; 
 case "${EXECUTOR_MODE:-ok}" in
   ok) sleep "${EXECUTOR_SLEEP:-0}"; echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
+  staged_diff)
+    echo 'sample.txt:1: trailing whitespace.'
+    echo '+You have hit your usage limit. '
+    if [ -n "${JDSNACK_LOOP_FAILURE_FILE:-}" ]; then
+      printf '%s\n' staged_diff_check_failed > "$JDSNACK_LOOP_FAILURE_FILE"
+    fi
+    echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2
+    exit 2 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
   quota_in_code)
     echo 'private val quotaExceeded = "daily quota"'
@@ -94,6 +102,13 @@ EXECUTOR_MODE=fail run_worker
 [ "$(labels_of 101)" = '["loop:failed","needs-human"]' ] || fail "failure labels: $(labels_of 101)"
 status_of 101 | grep -q '/work/clone' || fail 'failure status must name the retained clone'
 status_of 101 | grep -q '종료 코드 42' || fail 'failure status must give the exit code'
+
+# 3b. The first visible line explains the Git check failure, even if the diff mentions a quota.
+set_state "{\"issues\":[$(ticket_issue 111 '["loop:queued"]')]}"
+EXECUTOR_MODE=staged_diff run_worker
+[ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2)' ] || fail 'status headline must give the Git check failure'
+[ "$(labels_of 111)" = '["loop:failed","needs-human"]' ] || fail 'Git check failure must not block the queue'
+status_of 111 | grep -Fq 'sample.txt:1: trailing whitespace.' || fail 'failure status must include the Git diagnostic'
 
 # 4. Quota: blocked, and the queue stops until the label is removed.
 set_state "{\"issues\":[$(ticket_issue 102 '["loop:queued"]'),$(ticket_issue 103 '["loop:queued"]')]}"
