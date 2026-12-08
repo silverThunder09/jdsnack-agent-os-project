@@ -18,7 +18,7 @@
 - 의존성: T1.
 - 범위: REQ-03. 기존 추출·검증을 재사용한 파일 확인 API와 이력서 단계 경고·복구, 최근 입력의 상태만 반영하는 처리를 함께 제공합니다.
 - 완료 조건: AC-04~AC-05와 TC-05~TC-07 통과. 파일 검사 흐름을 [시스템 흐름](../../../docs/architecture/system-overview.md)과 관련 정본 계약에 반영합니다.
-- 결과: 파일 확인 API와 업로드 경고·복구를 구현했습니다. 백엔드와 Vitest, 빌드, 직접 실행한 fixture API 검증은 통과했습니다. Playwright와 Compose 스모크 검증이 남아 있습니다. [검증 기록](traceability.md)
+- 결과: 파일 확인 API와 업로드 경고·복구를 구현했습니다. 백엔드와 Vitest, 빌드, 직접 실행한 fixture API 검증은 통과했습니다. Playwright(15건)는 클라우드 Chromium에서, Compose 스모크는 PR CI에서 통과했습니다. [검증 기록](traceability.md)
 
 ### T3. 사용자 품질 카드 제거와 관리자 조회 검증
 
