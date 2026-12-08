@@ -1,18 +1,25 @@
 import { AnalysisPanel } from './AnalysisPanels'
-import type { ResultState } from '../../types/diagnosis'
+import type { InterviewAnalysisContext, InterviewEvidenceType, ResultState } from '../../types/diagnosis'
+
+const EVIDENCE_LABELS: Record<InterviewEvidenceType, string> = {
+  GAP: 'Gap 근거',
+  MISSING_KEYWORD: '누락 키워드',
+  RESUME: '이력서 근거',
+}
 
 interface InterviewWorkspaceProps {
   jobTitle: string
   setJobTitle: (value: string) => void
   hasResumeSource: boolean
   trimmedJd: string
+  analysisContext?: InterviewAnalysisContext
   isInterviewSubmitting: boolean
   handleInterviewSubmit: () => Promise<void>
   interviewResult: ResultState
 }
 
 export function InterviewWorkspace(props: InterviewWorkspaceProps) {
-  const { jobTitle, setJobTitle, hasResumeSource, trimmedJd, isInterviewSubmitting, handleInterviewSubmit, interviewResult } = props
+  const { jobTitle, setJobTitle, hasResumeSource, trimmedJd, analysisContext, isInterviewSubmitting, handleInterviewSubmit, interviewResult } = props
   return (
         <section className="interview-shell" aria-label="모의 면접 화면">
           <section className="hero-card hero-card--compact">
@@ -51,6 +58,12 @@ export function InterviewWorkspace(props: InterviewWorkspaceProps) {
                   <ul>
                     <li>이력서 소스: {hasResumeSource ? '준비됨' : '먼저 홈에서 분석을 실행해 주세요.'}</li>
                     <li>JD 본문: {trimmedJd ? '준비됨' : '홈에서 JD를 입력해 주세요.'}</li>
+                    <li>
+                      분석 근거:{' '}
+                      {analysisContext
+                        ? `Gap ${analysisContext.gaps.length}개 · 누락 키워드 ${analysisContext.missingKeywords.length}개 반영`
+                        : '없음 (이력서·JD 기준으로 생성)'}
+                    </li>
                   </ul>
                 </div>
 
@@ -78,7 +91,14 @@ export function InterviewWorkspace(props: InterviewWorkspaceProps) {
                       <article className="question-card" key={question.question}>
                         <span>{question.category}</span>
                         <h3>{question.question}</h3>
-                        <p>{question.keypoints}</p>
+                        {question.evidence ? (
+                          <p className="question-card__evidence">
+                            <strong>{EVIDENCE_LABELS[question.evidence.type] ?? '근거'}</strong> {question.evidence.text}
+                          </p>
+                        ) : null}
+                        <p>
+                          <strong>답변 포인트</strong> {question.keypoints}
+                        </p>
                       </article>
                     ))}
                   </div>
