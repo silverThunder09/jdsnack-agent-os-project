@@ -47,5 +47,5 @@
 
 - 현재 스키마와 API에 저장된 품질 평가를 조회하는 경로가 없다. [호출 로그 스키마](../../../backend/src/main/resources/db/migration/V5__ai_call_log.sql)의 비용·호출 정보는 [기존 관리자 집계 서비스](../../../backend/src/main/java/com/jdsnack/aicost/AiUsageAdminService.java)가 제공한다. 관리자 품질 영역은 요약·일별 조회에 성공한 경우 빈 상태를 표시한다.
 - Gradle `test build`는 264건 통과, PostgreSQL 마이그레이션 테스트 1건 건너뜀. 프론트 Vitest 82건과 타입 검사·빌드, lint, 문서 검증을 통과했다.
-- `admin-ai-usage.spec.ts`와 `upload-and-jd-preview.spec.ts`에 관리자 권한·빈 상태, 새 결과와 이전 이력 상세 및 Markdown, 인쇄 미디어의 품질 비노출을 검증하는 케이스를 반영했다. Playwright는 17건을 수집한 뒤 Windows 워커 시작에서 `spawn EPERM`으로 중단됐다.
+- `admin-ai-usage.spec.ts`와 `upload-and-jd-preview.spec.ts`에 관리자 권한·빈 상태, 새 결과와 이전 이력 상세 및 Markdown, 인쇄 미디어의 품질 비노출을 검증하는 케이스를 반영했다. Playwright는 17건을 수집한 뒤 Windows 워커 시작에서 `spawn EPERM`으로 중단됐다. 이후 최신 main(#338 포함)과 합친 상태로 클라우드 Chromium에서 Playwright 17건이 통과했다(PR #341).
 - Compose 이미지 빌드는 성공했다. 기본 실행은 기존 컨테이너 이름 충돌, 격리 실행은 Docker 엔진 접근 거부로 차단됐다. `scripts/smoke-test.sh`는 Git Bash 신호 파이프 생성 권한 오류로 실행하지 못했다. JAR과 Vite 프리뷰를 직접 실행한 fixture 검증에서는 프론트 루트와 양쪽 health, 테스트 로그인, 관리자 API 401·403, 분석 응답과 빈 이력, 정상·본문 부족 PDF·DOCX의 파일 확인을 검증했다.
