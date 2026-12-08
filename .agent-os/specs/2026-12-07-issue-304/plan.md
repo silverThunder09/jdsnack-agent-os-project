@@ -6,14 +6,15 @@
 
 ### T1. 두 단계 입력에서 기본 분석과 결과까지 연결
 
-- 상태: `ready`
+- 상태: `completed`
 - 의존성: 없음.
 - 범위: REQ-01, REQ-02, REQ-04. `/api/analysis` 기본 실행, 두 단계 입력, 진행·결과·내보내기·인쇄, 이전 이력 포맷 호환을 연결합니다. 구버전 요청과 새 결과를 기존 이력과 함께 검증합니다.
 - 완료 조건: AC-01~AC-03, AC-06과 TC-01~TC-04, TC-08 통과. 변경을 반영한 [분석 API](../../../docs/architecture/analysis-api-spec.md), [분석 UI](../../../docs/architecture/analysis-ui-spec.md), [시스템 흐름](../../../docs/architecture/system-overview.md) 문서를 갱신합니다.
+- 결과: PR #319로 머지했습니다. CI(백엔드·프론트 테스트, compose smoke, Flyway, PR 계약)와 Codex 리뷰 4/5 PASS를 통과했습니다. smoke 검사 기대값을 새 `/api/analysis` 계약에 맞췄습니다.
 
 ### T2. 이력서 파일 검사와 업로드 경고 연결
 
-- 상태: `pending`
+- 상태: `ready`
 - 의존성: T1.
 - 범위: REQ-03. 기존 추출·검증을 재사용한 파일 확인 API와 이력서 단계 경고·복구, 최근 입력의 상태만 반영하는 처리를 함께 제공합니다.
 - 완료 조건: AC-04~AC-05와 TC-05~TC-07 통과. 파일 검사 흐름을 [시스템 흐름](../../../docs/architecture/system-overview.md)과 관련 정본 계약에 반영합니다.
