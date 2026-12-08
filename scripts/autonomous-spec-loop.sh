@@ -71,19 +71,27 @@ require_binary() {
 run_codex() {
   printf 'Starting Codex exec for %s\n' "$branch"
   # Codex exec reads piped stdin until EOF; never let it wait on the caller's stdin.
-  env -u GH_TOKEN -u GITHUB_TOKEN "$CODEX_BIN" "$@" </dev/null
+  env -u GH_TOKEN -u GITHUB_TOKEN -u JDSNACK_LOOP_FAILURE_FILE "$CODEX_BIN" "$@" </dev/null
 }
 
 # Codex's workspace-write sandbox can keep .git read-only (Windows), so the
 # executor commits whatever Codex left in the work tree after checking it.
 commit_codex_changes() {
   local message="${1:-}"
+  local check_exit=0
   if [ "$(git -C "$worktree" rev-parse HEAD)" != "$base_sha" ]; then
     return 0
   fi
   [ -n "$(git -C "$worktree" status --porcelain --untracked-files=normal)" ] || return 0
   git -C "$worktree" add -A
-  git -C "$worktree" diff --cached --check
+  git -C "$worktree" diff --cached --check || check_exit=$?
+  if [ "$check_exit" -ne 0 ]; then
+    printf 'Commit blocked: git diff --cached --check failed (exit %s)\n' "$check_exit" >&2
+    if [ -n "${JDSNACK_LOOP_FAILURE_FILE:-}" ]; then
+      printf '%s\n' staged_diff_check_failed > "$JDSNACK_LOOP_FAILURE_FILE" || true
+    fi
+    return "$check_exit"
+  fi
   if [ -z "$message" ]; then
     if ! message="$("$PYTHON_BIN" -X utf8 "$ROOT_DIR/scripts/commit_title.py" bug -- "$worktree" "$issue_number" "$ISSUE_TITLE")"; then
       emit_needs_human "bug_commit_title_unavailable"
