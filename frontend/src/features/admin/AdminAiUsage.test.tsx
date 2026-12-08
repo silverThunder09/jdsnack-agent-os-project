@@ -134,6 +134,32 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
     })
   })
 
+  it('자기소개서 초안 호출·비용을 기능별로 보여주고 기능 필터로 따로 조회한다', async () => {
+    window.history.replaceState({}, '', '/admin/ai-usage')
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(session('ADMIN'))
+    routeAdminApi({
+      summary: json({
+        success: true,
+        data: {
+          ...summary,
+          byFeature: [{ feature: 'COVER_LETTER', callCount: 7, costUsd: 0.031, totalTokens: 42000, avgLatencyMs: 8000 }],
+        },
+      }),
+    })
+    render(<App />)
+    const user = userEvent.setup()
+
+    const featureTable = await screen.findByRole('table', { name: '기능별' })
+    expect(within(featureTable).getByText('자기소개서 초안')).toBeInTheDocument()
+    await screen.findByText('실패 TIMEOUT')
+    await user.selectOptions(screen.getByLabelText('기능'), 'COVER_LETTER')
+
+    await waitFor(() => {
+      const urls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => String(input))
+      expect(urls.some((url) => url.includes('/calls?') && url.includes('feature=COVER_LETTER'))).toBe(true)
+    })
+  })
+
   it('USER가 주소로 직접 들어오면 권한 없음 안내와 홈 링크를 본다', async () => {
     window.history.replaceState({}, '', '/admin/ai-usage')
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(session('USER'))

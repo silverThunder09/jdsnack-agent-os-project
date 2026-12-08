@@ -2,6 +2,7 @@ import type { RefObject } from 'react'
 import { AnalysisPanel, KeywordList, SummaryCard } from './AnalysisPanels'
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
+import { CoverLetterSection } from './CoverLetterSection'
 import type { ResultState } from '../../types/diagnosis'
 
 interface AnalysisResultViewProps {
@@ -13,10 +14,11 @@ interface AnalysisResultViewProps {
   handleNewAnalysis: () => void
   handlePrepareInterview?: () => void
   analysisProgress: AnalysisProgressState
+  resumeText?: string
 }
 
 export function AnalysisResultView(props: AnalysisResultViewProps) {
-  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, handlePrepareInterview, analysisProgress } = props
+  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, handlePrepareInterview, analysisProgress, resumeText } = props
   return (
     <section className="result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
       <header className="result-page__head">
@@ -117,6 +119,8 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
           }
         />
       </div>
+
+      {resumeText ? <CoverLetterSection resumeText={resumeText} /> : null}
     </section>
   )
 }

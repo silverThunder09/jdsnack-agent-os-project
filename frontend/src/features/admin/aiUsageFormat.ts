@@ -6,6 +6,7 @@ export const FEATURE_LABELS: Record<AiCallFeature, string> = {
   SENTENCE: '문장 첨삭',
   INTERVIEW: '면접 질문',
   JD_OCR: 'JD 이미지 OCR',
+  COVER_LETTER: '자기소개서 초안',
 }
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 })

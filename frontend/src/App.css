@@ -2404,3 +2404,17 @@ button.analysis-stepper__target:focus-visible { outline: 3px solid rgba(79, 70, 
     padding: 0;
   }
 }
+
+/* 자기소개서 초안 (#310) */
+.cover-letter { margin-top: 1.5rem; }
+.cover-letter fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.75rem; min-width: 0; }
+.cover-letter__row { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; gap: 0.75rem; align-items: end; }
+.cover-letter__question, .cover-letter__limit { display: grid; gap: 0.35rem; font-weight: 600; }
+.cover-letter__question textarea { resize: vertical; }
+.cover-letter__actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem; }
+.cover-letter__answers { display: grid; gap: 1rem; margin-top: 1rem; }
+.cover-letter__answer h4 { margin: 0.75rem 0 0.35rem; font-size: 0.9rem; }
+.cover-letter__draft { white-space: pre-wrap; line-height: 1.7; }
+.cover-letter__count { color: #64748b; font-size: 0.85rem; text-align: right; }
+.cover-letter__notice { padding: 0.75rem 1rem; border-radius: 8px; background: #fff7ed; color: #9a3412; }
+@media (max-width: 720px) { .cover-letter__row { grid-template-columns: 1fr; } }

@@ -99,6 +99,14 @@ public enum ErrorCode {
             HttpStatus.NOT_IMPLEMENTED,
             "모의 면접 질문 생성 기능은 준비 중입니다."
     ),
+    COVER_LETTER_NOT_ENABLED(
+            HttpStatus.NOT_IMPLEMENTED,
+            "자기소개서 초안 기능은 준비 중입니다."
+    ),
+    INVALID_COVER_LETTER_INPUT(
+            HttpStatus.BAD_REQUEST,
+            "자기소개서 문항을 확인해주세요. 문항은 1~5개, 문항당 500자 이내, 글자 수 제한은 1~3,000자입니다."
+    ),
     INVALID_ANALYSIS_INPUT(
             HttpStatus.BAD_REQUEST,
             "분석 입력을 확인해주세요."
