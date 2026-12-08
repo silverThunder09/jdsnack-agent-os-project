@@ -198,6 +198,12 @@ case "$CODEX_FIXTURE_CHANGE" in
     git -C "$3" -c user.name=test -c user.email=test@example.com commit -qm 'generated work'
     ;;
 esac
+if [ -n "${ADVANCE_MAIN_REPO:-}" ]; then
+  printf 'landed while Codex was running\n' > "$ADVANCE_MAIN_REPO/main-update.txt"
+  git -C "$ADVANCE_MAIN_REPO" add main-update.txt
+  git -C "$ADVANCE_MAIN_REPO" commit -qm 'main advanced during implementation'
+  git -C "$ADVANCE_MAIN_REPO" push -q origin main
+fi
 exit "$CODEX_FIXTURE_EXIT"
 EOF
 chmod +x "$TEST_ROOT/bin/codex-fixture"
@@ -366,6 +372,24 @@ fi
 retained_bug_file="$(find "$runner_worktrees" -path '*/.github/workflows/fix.yml' -print -quit)"
 test -n "$retained_bug_file"
 test "$(git -C "$(dirname "$retained_bug_file")" rev-parse HEAD)" = "$published_sha"
+
+# The executor publishes the result of a real main advance during Codex exec.
+mkdir -p "$runner_repo/backend"
+cat > "$runner_repo/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+test -f ../main-update.txt
+test -f receipt.txt
+echo 'integrated backend tests passed'
+EOF
+git -C "$runner_repo" add backend/gradlew
+git -C "$runner_repo" commit -qm 'add validation fixture'
+git -C "$runner_repo" push -q origin main
+ADVANCE_MAIN_REPO="$runner_repo" run_bug 349 '[Bug] 작업 게시 복구' backend/receipt.txt
+grep -Fq 'integrated backend tests passed' "$TEST_ROOT/bug-output"
+git --git-dir="$runner_remote" merge-base --is-ancestor main codex/issue-349
+test "$(git --git-dir="$runner_remote" show codex/issue-349:backend/receipt.txt)" = 'draft to recover'
 
 # Execute promotion with a local Git remote and pass its actual PR metadata to the CI contract.
 mkdir -p "$runner_repo/.agent-os/archive/specs"

@@ -52,7 +52,9 @@ flowchart LR
   Worker --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
   Worker --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
-  Codex --> Branch["codex/* push"]
+  Codex --> Publish["게시 전 main 반영·재검증"]
+  Worker -->|"동일 작업의 보존 커밋"| Publish
+  Publish --> Branch["codex/* push"]
   Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
   SpecPR --> PrContract
   PrContract --> Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
