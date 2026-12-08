@@ -103,12 +103,26 @@ export interface InterviewPreviewRequest {
   }
   jobTitle?: string
   jdText?: string
+  analysisContext?: InterviewAnalysisContext
+}
+
+export interface InterviewAnalysisContext {
+  gaps: string[]
+  missingKeywords: string[]
+}
+
+export type InterviewEvidenceType = 'GAP' | 'MISSING_KEYWORD' | 'RESUME'
+
+export interface InterviewEvidence {
+  type: InterviewEvidenceType
+  text: string
 }
 
 export interface InterviewQuestion {
   question: string
   category: 'experience' | 'technical' | 'behavioral'
   keypoints: string
+  evidence?: InterviewEvidence
 }
 
 export interface InterviewPreviewResult {

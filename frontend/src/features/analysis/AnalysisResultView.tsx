@@ -11,11 +11,12 @@ interface AnalysisResultViewProps {
   handleExportResult: () => void
   handlePrintResult: () => void
   handleNewAnalysis: () => void
+  handlePrepareInterview?: () => void
   analysisProgress: AnalysisProgressState
 }
 
 export function AnalysisResultView(props: AnalysisResultViewProps) {
-  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, analysisProgress } = props
+  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, handlePrepareInterview, analysisProgress } = props
   return (
     <section className="result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
       <header className="result-page__head">
@@ -33,6 +34,11 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
                 인쇄
               </button>
             </>
+          ) : null}
+          {handlePrepareInterview && analysisProgress.status !== 'running' ? (
+            <button type="button" className="ghost-button" onClick={handlePrepareInterview}>
+              면접 질문 준비
+            </button>
           ) : null}
           <button type="button" className="ghost-button" onClick={handleNewAnalysis} disabled={analysisProgress.status === 'running'} aria-disabled={analysisProgress.status === 'running'}>
             새 분석

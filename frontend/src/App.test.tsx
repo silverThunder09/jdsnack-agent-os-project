@@ -417,6 +417,99 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText('기술 선택 이유와 검증 방식을 함께 설명하세요.')).toBeInTheDocument()
   })
 
+  it('분석 결과에서 면접 질문을 준비하면 Gap·누락 키워드를 보내고 근거를 표시한다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
+      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          success: true,
+          data: {
+            questions: [
+              {
+                question: 'Kubernetes 운영 경험이 있나요?',
+                category: 'technical',
+                keypoints: '인접 경험과 학습 계획을 말하세요.',
+                evidence: { type: 'MISSING_KEYWORD', text: 'Kubernetes' },
+              },
+              {
+                question: '테스트 자동화 사례를 설명해 주세요.',
+                category: 'technical',
+                keypoints: '도입 범위와 효과를 말하세요.',
+                evidence: { type: 'GAP', text: '테스트 자동화 사례를 더 드러내면 좋습니다.' },
+              },
+              {
+                question: '협업 개선 경험을 설명해 주세요.',
+                category: 'behavioral',
+                keypoints: '상황과 결과를 말하세요.',
+              },
+            ],
+            strategy: 'Gap 질문부터 준비하세요.',
+            summary: '분석 근거 기반 질문입니다.',
+          },
+        }),
+      )
+
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await screen.findByText('79점')
+
+    await user.click(screen.getByRole('button', { name: '면접 질문 준비' }))
+    expect(screen.getByText(/Gap 1개 · 누락 키워드 1개 반영/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
+
+    expect(await screen.findByText('Kubernetes 운영 경험이 있나요?')).toBeInTheDocument()
+    const interviewCall = vi.mocked(globalThis.fetch).mock.calls.find(([url]) => String(url).includes('/api/interview/preview'))
+    const body = JSON.parse(String(interviewCall?.[1]?.body))
+    expect(body.analysisContext).toEqual({
+      gaps: ['테스트 자동화 사례를 더 드러내면 좋습니다.'],
+      missingKeywords: ['Kubernetes'],
+    })
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
+    expect(headings.indexOf('Kubernetes 운영 경험이 있나요?')).toBeLessThan(headings.indexOf('협업 개선 경험을 설명해 주세요.'))
+    expect(screen.getByText('누락 키워드')).toBeInTheDocument()
+    expect(screen.getByText('Gap 근거')).toBeInTheDocument()
+    expect(screen.getAllByText('답변 포인트')).toHaveLength(3)
+    expect(screen.getByText('상황과 결과를 말하세요.')).toBeInTheDocument()
+  })
+
+  it('JD 적합도 결과가 없으면 분석 근거 없이 기존 방식으로 면접 질문을 생성한다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
+      .mockResolvedValueOnce(analysisPayload({ match: { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: '요청을 처리하지 못했습니다.' } } }))
+      .mockResolvedValueOnce(
+        mockJsonResponse({
+          success: true,
+          data: {
+            questions: [
+              { question: '장애 대응 경험을 설명해 주세요.', category: 'experience', keypoints: '상황과 결과를 말하세요.' },
+            ],
+            strategy: '경험 중심으로 준비하세요.',
+            summary: '질문 세트를 만들었습니다.',
+          },
+        }),
+      )
+
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await screen.findByText(edits[0].improved)
+
+    await user.click(screen.getByRole('button', { name: '모의 면접' }))
+    expect(screen.getByText(/없음 \(이력서·JD 기준으로 생성\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
+
+    expect(await screen.findByText('장애 대응 경험을 설명해 주세요.')).toBeInTheDocument()
+    const interviewCall = vi.mocked(globalThis.fetch).mock.calls.find(([url]) => String(url).includes('/api/interview/preview'))
+    expect(JSON.parse(String(interviewCall?.[1]?.body))).not.toHaveProperty('analysisContext')
+    expect(screen.getByText('답변 포인트')).toBeInTheDocument()
+    expect(screen.queryByText('Gap 근거')).not.toBeInTheDocument()
+  })
+
   it('결과와 마크다운에 AI 품질 점수 없이 분석을 표시하고 인쇄할 수 있다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
