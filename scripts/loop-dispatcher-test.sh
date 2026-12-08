@@ -90,6 +90,31 @@ marker="$(jq -r '.body' <<<"$item" | decode_marker)"
 [ "$(jq -r '.decision.status' <<<"$marker")" = promote_spec ] || fail 'feature marker decision'
 [ "$(jq -r '.decision.candidate.id' <<<"$marker")" = issue-30 ] || fail 'feature candidate id'
 
+# 5b. Separate label events see the same candidate before its new label is visible.
+make_repo none
+set_state '{"issues":[
+  {"number":304,"title":"[Feature] export","labels":["codex-auto"],"state":"open","author":"silverThunder09"},
+  {"number":305,"title":"[Feature] search","labels":["codex-auto"],"state":"open","author":"silverThunder09"},
+  {"number":306,"title":"[Feature] filters","labels":["codex-auto"],"state":"open","author":"silverThunder09"}
+]}'
+[ "$(dispatch --event issues --event-key issues:304 --apply)" = 0 ] || fail 'first promotion exit code'
+grep -Fq '"key":"spec:issue-304"' "$TEST_ROOT/out" || fail 'first promotion must enqueue the oldest candidate'
+[ "$(FAKE_GH_HIDE_QUEUED_ISSUE=1000 dispatch --event issues --event-key issues:305 --apply)" = 0 ] \
+  || fail 'next label event exit code'
+[ "$(jq '[.issues[] | select(.author == "github-actions[bot]")] | length' "$FAKE_GH_STATE")" = 1 ] \
+  || fail 'an unseen queued label must not create a duplicate promotion item'
+grep -Fq '"reason":"spec_work_item_already_exists"' "$TEST_ROOT/out" || fail 'duplicate promotion must return no_action'
+
+# A dispatcher checked out before the promotion merged can still see its completed item.
+set_state "$(jq '(.issues[] | select(.number == 1000)) |= (.state = "closed" | .labels = ["loop:done"])' "$FAKE_GH_STATE")"
+[ "$(dispatch --apply)" = 0 ] || fail 'completed promotion exit code'
+grep -Fq '"reason":"spec_work_item_already_exists"' "$TEST_ROOT/out" || fail 'completed promotion must remain deduplicated'
+
+# An owner can close a failed item to allow a fresh dispatch.
+set_state "$(jq '(.issues[] | select(.number == 1000)).labels = ["loop:failed"]' "$FAKE_GH_STATE")"
+[ "$(dispatch --apply)" = 0 ] || fail 'new promotion after closed failure exit code'
+grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'closed failure must allow a new promotion'
+
 # 6. A running item whose status comment is stale gets one needs-human label.
 make_repo active
 set_state '{"issues":[{"number":40,"title":"[Loop] x","body":"","labels":["loop:running"],"state":"open","author":"github-actions[bot]"}],

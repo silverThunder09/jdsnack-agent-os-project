@@ -9,21 +9,24 @@
 | `POST /api/analysis` JSON | `resumeText`, `jdText`, 선택적인 `jdUrl` |
 | `POST /api/analysis` multipart | `resumeFile`에 PDF·DOCX, JSON 파트 `input`에 `jdText`와 선택적인 `jdUrl` |
 
-- 새 프론트는 `options`를 보내지 않습니다. 구버전 프론트의 요청에 들어 있는 `options`는 읽어도 분석 구성을 바꾸지 않습니다.
-- 유효한 입력은 한도를 한 번 사용합니다. 성공 응답의 `data`는 `resumeText`, `match`, `sentence`를 반환합니다. 각 작업의 `{result, error}` 형식을 유지해 부분 실패를 전달합니다. JD 적합도 결과의 `missingKeywords`가 누락 키워드의 정본입니다. 번들 응답에서 `ats`를 제거합니다.
+- 새 프론트는 `options`를 보내지 않습니다. JSON 본문과 multipart `input`에 있는 구버전 `options`는 무시합니다.
+- 유효한 입력은 한도를 한 번 사용하고 JD 적합도와 문장 첨삭을 각각 한 번 실행합니다. 성공 응답의 `data`는 `resumeText`, `match`, `sentence`를 반환합니다. 각 작업의 `{result, error}` 형식을 유지해 부분 실패를 전달합니다. JD 적합도 결과의 `missingKeywords`가 누락 키워드의 정본입니다. 번들 응답에서 `ats`를 제거합니다.
 - 파일 제출은 직접 API를 호출하는 경우에도 기존 추출·본문 검증을 적용합니다. 파일 확인이 한도 검사나 제출 시 검증을 대신하지 않습니다.
 
 ## 업로드 파일 확인
 
-`POST /api/analysis/resume-file-check`는 로그인 세션과 multipart `resumeFile` 한 개를 받습니다. 파일 종류·크기·텍스트 길이 판단에 `ResumeExtractionService`와 `DiagnoseService`의 기존 규칙을 사용합니다.
+`POST /api/analysis/resume-file-check`는 로그인 세션과 multipart `resumeFile` 한 개를 받습니다. `ResumeExtractionService`로 PDF·DOCX 파일을 최대 10MiB까지 처리하고, `DiagnoseService`로 추출 본문의 양끝 공백을 제거한 뒤 50~10,000자인지 검사합니다. 이 요청에는 JD를 보내지 않습니다.
 
 | 결과 | 응답 |
 |---|---|
 | 추출 본문이 비었거나 최소 길이 미만 | HTTP 200, `data.status`는 `LOW_EXTRACTABLE_TEXT` |
 | 분석 입력으로 사용 가능한 본문 | HTTP 200, `data.status`는 `READY` |
-| 형식·크기·파싱·최대 길이 검증 실패 | 기존 오류 응답. `UNSUPPORTED_FILE_TYPE`, `FILE_TEXT_EXTRACTION_FAILED`, `TEXT_TOO_LONG` 등을 해당 원인에 맞게 반환 |
+| 지원하지 않는 파일 형식 | HTTP 400, `UNSUPPORTED_FILE_TYPE` |
+| 파일 누락·빈 파일·크기 초과·파싱 실패 | HTTP 400, `FILE_TEXT_EXTRACTION_FAILED` |
+| 추출 본문 길이 초과 | HTTP 400, `TEXT_TOO_LONG` |
+| 로그인 세션 없음 | HTTP 401, `AUTHENTICATION_REQUIRED` |
 
-응답에는 검사 상태만 담습니다. 파일은 현재 요청 안에서만 처리하며, 파일 확인에서는 AI 제공자 호출·한도 차감·분석 이력 쓰기가 발생하지 않습니다.
+검사 성공 시 `data`에는 `status`만 담고, 오류는 공통 응답 봉투의 `error`에 담습니다. `Cache-Control: no-store`를 사용합니다. 파일은 현재 요청 안에서만 처리하며, 파일 확인에서는 AI 제공자 호출·한도 차감·분석 이력 쓰기가 발생하지 않습니다.
 
 ## 이전 이력과 관리자 조회
 

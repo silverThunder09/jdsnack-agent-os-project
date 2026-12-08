@@ -5,6 +5,8 @@ import com.jdsnack.common.ErrorCode;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.UnsupportedFileFormatException;
+import org.apache.poi.ooxml.POIXMLException;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,7 +30,7 @@ public class ResumeExtractionService {
                 case DOCX -> extractDocxText(resumeFile);
                 case TEXT -> throw new ApiException(ErrorCode.UNSUPPORTED_FILE_TYPE);
             };
-        } catch (IOException exception) {
+        } catch (IOException | UnsupportedFileFormatException | POIXMLException exception) {
             throw new ApiException(ErrorCode.FILE_TEXT_EXTRACTION_FAILED);
         }
     }

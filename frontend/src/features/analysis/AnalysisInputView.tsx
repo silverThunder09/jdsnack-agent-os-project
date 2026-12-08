@@ -1,7 +1,8 @@
 import type { ChangeEvent, Dispatch, DragEvent, SetStateAction } from 'react'
 import { useEffect, useRef } from 'react'
 import type { JdFetchState } from '../../hooks/useMatchPreview'
-import { ACCURACY_TIPS, ANALYSIS_FLOW_STEPS, ANALYSIS_OPTIONS, type AnalysisFlowStep, type AnalysisInputStep, type AnalysisOptionKey, type JdTab, type ResumeInputTab, formatFileSize, JD_MAX_LENGTH, getAnalysisReadiness, getStepError } from './analysisUtils'
+import type { AnalysisInputStep, AnalysisReadiness, JdTab, ResumeInputTab } from './analysisUtils'
+import { ACCURACY_TIPS, ANALYSIS_FLOW_STEPS, formatFileSize, JD_MAX_LENGTH } from './analysisUtils'
 import { AnalysisStepper } from './AnalysisStepper'
 import { UiIcon } from '../../components/UiIcon'
 
@@ -16,12 +17,11 @@ interface AnalysisInputViewProps {
   resumeText: string
   setResumeText: (value: string) => void
   resumeFile: File | null
+  isCheckingResumeFile: boolean
   isDragging: boolean
   setIsDragging: Dispatch<SetStateAction<boolean>>
-  options: Record<AnalysisOptionKey, boolean>
+  readiness: AnalysisReadiness
   formError: string
-  prevalidationReasons: string[]
-  canStart: boolean
   isFetchingJd: boolean
   jdFetchState: JdFetchState
   handleJdUrlChange: (value: string) => void
@@ -30,40 +30,20 @@ interface AnalysisInputViewProps {
   handleFileInput: (event: ChangeEvent<HTMLInputElement>) => void
   handleDrop: (event: DragEvent<HTMLDivElement>) => void
   setFile: (file: File | null) => void
-  toggleOption: (key: AnalysisOptionKey) => void
   handleStartAnalysis: () => Promise<void>
   handleResetInput: () => void
   inputStep: AnalysisInputStep
-  handleNextStep: () => void
-  handlePrevStep: () => void
   handleSelectStep: (step: AnalysisInputStep) => void
 }
 
 export function AnalysisInputView(props: AnalysisInputViewProps) {
-  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput, inputStep, handleNextStep, handlePrevStep, handleSelectStep } = props
-  const selectedOptions = ANALYSIS_OPTIONS.filter((option) => options[option.key])
-  const selectedCount = selectedOptions.length
-  const readiness = getAnalysisReadiness({
-    resumeFile: resumeInputTab === 'file' ? resumeFile : null,
-    resumeText: resumeInputTab === 'text' ? resumeText : '',
-    jdText,
-    selectedOptionCount: selectedCount,
-  })
+  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep } = props
+  const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
   const steps = [
     { label: '채용 공고 입력', ready: !readiness.jd },
     { label: '이력서 입력', ready: !readiness.resume },
-    { label: '분석 항목 선택', ready: !readiness.options },
   ]
   const readyCount = steps.filter((step) => step.ready).length
-  const isInputStepValid = (step: AnalysisInputStep) => !getStepError(step, readiness)
-  const canSelectStep = (step: AnalysisFlowStep) => {
-    if (step === 4) return false
-    if (step < inputStep) return true
-    for (let previous = 1; previous < step; previous += 1) {
-      if (!isInputStepValid(previous as AnalysisInputStep)) return false
-    }
-    return true
-  }
   const stepLabel = ANALYSIS_FLOW_STEPS.find((item) => item.step === inputStep)?.label ?? ''
 
   // 단계가 바뀌면 새 단계 제목으로 포커스를 옮겨 키보드·스크린리더 사용자가 위치를 잃지 않게 한다.
@@ -75,10 +55,6 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
     stepHeadingRef.current?.focus()
   }, [inputStep])
 
-  const jdSourceLabel = jdUrl.trim() && jdFetchState.status === 'fetched' ? '링크에서 불러온 본문' : '직접 입력한 본문'
-  const resumeSummary = resumeInputTab === 'file'
-    ? (resumeFile ? `${resumeFile.name} · ${formatFileSize(resumeFile.size)}` : '파일 없음')
-    : `텍스트 입력 · ${resumeText.trim().length.toLocaleString()}자`
   // 수집 성공 문구는 단계형 화면 기준으로 다시 안내한다(본문 확인·수정은 붙여넣기 탭에서).
   const jdFetchMessage = jdFetchState.status === 'fetched'
     ? `${jdFetchState.title}.${jdFetchState.message.includes('OCR') ? ' 이미지형 공고를 OCR로 인식했으니 인식 결과를 확인해 주세요.' : ''}`
@@ -99,9 +75,9 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
 
       <AnalysisStepper
         currentStep={inputStep}
-        isStepDone={(step) => step !== 4 && ([1, 2, 3] as const).filter((previous) => previous <= step).every(isInputStepValid)}
-        canSelectStep={canSelectStep}
-        onSelectStep={(step) => { if (step !== 4) handleSelectStep(step) }}
+        isStepDone={(step) => step === 1 ? !readiness.jd : !readiness.jd && !readiness.resume}
+        canSelectStep={(step) => step === 1 || (!readiness.jd && !isFetchingJd)}
+        onSelectStep={handleSelectStep}
       />
 
       <div className="start-layout">
@@ -232,7 +208,7 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
                   <p className="dropzone__hint">PDF, DOCX · 최대 10MB</p>
                 </div>
                 <label className="file-select-button">파일 선택
-                  <input id="resume-file" className="sr-only" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleFileInput} />
+                  <input id="resume-file" className="sr-only" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleFileInput} aria-describedby="resume-file-feedback" aria-invalid={hasFileError || undefined} />
                 </label>
               </div>
             )}
@@ -248,92 +224,34 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
               </div>
             ) : null}
             {stepError}
-          </section>
-          ) : null}
-
-          {inputStep === 3 ? (
-          <section className="step-card" aria-label="분석 옵션 선택">
-            <h2 className="step-card__title" ref={stepHeadingRef} tabIndex={-1}>
-              <span className="step-badge">03</span> 분석 옵션 선택
-              <span className="step-card__count">{selectedCount}개 선택됨</span>
-            </h2>
-            <p className="step-card__desc">필요한 분석 항목을 선택하세요. 선택한 항목에 따라 분석 결과가 제공됩니다.</p>
-            <div className="option-grid">
-              {ANALYSIS_OPTIONS.map((option) => (
-                <label
-                  key={option.key}
-                  className={`option-card${options[option.key] ? ' option-card--checked' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={options[option.key]}
-                    onChange={() => toggleOption(option.key)}
-                  />
-                  <span className="option-card__body">
-                    <span className="option-card__title">
-                      {option.label}
-                      {option.recommended ? <span className="option-tag option-tag--rec">추천</span> : null}
-                      {!option.enabled ? <span className="option-tag option-tag--soon">준비중</span> : null}
-                    </span>
-                    <span className="option-card__desc">{option.description}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-
-            <section className="confirm-summary" aria-label="입력 내용 확인">
-              <h3>입력 내용 확인</h3>
-              <dl>
-                <div className="confirm-summary__row">
-                  <dt>채용 공고</dt>
-                  <dd>{jdSourceLabel} · {trimmedJd.length.toLocaleString()}자</dd>
-                  <button type="button" className="text-button" aria-label="채용 공고 수정" onClick={() => handleSelectStep(1)}>수정</button>
-                </div>
-                <div className="confirm-summary__row">
-                  <dt>이력서</dt>
-                  <dd>{resumeSummary}</dd>
-                  <button type="button" className="text-button" aria-label="이력서 수정" onClick={() => handleSelectStep(2)}>수정</button>
-                </div>
-                <div className="confirm-summary__row">
-                  <dt>분석 항목</dt>
-                  <dd>{selectedCount > 0 ? selectedOptions.map((option) => option.label).join(', ') : '선택한 항목 없음'}</dd>
-                </div>
-              </dl>
-            </section>
-
-            {stepError}
-            {!canStart ? (
-              <div className="gate-reasons" role="status" aria-live="polite">
-                <p>분석 시작 전 확인이 필요합니다.</p>
-                <ul>
-                  {prevalidationReasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
+            {resumeInputTab === 'file' ? (
+              <div id="resume-file-feedback" role="status">
+                {readiness.resume && <p className={hasFileError ? 'form-error' : 'field-help'}>{readiness.resume}</p>}
               </div>
+            ) : !formError && readiness.resume ? (
+              <p className="field-help" role="status">{readiness.resume}</p>
             ) : null}
           </section>
           ) : null}
 
           <div className="step-nav" aria-label={`${stepLabel} 단계 이동`} role="group">
             {inputStep > 1 ? (
-              <button type="button" className="ghost-button step-nav__prev" onClick={handlePrevStep}>
+              <button type="button" className="ghost-button step-nav__prev" onClick={() => handleSelectStep(1)}>
                 ← 이전
               </button>
             ) : null}
-            {inputStep < 3 ? (
-              <button type="button" className="cta-button step-nav__next" onClick={handleNextStep} disabled={inputStep === 1 && isFetchingJd}>
+            {inputStep === 1 ? (
+              <button type="button" className="cta-button step-nav__next" onClick={() => handleSelectStep(2)} disabled={isFetchingJd}>
                 다음 →
               </button>
             ) : (
               <button
                 type="button"
                 className="cta-button step-nav__next"
-                disabled={!canStart}
-                aria-disabled={!canStart}
+                disabled={Boolean(readiness.jd || readiness.resume)}
                 onClick={handleStartAnalysis}
               >
-                {'분석 시작하기 →'}
+                분석 시작하기 →
               </button>
             )}
           </div>
@@ -343,9 +261,9 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
           <section className="rail-card readiness-card" aria-label="분석 준비">
             <div className="readiness-card__header">
               <h2>분석 준비</h2>
-              <span role="status">{readyCount} / 3 완료</span>
+              <span role="status">{readyCount} / {steps.length} 완료</span>
             </div>
-            <progress className="readiness-progress" aria-label="입력 준비 상태" value={readyCount} max={3} />
+            <progress className="readiness-progress" aria-label="입력 준비 상태" value={readyCount} max={steps.length} />
             <ul className="readiness-list">
               {steps.map((step) => (
                 <li key={step.label} className={step.ready ? 'readiness-list__done' : ''}>

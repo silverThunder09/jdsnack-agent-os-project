@@ -7,39 +7,26 @@ import { useInterviewPreview } from './hooks/useInterviewPreview'
 import { useMatchPreview } from './hooks/useMatchPreview'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
+import { useResumeFileCheck } from './hooks/useResumeFileCheck'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
-import { AnalysisStepper } from './features/analysis/AnalysisStepper'
 import { InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
 import { ApiContractError, analyzeResume } from './services/api'
 import {
-  ANALYSIS_OPTIONS,
-  ANALYSIS_OPTION_REQUIRED_MESSAGE,
-  DEFAULT_OPTIONS,
-  RESUME_REQUIRED_MESSAGE,
-  UNSUPPORTED_RESUME_FILE_MESSAGE,
   buildResultMarkdown,
   buildAnalysisHistoryMarkdown,
   analysisHistoryExportFileName,
-  clearSavedOptions,
   getAnalysisReadiness,
-  getFirstInvalidStep,
-  getPrevalidationReasons,
-  getStepError,
-  inferResumeMode,
-  loadSavedOptions,
-  saveOptions,
   todayStamp,
   type AnalysisInputStep,
-  type AnalysisOptionKey,
   type AnalysisPhase,
   type JdTab,
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
-import { getAnalysisTaskKeys } from './features/analysis/analysisProgressState'
+import { ANALYSIS_FEATURE_TASK_KEYS, type AnalysisTaskKey } from './features/analysis/analysisProgressState'
 import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, ResultState } from './types/diagnosis'
 import './App.css'
 
@@ -117,14 +104,9 @@ function AuthenticatedApp() {
   const [resumeInputTab, setResumeInputTab] = useState<ResumeInputTab>('file')
   const [resumeText, setResumeText] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
+  const { fileCheck, checkFile } = useResumeFileCheck()
   const [isDragging, setIsDragging] = useState(false)
-  const [options, setOptions] = useState<Record<AnalysisOptionKey, boolean>>(
-    () => loadSavedOptions() ?? { ...DEFAULT_OPTIONS },
-  )
   const [formError, setFormError] = useState('')
-  const [submittedOptions, setSubmittedOptions] = useState<Record<AnalysisOptionKey, boolean>>({
-    jdMatch: false, ats: false, sentence: false, keyword: false,
-  })
   const [jobTitle, setJobTitle] = useState('')
   const resultRef = useRef<HTMLElement>(null)
 
@@ -142,7 +124,7 @@ function AuthenticatedApp() {
     matchForInterview && (matchForInterview.gaps.length > 0 || matchForInterview.missingKeywords.length > 0)
       ? { gaps: matchForInterview.gaps, missingKeywords: matchForInterview.missingKeywords }
       : undefined
-  const resultFor = (key: 'match' | 'ats' | 'sentence'): ResultState => {
+  const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
     const task = analysisProgress.tasks[key]
     if (task?.status === 'failed' || task?.status === 'skipped') {
       return { status: 'error', title: '분석을 완료하지 못했습니다', message: task.message ?? '', code: task.code }
@@ -151,48 +133,35 @@ function AuthenticatedApp() {
     return { status: 'loading', title: '분석 결과를 기다리고 있습니다', message: '' }
   }
   const previewResult = { ...resultFor('match'), matchPreview: analysisResult?.match?.result ?? undefined }
-  const atsResult = { ...resultFor('ats'), atsPreview: analysisResult?.ats?.result ?? undefined }
   const sentenceResult = { ...resultFor('sentence'), sentencePreview: analysisResult?.sentence?.result ?? undefined }
-  const selectedOptionKeys = ANALYSIS_OPTIONS.filter((option) => options[option.key]).map((option) => option.key)
-  const readinessInput = { resumeFile: resumeInputTab === 'file' ? resumeFile : null, resumeText: resumeInputTab === 'text' ? resumeText : '', jdText, selectedOptionCount: selectedOptionKeys.length }
-  const readiness = getAnalysisReadiness(readinessInput)
-  const prevalidationReasons = getPrevalidationReasons(readinessInput)
-  const canStart = prevalidationReasons.length === 0
+
+  const readiness = getAnalysisReadiness({
+    jdText,
+    resumeFile: resumeInputTab === 'file' ? resumeFile : null,
+    resumeText: resumeInputTab === 'text' ? resumeText : '',
+  })
+  const isCheckingResumeFile = resumeInputTab === 'file' && fileCheck.status === 'checking'
+  if (resumeInputTab === 'file' && fileCheck.message) readiness.resume = fileCheck.message
 
   useEffect(() => {
     if (analysisPhase === 'result') resultRef.current?.focus()
   }, [analysisPhase])
 
-  useEffect(() => {
-    try {
-      saveOptions(options)
-    } catch {
-      // localStorage 비가용 시 무시
-    }
-  }, [options])
-
   const handleResetInput = () => {
     setJdText('')
     setJdUrl('')
     setResumeText('')
-    setResumeFile(null)
+    setFile(null)
     setResumeInputTab('file')
-    setOptions({ ...DEFAULT_OPTIONS })
     setFormError('')
     setInputStep(1)
-    try {
-      clearSavedOptions()
-    } catch {
-      // localStorage 비가용 시 무시
-    }
   }
 
   const handleExportResult = () => {
     const match = previewResult.matchPreview
-    const ats = atsResult.atsPreview
     const sentence = sentenceResult.sentencePreview
-    if (!match && !ats && !sentence) return
-    const blob = new Blob([buildResultMarkdown(match, sentence, ats, submittedOptions)], { type: 'text/markdown;charset=utf-8' })
+    if (!match && !sentence) return
+    const blob = new Blob([buildResultMarkdown(match, sentence)], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -221,36 +190,33 @@ function AuthenticatedApp() {
   const handleJdUrlChange = (value: string) => { setJdUrl(value); setFormError('') }
   const handleJdTextChange = (value: string) => { setJdText(value); setFormError('') }
   const handleJdFetch = async () => { await fetchJd(jdUrl, { onFetched: (fetched) => setJdText(fetched.jdText) }) }
-  const setFile = (file: File | null) => { setResumeFile(file); setFormError('') }
-  const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => setFile(event.target.files?.[0] ?? null)
+  const setFile = (file: File | null) => {
+    setResumeFile(file)
+    setFormError('')
+    checkFile(file)
+  }
+  const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => {
+    setFile(event.currentTarget.files?.[0] ?? null)
+    event.currentTarget.value = ''
+  }
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     setIsDragging(false)
     const dropped = event.dataTransfer.files?.[0]
     if (dropped) setFile(dropped)
   }
-  const toggleOption = (key: AnalysisOptionKey) => { setOptions((current) => ({ ...current, [key]: !current[key] })); setFormError('') }
   const handleResumeTextChange = (value: string) => { setResumeText(value); setFormError('') }
-  const handleResumeInputTabChange = (tab: ResumeInputTab) => { setResumeInputTab(tab); setFormError('') }
+  const handleResumeInputTabChange = (tab: ResumeInputTab) => {
+    if (tab === resumeInputTab) return
+    setResumeInputTab(tab)
+    setFormError('')
+    checkFile(tab === 'file' ? resumeFile : null)
+  }
 
-  // 다음 단계 진입은 기존 시작 전 검증 규칙(getAnalysisReadiness)을 단계별로 재사용한다.
-  const handleNextStep = () => {
-    if (inputStep === 3) return
-    const error = getStepError(inputStep, readiness)
-    if (error) { setFormError(error); return }
-    setFormError('')
-    setInputStep((inputStep + 1) as AnalysisInputStep)
-  }
-  const handlePrevStep = () => {
-    setFormError('')
-    setInputStep((current) => (current > 1 ? (current - 1) as AnalysisInputStep : current))
-  }
   const handleSelectStep = (step: AnalysisInputStep) => {
-    if (step > inputStep) {
-      for (let previous = inputStep; previous < step; previous += 1) {
-        const error = getStepError(previous as AnalysisInputStep, readiness)
-        if (error) { setInputStep(previous as AnalysisInputStep); setFormError(error); return }
-      }
+    if (step === 2 && readiness.jd) {
+      setFormError(readiness.jd)
+      return
     }
     setFormError('')
     setInputStep(step)
@@ -258,33 +224,28 @@ function AuthenticatedApp() {
 
   const handleStartAnalysis = async () => {
     if (analysisRunStarted.current || analysisProgress.status === 'running') return
-    if (resumeInputTab === 'file' && !resumeFile) { setInputStep(2); setFormError(RESUME_REQUIRED_MESSAGE); return }
-    const mode = resumeFile ? inferResumeMode(resumeFile) : null
-    if (resumeInputTab === 'file' && !mode) { setInputStep(2); setFormError(UNSUPPORTED_RESUME_FILE_MESSAGE); return }
-    if (prevalidationReasons.length > 0) {
-      setInputStep(getFirstInvalidStep(readiness) ?? 3)
-      setFormError(prevalidationReasons[0] ?? ANALYSIS_OPTION_REQUIRED_MESSAGE)
+    const inputError = readiness.jd ?? readiness.resume
+    if (inputError) {
+      setInputStep(readiness.jd ? 1 : 2)
+      setFormError(inputError)
       return
     }
 
     setFormError('')
     analysisRunStarted.current = true
-    setSubmittedOptions({ ...options })
     setAnalysisResult(null)
-    const runId = startAnalysisProgress(options)
-    const featureKeys = getAnalysisTaskKeys(options).filter((key) => key !== 'resume')
+    const runId = startAnalysisProgress()
     setAnalysisPhase('result')
     updateAnalysisTask(runId, 'resume', 'running')
     try {
       const response = await analyzeResume({
         jdText: trimmedJd,
-        jdUrl: jdUrl.trim(),
-        options,
+        ...(jdUrl.trim() ? { jdUrl: jdUrl.trim() } : {}),
         ...(resumeInputTab === 'text' ? { resumeText } : {}),
       }, resumeInputTab === 'file' ? resumeFile : null)
       setAnalysisResult(response)
       updateAnalysisTask(runId, 'resume', 'succeeded')
-      for (const key of featureKeys) {
+      for (const key of ANALYSIS_FEATURE_TASK_KEYS) {
         const task = response[key]
         updateAnalysisTask(runId, key, task?.result ? 'succeeded' : 'failed', {
           code: task?.error?.code,
@@ -297,7 +258,7 @@ function AuthenticatedApp() {
         ? quotaExceededMessage(error)
         : (code && ANALYSIS_ERROR_GUIDANCE[code]) || (error instanceof Error ? error.message : '이력서를 분석하지 못했습니다.')
       updateAnalysisTask(runId, 'resume', 'failed', { message, code })
-      for (const key of featureKeys) {
+      for (const key of ANALYSIS_FEATURE_TASK_KEYS) {
         updateAnalysisTask(runId, key, 'skipped', { message: '이력서 분석이 완료되지 않아 실행하지 못했습니다.' })
       }
     }
@@ -309,7 +270,7 @@ function AuthenticatedApp() {
     setFormError('')
     setAnalysisResult(null)
     setResumeText('')
-    setResumeFile(null)
+    setFile(null)
     analysisRunStarted.current = false
     resetAnalysisProgress()
   }
@@ -340,11 +301,10 @@ function AuthenticatedApp() {
     >
       {currentView === 'home' ? (
         analysisPhase === 'input' ? (
-        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isDragging, setIsDragging, options, formError, prevalidationReasons, canStart, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, toggleOption, handleStartAnalysis, handleResetInput, inputStep, handleNextStep, handlePrevStep, handleSelectStep }} />
+        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep }} />
         ) : (
           <div className="analysis-flow-result">
-            <AnalysisStepper currentStep={4} isStepDone={(step) => step < 4} />
-            <AnalysisResultView {...{ submittedOptions, previewResult, atsResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress, handlePrepareInterview: hasResumeSource ? handlePrepareInterview : undefined }} />
+            <AnalysisResultView {...{ previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress, handlePrepareInterview: hasResumeSource ? handlePrepareInterview : undefined }} />
           </div>
         )
       ) : currentView === 'admin' ? (

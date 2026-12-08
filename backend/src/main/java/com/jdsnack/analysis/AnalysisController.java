@@ -35,4 +35,12 @@ public class AnalysisController {
     ) {
         return ApiResponse.success(analysisService.analyzeFile(userId, request, file));
     }
+
+    @PostMapping(value = "/api/analysis/resume-file-check", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<ResumeFileCheckResponse> checkResumeFile(
+            @SessionAttribute(GoogleAuthService.SESSION_USER_ID) String userId,
+            @RequestPart(value = "resumeFile", required = false) MultipartFile file
+    ) {
+        return ApiResponse.success(analysisService.checkResumeFile(file));
+    }
 }

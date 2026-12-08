@@ -41,6 +41,20 @@ assert_contains() {
   fi
 }
 
+assert_not_contains() {
+  local file="$1"
+  local pattern="$2"
+  local message="$3"
+
+  if grep -q "$pattern" "$file"; then
+    echo "Smoke assertion failed: ${message}"
+    echo "--- response ---"
+    cat "$file"
+    echo "---------------"
+    return 1
+  fi
+}
+
 build_resume_json_payload() {
   printf '%s' "$1" | python3 -c '
 import json
@@ -314,12 +328,13 @@ run_unknown_fixture_check() {
 run_transient_analysis_check() {
   python3 -c 'import json, sys; print(json.dumps({
     "resumeText": sys.argv[1],
-    "jdText": "Experience building and operating Spring Boot REST APIs with automated validation and deployment tests.",
-    "options": {"ats": True}
+    "jdText": "Experience building and operating Spring Boot REST APIs with automated validation and deployment tests."
   }))' "${VALID_RESUME_TEXT}" |
     curl -fsS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis" \
       -H 'Content-Type: application/json' --data-binary @- >/tmp/jdsnack-analysis.json
-  assert_contains /tmp/jdsnack-analysis.json '"atsScore":' "transient analysis must return the selected result"
+  assert_contains /tmp/jdsnack-analysis.json '"matchingScore":' "transient analysis must return the JD match result"
+  assert_contains /tmp/jdsnack-analysis.json '"edits":' "transient analysis must return the sentence edit result"
+  assert_not_contains /tmp/jdsnack-analysis.json '"atsScore":' "transient analysis must not run ATS"
 
   local status
   status="$(curl -sS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis-histories" \
