@@ -2,8 +2,7 @@ import type { RefObject } from 'react'
 import { AnalysisPanel, KeywordList, SummaryCard } from './AnalysisPanels'
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
-import { AnalysisQualityCard } from './AnalysisQualityCard'
-import type { AnalysisQualityResult, ResultState } from '../../types/diagnosis'
+import type { ResultState } from '../../types/diagnosis'
 
 interface AnalysisResultViewProps {
   previewResult: ResultState
@@ -13,11 +12,10 @@ interface AnalysisResultViewProps {
   handlePrintResult: () => void
   handleNewAnalysis: () => void
   analysisProgress: AnalysisProgressState
-  analysisQuality?: AnalysisQualityResult | null
 }
 
 export function AnalysisResultView(props: AnalysisResultViewProps) {
-  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, analysisProgress, analysisQuality } = props
+  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, analysisProgress } = props
   return (
     <section className="result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
       <header className="result-page__head">
@@ -54,8 +52,6 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
       ) : null}
 
       <AnalysisProgress state={analysisProgress} />
-
-      {analysisQuality ? <AnalysisQualityCard quality={analysisQuality} /> : null}
 
       <div className="preview-grid">
         <AnalysisPanel

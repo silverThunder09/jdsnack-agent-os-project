@@ -12,3 +12,5 @@
 T1의 화면·인쇄 브라우저 검증 상태는 [추적성](traceability.md)에 기록합니다.
 
 T2의 AC-04는 Vitest, 실제 파일 API 검증, Playwright 브라우저 검증을 통과했습니다. [추적성](traceability.md)
+
+T3의 AC-07~AC-08은 Vitest·백엔드 테스트와 fixture API로 확인했습니다. 현재 변경의 브라우저 실행과 Compose 스모크는 실행 환경에서 차단됐습니다. [추적성](traceability.md)

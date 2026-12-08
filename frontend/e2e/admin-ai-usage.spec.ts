@@ -28,7 +28,7 @@ async function mockAdminFlow(page: Page, role: 'USER' | 'ADMIN') {
       })),
     },
   } : forbidden))
-  await page.route('**/api/admin/ai-usage/calls*', (route) => route.fulfill({
+  await page.route('**/api/admin/ai-usage/calls*', (route) => route.fulfill(role === 'ADMIN' ? {
     json: {
       success: true,
       data: {
@@ -40,7 +40,7 @@ async function mockAdminFlow(page: Page, role: 'USER' | 'ADMIN') {
         page: 0, size: 50, totalCount: 1,
       },
     },
-  }))
+  } : forbidden))
 }
 
 test('관리자는 메뉴로 AI 비용 대시보드에 들어간다', async ({ page }) => {
@@ -53,6 +53,7 @@ test('관리자는 메뉴로 AI 비용 대시보드에 들어간다', async ({ p
   await expect(page.getByRole('heading', { name: 'AI 비용·호출 로그' })).toBeVisible()
   await expect(page.getByRole('strong').filter({ hasText: '$0.4567' })).toBeVisible()
   await expect(page.getByText('실패 TIMEOUT')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toContainText('표시할 AI 품질 평가 데이터가 없습니다.')
 })
 
 test('모바일 375px에서 관리자 화면이 가로로 넘치지 않는다', async ({ page }) => {
@@ -74,4 +75,16 @@ test('일반 사용자는 관리자 메뉴가 없고 주소로 들어오면 권�
 
   await page.goto('/admin/ai-usage')
   await expect(page.getByRole('heading', { name: '관리자 권한이 필요합니다' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toHaveCount(0)
+})
+
+test('비로그인 상태로 관리자 주소에 들어오면 로그인 안내만 보인다', async ({ page }) => {
+  await page.route('**/api/auth/session', (route) => route.fulfill({
+    json: { success: true, data: { authenticated: false, user: null } },
+  }))
+
+  await page.goto('/admin/ai-usage')
+  await expect(page.getByRole('button', { name: '로그인하고 분석 시작하기' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'AI 비용·호출 로그' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toHaveCount(0)
 })
