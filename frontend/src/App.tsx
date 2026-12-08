@@ -7,6 +7,7 @@ import { useInterviewPreview } from './hooks/useInterviewPreview'
 import { useMatchPreview } from './hooks/useMatchPreview'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
+import { useResumeFileCheck } from './hooks/useResumeFileCheck'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { InterviewWorkspace } from './features/analysis/InterviewWorkspace'
@@ -103,6 +104,7 @@ function AuthenticatedApp() {
   const [resumeInputTab, setResumeInputTab] = useState<ResumeInputTab>('file')
   const [resumeText, setResumeText] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
+  const { fileCheck, checkFile } = useResumeFileCheck()
   const [isDragging, setIsDragging] = useState(false)
   const [formError, setFormError] = useState('')
   const [jobTitle, setJobTitle] = useState('')
@@ -133,6 +135,8 @@ function AuthenticatedApp() {
     resumeFile: resumeInputTab === 'file' ? resumeFile : null,
     resumeText: resumeInputTab === 'text' ? resumeText : '',
   })
+  const isCheckingResumeFile = resumeInputTab === 'file' && fileCheck.status === 'checking'
+  if (resumeInputTab === 'file' && fileCheck.message) readiness.resume = fileCheck.message
 
   useEffect(() => {
     if (analysisPhase === 'result') resultRef.current?.focus()
@@ -142,7 +146,7 @@ function AuthenticatedApp() {
     setJdText('')
     setJdUrl('')
     setResumeText('')
-    setResumeFile(null)
+    setFile(null)
     setResumeInputTab('file')
     setFormError('')
     setInputStep(1)
@@ -181,8 +185,15 @@ function AuthenticatedApp() {
   const handleJdUrlChange = (value: string) => { setJdUrl(value); setFormError('') }
   const handleJdTextChange = (value: string) => { setJdText(value); setFormError('') }
   const handleJdFetch = async () => { await fetchJd(jdUrl, { onFetched: (fetched) => setJdText(fetched.jdText) }) }
-  const setFile = (file: File | null) => { setResumeFile(file); setFormError('') }
-  const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => setFile(event.target.files?.[0] ?? null)
+  const setFile = (file: File | null) => {
+    setResumeFile(file)
+    setFormError('')
+    checkFile(file)
+  }
+  const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => {
+    setFile(event.currentTarget.files?.[0] ?? null)
+    event.currentTarget.value = ''
+  }
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     setIsDragging(false)
@@ -190,7 +201,12 @@ function AuthenticatedApp() {
     if (dropped) setFile(dropped)
   }
   const handleResumeTextChange = (value: string) => { setResumeText(value); setFormError('') }
-  const handleResumeInputTabChange = (tab: ResumeInputTab) => { setResumeInputTab(tab); setFormError('') }
+  const handleResumeInputTabChange = (tab: ResumeInputTab) => {
+    if (tab === resumeInputTab) return
+    setResumeInputTab(tab)
+    setFormError('')
+    checkFile(tab === 'file' ? resumeFile : null)
+  }
 
   const handleSelectStep = (step: AnalysisInputStep) => {
     if (step === 2 && readiness.jd) {
@@ -249,7 +265,7 @@ function AuthenticatedApp() {
     setFormError('')
     setAnalysisResult(null)
     setResumeText('')
-    setResumeFile(null)
+    setFile(null)
     analysisRunStarted.current = false
     resetAnalysisProgress()
   }
@@ -270,7 +286,7 @@ function AuthenticatedApp() {
     >
       {currentView === 'home' ? (
         analysisPhase === 'input' ? (
-        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep }} />
+        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep }} />
         ) : (
           <div className="analysis-flow-result">
             <AnalysisResultView {...{ previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress }} />

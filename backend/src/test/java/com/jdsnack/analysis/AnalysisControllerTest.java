@@ -30,7 +30,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static com.jdsnack.analysis.AnalysisHistoryTestSupport.*;
+import static com.jdsnack.diagnose.ResumeExtractionService.MAX_FILE_SIZE_BYTES;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
@@ -46,7 +48,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AnalysisControllerTest {
 
     private static final String ANALYSIS_PATH = "/api/analysis";
+    private static final String FILE_CHECK_PATH = ANALYSIS_PATH + "/resume-file-check";
     private static final String HISTORY_PATH = "/api/analysis-histories";
+    private static final String DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
@@ -89,12 +93,7 @@ class AnalysisControllerTest {
     @ValueSource(booleans = {false, true})
     void multipartAnalysisRunsBothTasks(boolean pdf) throws Exception {
         when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
-        var file = pdf
-                ? new MockMultipartFile("resumeFile", "resume.pdf", "application/pdf",
-                        TestResumeSamples.createPdfBytes(RESUME_TEXT))
-                : new MockMultipartFile("resumeFile", "resume.docx",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        TestResumeSamples.createDocxBytes(RESUME_TEXT));
+        var file = resumeFile(pdf, RESUME_TEXT);
         var request = new MockMultipartFile("input", "input.json", MediaType.APPLICATION_JSON_VALUE,
                 "{\"jdText\":\"%s\"}".formatted(JD_TEXT).getBytes(StandardCharsets.UTF_8));
 
@@ -105,6 +104,47 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
         verifyDefaultAnalysis();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void checksActualExtractedTextLengthAndReturnsStatusOnly(boolean pdf) throws Exception {
+        for (int length : new int[]{0, 49, 50}) {
+            var file = resumeFile(pdf, "a".repeat(length));
+            mockMvc.perform(multipart(FILE_CHECK_PATH).file(file).session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.data", aMapWithSize(1)))
+                    .andExpect(jsonPath("$.data.status").value(length < 50 ? "LOW_EXTRACTABLE_TEXT" : "READY"));
+        }
+        assertUnusedAnalysis();
+    }
+
+    @Test
+    void fileCheckPreservesValidationErrors() throws Exception {
+        byte[] corrupt = "not a valid resume".getBytes(StandardCharsets.UTF_8);
+        assertFileCheckError(new MockMultipartFile("resumeFile", "resume.txt", "text/plain", corrupt),
+                ErrorCode.UNSUPPORTED_FILE_TYPE);
+        assertFileCheckError(new MockMultipartFile("resumeFile", "resume.pdf", "application/pdf", corrupt),
+                ErrorCode.FILE_TEXT_EXTRACTION_FAILED);
+        assertFileCheckError(new MockMultipartFile("resumeFile", "resume.docx", DOCX_CONTENT_TYPE, corrupt),
+                ErrorCode.FILE_TEXT_EXTRACTION_FAILED);
+        assertFileCheckError(new MockMultipartFile("resumeFile", "resume.pdf", "application/pdf",
+                new byte[(int) MAX_FILE_SIZE_BYTES + 1]), ErrorCode.FILE_TEXT_EXTRACTION_FAILED);
+        assertFileCheckError(resumeFile(false, "a".repeat(10_001)), ErrorCode.TEXT_TOO_LONG);
+
+        mockMvc.perform(multipart(FILE_CHECK_PATH).session(session))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("FILE_TEXT_EXTRACTION_FAILED"));
+        assertUnusedAnalysis();
+    }
+
+    @Test
+    void fileCheckRequiresLogin() throws Exception {
+        mockMvc.perform(multipart(FILE_CHECK_PATH).file(resumeFile(true, RESUME_TEXT)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_REQUIRED"));
+        assertUnusedAnalysis();
     }
 
     @ParameterizedTest
@@ -250,6 +290,26 @@ class AnalysisControllerTest {
         return """
                 {"resumeText":"%s","jdText":"%s"}
                 """.formatted(resume, JD_TEXT);
+    }
+
+    private MockMultipartFile resumeFile(boolean pdf, String text) throws Exception {
+        return pdf
+                ? new MockMultipartFile("resumeFile", "resume.pdf", "application/pdf",
+                        TestResumeSamples.createPdfBytes(text))
+                : new MockMultipartFile("resumeFile", "resume.docx", DOCX_CONTENT_TYPE,
+                        TestResumeSamples.createDocxBytes(text));
+    }
+
+    private void assertFileCheckError(MockMultipartFile file, ErrorCode errorCode) throws Exception {
+        mockMvc.perform(multipart(FILE_CHECK_PATH).file(file).session(session))
+                .andExpect(status().is(errorCode.status().value()))
+                .andExpect(jsonPath("$.error.code").value(errorCode.name()));
+    }
+
+    private void assertUnusedAnalysis() {
+        verifyNoInteractions(matchService, sentenceService, atsService);
+        assertThat(count("ai_usage_quota")).isZero();
+        assertNoAnalysisRecords();
     }
 
     private void verifyDefaultAnalysis() {

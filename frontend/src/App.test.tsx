@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -35,6 +35,10 @@ function unauthenticatedSessionPayload() {
 
 function makeResumeFile() {
   return new File([resumeSourceText], 'resume.pdf', { type: 'application/pdf' })
+}
+
+function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY') {
+  return mockJsonResponse({ success: true, data: { status } })
 }
 
 function matchResult() {
@@ -201,6 +205,7 @@ describe('새로운 분석 시작 페이지', () => {
 
   it('JD 탭 전환·글자수·이력서 업로드 칩이 동작한다', async () => {
     const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload())
     await renderAuthenticatedApp()
 
     expect(screen.getByLabelText('채용 공고 URL')).toBeInTheDocument()
@@ -232,7 +237,7 @@ describe('새로운 분석 시작 페이지', () => {
 
   it('파일 한 건을 제출해 JD 적합도와 문장 첨삭을 함께 표시한다', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload())
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload())
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
@@ -245,7 +250,11 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
 
     expect(await screen.findByText('79점')).toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
+    const [checkUrl, checkRequest] = vi.mocked(globalThis.fetch).mock.calls[1]
+    expect(checkUrl).toBe('/api/analysis/resume-file-check')
+    expect(checkRequest).toMatchObject({ method: 'POST', credentials: 'include', body: expect.any(FormData) })
+    expect([...(checkRequest?.body as FormData).keys()]).toEqual(['resumeFile'])
     expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({
       method: 'POST',
       body: expect.any(FormData),
@@ -263,6 +272,7 @@ describe('새로운 분석 시작 페이지', () => {
   it('quota 초과 시 결과 없이 남은 횟수와 초기화 시각을 표시한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
       .mockResolvedValueOnce({
         ok: false,
         status: 429,
@@ -292,7 +302,7 @@ describe('새로운 분석 시작 페이지', () => {
   it.each(['match', 'sentence'] as const)('%s 분석이 실패해도 성공한 결과를 표시한다', async (failedTask) => {
     const user = userEvent.setup()
     const failureMessage = '요청을 처리하지 못했습니다.'
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload({
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
       [failedTask]: { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: failureMessage } },
     }))
 
@@ -305,12 +315,12 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('heading', { name: title }).closest('.preview-panel')).toHaveTextContent(failureMessage)
     expect(screen.getByText(failedTask === 'match' ? edits[0].improved : '79점')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
   })
 
   it('누락 키워드와 문장 첨삭 결과가 비어 있으면 각각 빈 상태를 표시한다', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload({
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
       match: { result: { ...matchResult(), missingKeywords: [] }, error: null },
       sentence: { result: { edits: [] }, error: null },
     }))
@@ -375,6 +385,7 @@ describe('새로운 분석 시작 페이지', () => {
   it('분석 후 모의 면접 뷰에서 질문을 생성한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
       .mockResolvedValueOnce(analysisPayload())
       .mockResolvedValueOnce(
         mockJsonResponse({
@@ -409,6 +420,7 @@ describe('새로운 분석 시작 페이지', () => {
   it('결과를 마크다운으로 내보내고 인쇄할 수 있다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
       .mockResolvedValueOnce(analysisPayload())
     const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:mock')
     URL.createObjectURL = createObjectURL
@@ -456,6 +468,7 @@ describe('새로운 분석 시작 페이지', () => {
 
   it('두 단계를 오가도 JD와 이력서 파일을 보존하고 단계 제목으로 포커스를 옮긴다', async () => {
     const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload())
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
     expect(currentStepLabel()).toContain('이력서 입력')
@@ -469,7 +482,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(currentStepLabel()).toContain('이력서 입력')
     expect(screen.getByRole('heading', { name: /이력서 업로드/ })).toHaveFocus()
     expect(screen.getByText('resume.pdf')).toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
   })
 
   it('JD를 건너뛰고 뒤 단계를 고르면 검증에 실패한 단계에 오류를 표시한다', async () => {
@@ -485,7 +498,9 @@ describe('새로운 분석 시작 페이지', () => {
   it('이력서 단계에서 분석을 시작하고 중복 제출을 막는다', async () => {
     const user = userEvent.setup()
     let resolveAnalysis: (value: Response) => void = () => {}
-    vi.mocked(globalThis.fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveAnalysis = resolve }))
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveAnalysis = resolve }))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
@@ -497,11 +512,105 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('button', { name: '새 분석' })).toBeDisabled()
     resolveAnalysis(await analysisPayload())
     expect(await screen.findByText('79점')).toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
 
     await user.click(screen.getByRole('button', { name: '새 분석' }))
     expect(currentStepLabel()).toContain('채용 공고 입력')
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
+  })
+
+  it('검사 중에는 제출을 막고 새 파일에 이전 검사 응답을 적용하지 않는다', async () => {
+    const user = userEvent.setup()
+    let resolveFirstCheck: (response: Response) => void = () => {}
+    const firstCheck = new Promise<Response>((resolve) => { resolveFirstCheck = resolve })
+    vi.mocked(globalThis.fetch)
+      .mockReturnValueOnce(firstCheck)
+      .mockResolvedValueOnce(fileCheckPayload())
+
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    const input = screen.getByLabelText('파일 선택')
+    const submit = screen.getByRole('button', { name: '분석 시작하기 →' })
+    expect(input).toHaveAccessibleDescription('파일에서 읽을 수 있는 텍스트를 확인하고 있습니다.')
+    expect(submit).toBeDisabled()
+    await user.click(submit)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
+
+    await user.upload(input, new File(['replacement'], 'replacement.docx'))
+    expect(submit).toBeEnabled()
+    await act(async () => { resolveFirstCheck(fileCheckPayload('LOW_EXTRACTABLE_TEXT')) })
+
+    expect(input).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByText('replacement.docx')).toBeInTheDocument()
+    expect(screen.queryByText(/파일에서 텍스트를 충분히 읽지 못했습니다/)).not.toBeInTheDocument()
+    expect(submit).toBeEnabled()
+  })
+
+  it.each(['파일 교체', '텍스트 입력'])('추출 텍스트가 부족하면 경고하고 %s 후 분석할 수 있다', async (recovery) => {
+    const user = userEvent.setup()
+    const fetchMock = vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload('LOW_EXTRACTABLE_TEXT'))
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+
+    const input = screen.getByLabelText('파일 선택')
+    const submit = screen.getByRole('button', { name: '분석 시작하기 →' })
+    expect(input).toHaveAccessibleDescription(/파일에서 텍스트를 충분히 읽지 못했습니다/)
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(submit).toBeDisabled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    if (recovery === '파일 교체') {
+      fetchMock.mockResolvedValueOnce(fileCheckPayload())
+      await user.upload(input, new File(['replacement'], 'replacement.docx'))
+    } else {
+      await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
+      await user.click(screen.getByLabelText('이력서 내용'))
+      await user.paste(resumeSourceText)
+    }
+
+    expect(screen.queryByText(/파일에서 텍스트를 충분히 읽지 못했습니다/)).not.toBeInTheDocument()
+    expect(submit).toBeEnabled()
+    fetchMock.mockResolvedValueOnce(analysisPayload())
+    await user.click(submit)
+    expect(await screen.findByText('79점')).toBeInTheDocument()
+    expect(screen.getByText(edits[0].improved)).toBeInTheDocument()
+  })
+
+  it.each(['파일 제거', '텍스트 입력', '입력 초기화'])('%s 후 늦게 도착한 검사 응답을 무시한다', async (action) => {
+    const user = userEvent.setup()
+    let resolveCheck: (response: Response) => void = () => {}
+    vi.mocked(globalThis.fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveCheck = resolve }))
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+
+    await user.click(screen.getByRole(action === '텍스트 입력' ? 'tab' : 'button', { name: action }))
+    await act(async () => { resolveCheck(fileCheckPayload()) })
+
+    const [, request] = vi.mocked(globalThis.fetch).mock.calls[1]
+    expect(request?.signal?.aborted).toBe(true)
+    expect(screen.queryByText(/파일에서 읽을 수 있는 텍스트를 확인/)).not.toBeInTheDocument()
+    if (action === '입력 초기화') await goToResumeStep(user)
+    expect(screen.getByRole('button', { name: '분석 시작하기 →' })).toBeDisabled()
+    expect(screen.queryByText('resume.pdf')).not.toBeInTheDocument()
+  })
+
+  it('네트워크 오류를 파일 입력에 연결하고 같은 파일을 다시 선택해 복구한다', async () => {
+    const user = userEvent.setup()
+    const file = makeResumeFile()
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(fileCheckPayload())
+    await renderAuthenticatedApp()
+    await goToResumeStep(user)
+
+    const input = screen.getByLabelText('파일 선택')
+    const submit = screen.getByRole('button', { name: '분석 시작하기 →' })
+    await user.upload(input, file)
+    expect(input).toHaveAccessibleDescription(/네트워크 연결을 확인해 주세요.*파일을 다시 선택하거나/)
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(submit).toBeDisabled()
+
+    await user.upload(input, file)
+    expect(input).not.toHaveAttribute('aria-invalid')
+    expect(submit).toBeEnabled()
   })
 
   it('입력 초기화는 JD 본문을 비운다', async () => {

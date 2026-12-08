@@ -25,4 +25,15 @@
 
 - 백엔드 `gradlew.bat test build`는 260건 통과, PostgreSQL 통합 테스트 1건 건너뜀. 프론트 Vitest 75건, lint와 빌드 통과. Windows에서 Vite 설정은 `--configLoader native`로 로드했다.
 - Compose는 Docker 엔진 접근 권한에 차단됐다. Git Bash의 파이프 생성 오류로 `scripts/smoke-test.sh`를 실행하지 못했다. 빌드한 JAR과 Vite 프리뷰를 직접 실행한 fixture 검증에서 프론트 루트, 백엔드 및 프록시 health, 테스트 세션, JSON·PDF·DOCX 분석과 빈 분석 이력을 확인했다.
-- T2·T3 검증은 `not-run`이다.
+
+## T2 검증 결과
+
+| 시나리오 | 실행 경로 | 결과 |
+|---|---|---|
+| TC-05 | `frontend/src/App.test.tsx`, `frontend/e2e/upload-and-jd-preview.spec.ts`, 빌드한 API와 프론트 프록시 | Vitest에서 경고 표시와 제출 제한, 파일 교체·텍스트 입력 복구, 두 분석 결과를 검증했다. 실제 이미지 PDF와 짧은 DOCX로 프록시를 거쳐 `LOW_EXTRACTABLE_TEXT`를 확인했다. Playwright 워커 실행은 Windows의 `spawn EPERM`으로 차단됐다. |
+| TC-06 | `AnalysisControllerTest`, 빌드한 API와 프론트 프록시 | PDF·DOCX의 0·49·50자, 최대 길이 초과, 잘못된 형식, 깨진 파일, 파일 누락·크기 초과와 비로그인 요청을 검증했다. 성공 응답은 검사 상태만 반환했다. 검사 경로에 분석·한도·이력 부작용이 없음을 확인했다. |
+| TC-07 | `frontend/src/App.test.tsx` | 검사 중 제출 제한, 파일 교체·삭제, 텍스트 전환, 초기화 이후 지연 응답 무시와 네트워크 오류 후 같은 파일 재검사를 확인했다. |
+
+- 백엔드 `test build`는 264건 통과, PostgreSQL 마이그레이션 테스트 1건 건너뜀. 프론트 Vitest 82건, lint, 타입 검사와 빌드 통과. Windows에서 Vite 설정은 `--configLoader native`로 로드했다. Vitest는 프로세스 생성 제한과 기본 제한 시간 초과 이후 `--pool threads --maxWorkers 1 --testTimeout 10000`으로 다시 실행했다.
+- Compose는 Docker Desktop 엔진 연결 실패로 컨테이너를 시작하지 못했다. `scripts/smoke-test.sh`는 Git Bash의 신호 파이프 생성 권한 오류로 실행하지 못했다. JAR과 Vite 프록시를 직접 시작한 fixture 검증에서는 프론트 루트, 양쪽 health, 로그인 세션, 파일 검사 및 로그인 경계, 분석 제출의 재검증, 적합도·첨삭, 한도 1회 차감과 빈 이력을 확인했다.
+- T3 검증은 `not-run`이다.

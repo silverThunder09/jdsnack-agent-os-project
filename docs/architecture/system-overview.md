@@ -9,6 +9,7 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 
 - 사용자 브라우저에서 React SPA 실행
 - React가 JD와 텍스트 또는 이력서 파일을 두 단계에서 입력받아 `/api/analysis`로 한 번에 전송
+- 파일 선택 시 `/api/analysis/resume-file-check`에서 분석 제출과 같은 추출·검증을 사용해 파일 상태를 먼저 확인
 - 프론트 컨테이너가 SPA를 제공
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
@@ -24,6 +25,7 @@ flowchart LR
   Browser["Browser"] --> Frontend["React frontend\ncomponents → hooks → services"]
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
+  Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status only"]
   Backend -->|"/api/analysis"| Bundle["Validate input → consume daily quota"]
   Bundle --> Analysis["JD match + sentence editing"]
   Backend --> Preview["Independent preview APIs"]
