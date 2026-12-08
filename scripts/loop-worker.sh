@@ -393,7 +393,10 @@ fi
 HEARTBEAT_PID=$!
 
 exit_code=0
+# Keep the executor's failure reason separate from model output and diff lines.
+failure_file="$LOCK/executor-failure"
 JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
+JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
 JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
 JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
 GITHUB_REPOSITORY="$(loop_repo)" \
@@ -419,9 +422,14 @@ if [ "$exit_code" -eq 0 ]; then
   exit 0
 fi
 
-outcome="$(classify_failure "$log_file")"
-headline="실패 (종료 코드 $exit_code)"
-[ "$outcome" = blocked ] && headline="중단: Codex 한도 또는 로그인 문제"
+if [ -f "$failure_file" ] && grep -Fxq 'staged_diff_check_failed' "$failure_file"; then
+  outcome=failed
+  headline="실패: 커밋 전 공백 검사 (종료 코드 $exit_code)"
+else
+  outcome="$(classify_failure "$log_file")"
+  headline="실패 (종료 코드 $exit_code)"
+  [ "$outcome" = blocked ] && headline="중단: Codex 한도 또는 로그인 문제"
+fi
 retained="$(grep -o 'Retained failed Codex worktree: .*' "$log_file" | tail -n 1 | sed 's/^Retained failed Codex worktree: //' || true)"
 finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
 - 작업: \`$key\`
