@@ -60,7 +60,7 @@ const edits = [{
   reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
 }]
 
-function analysisPayload(overrides: Partial<AnalysisResult> = {}) {
+function analysisPayload(overrides: Partial<AnalysisResult> & { analysisQuality?: unknown } = {}) {
   return mockJsonResponse({
     success: true,
     data: {
@@ -510,11 +510,13 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByText('Gap 근거')).not.toBeInTheDocument()
   })
 
-  it('결과를 마크다운으로 내보내고 인쇄할 수 있다', async () => {
+  it('결과와 마크다운에 AI 품질 점수 없이 분석을 표시하고 인쇄할 수 있다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(fileCheckPayload())
-      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(analysisPayload({
+        analysisQuality: { score: 96, evaluatorVersion: 'quality-v1', metrics: [] },
+      }))
     const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:mock')
     URL.createObjectURL = createObjectURL
     URL.revokeObjectURL = vi.fn()
@@ -525,6 +527,7 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
     await screen.findByText('79점')
+    expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '내보내기' }))
     expect(createObjectURL).toHaveBeenCalled()
@@ -540,6 +543,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(markdown.match(/Kubernetes/g)).toHaveLength(1)
     expect(markdown).toContain('## 문장 첨삭')
     expect(markdown).not.toMatch(/ATS|## 키워드 분석/)
+    expect(markdown).not.toMatch(/AI 분석 품질|quality-v1|96/)
 
     await user.click(screen.getByRole('button', { name: '인쇄' }))
     expect(printSpy).toHaveBeenCalled()

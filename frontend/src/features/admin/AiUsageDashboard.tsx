@@ -145,6 +145,13 @@ export function AiUsageDashboard({ onGoHome }: Props) {
           </nav>
         ) : null}
       </section>
+
+      <section className="admin-card" aria-labelledby="admin-quality-title">
+        <div className="admin-card__head">
+          <h2 id="admin-quality-title">AI 품질 평가</h2>
+        </div>
+        <p className="admin-empty">표시할 AI 품질 평가 데이터가 없습니다.</p>
+      </section>
     </section>
   )
 }
