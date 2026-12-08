@@ -254,7 +254,10 @@ class AnalysisControllerTest {
                 ? "{\"score\":84,\"summary\":\"Diagnosis\",\"ats\":{\"atsScore\":72}}"
                 : "{\"score\":84,\"summary\":\"Diagnosis\"}";
         String match = legacyFields
-                ? "{\"matchingScore\":79,\"missingKeywords\":[\"Kubernetes\"],\"keyword\":{\"extra\":true}}"
+                ? """
+                  {"matchingScore":79,"missingKeywords":["Kubernetes"],"keyword":{"extra":true},
+                   "analysisQuality":{"score":96,"evaluatorVersion":"quality-v1"}}
+                  """
                 : "{\"matchingScore\":79}";
         jdbc.update("""
                 INSERT INTO analysis_history (
@@ -269,7 +272,8 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.result.diagnosis.score").value(84))
                 .andExpect(jsonPath("$.data.result.match.matchingScore").value(79))
                 .andExpect(jsonPath("$.data.result.diagnosis.ats").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.keyword").doesNotHaveJsonPath());
+                .andExpect(jsonPath("$.data.result.match.keyword").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.analysisQuality").doesNotHaveJsonPath());
         assertThat(jdbc.queryForObject("SELECT diagnosis_json FROM analysis_history WHERE history_id = ?",
                 String.class, historyId)).isEqualTo(diagnosis);
         assertThat(jdbc.queryForObject("SELECT match_json FROM analysis_history WHERE history_id = ?",

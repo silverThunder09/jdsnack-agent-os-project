@@ -9,6 +9,8 @@ const fixtureDocx = path.resolve(currentDir, 'fixtures/resume-fixture.docx')
 const imageOnlyPdf = path.resolve(currentDir, 'fixtures/resume-image-only.pdf')
 const shortDocx = path.resolve(currentDir, 'fixtures/resume-short.docx')
 const shortResumeWarning = '파일에서 텍스트를 충분히 읽지 못했습니다. 텍스트가 포함된 파일로 바꾸거나 이력서 내용을 직접 붙여넣어 주세요.'
+const analysisQuality = { score: 96, evaluatorVersion: 'quality-v1', metrics: [] }
+const qualityText = /AI (분석 품질|품질 평가)|quality-v1|96점|96\/100/
 const jdText =
   'Spring Boot 기반 REST API 개발과 운영 경험, 테스트 자동화, 배포 경험을 요구하며 협업과 문서화 역량을 중요하게 봅니다.'
 const fetchedJdText =
@@ -54,6 +56,7 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes']) {
         success: true,
         data: {
           resumeText: 'Experienced backend engineer with Spring Boot REST API development and test automation delivery.',
+          analysisQuality,
           match: { result: {
             matchingScore: 76,
             summary: 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.',
@@ -249,6 +252,7 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await expect(result.getByText(missing, { exact: true })).toBeVisible()
     await expect(result.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
     await expect(result.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
+    await expect(result).not.toContainText(qualityText)
 
     const downloadEvent = page.waitForEvent('download')
     await result.getByRole('button', { name: '내보내기' }).click()
@@ -259,6 +263,7 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     expect(markdown).toContain(missing)
     expect(markdown).toContain('## 문장 첨삭')
     expect(markdown).not.toMatch(/ATS|## 키워드 분석/)
+    expect(markdown).not.toMatch(qualityText)
 
     const progress = result.locator('.analysis-progress')
     await expect(progress).toBeVisible()
@@ -267,9 +272,52 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await expect(result.getByText(missing, { exact: true })).toBeVisible()
     await expect(result.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
     await expect(result.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
+    await expect(result).not.toContainText(qualityText)
     await expect(progress).toBeHidden()
   })
 }
+
+test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다', async ({ page }) => {
+  await mockFixtureFlow(page)
+  const history = {
+    id: 'history-1', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z',
+    jdLabel: '이전 채용 공고', jdSourceUrl: null, summary: '저장된 분석 요약',
+  }
+  await page.route('**/api/analysis-histories', (route) => route.fulfill({
+    json: { success: true, data: [history] },
+  }))
+  await page.route('**/api/analysis-histories/history-1', (route) => route.fulfill({
+    json: {
+      success: true,
+      data: {
+        ...history,
+        input: { jdInputType: 'TEXT', jdText, sourceUrl: null, sourceSite: null, fetchMode: null },
+        result: {
+          diagnosis: null,
+          match: { matchingScore: 79, summary: history.summary },
+          analysisQuality,
+        },
+        failure: null,
+        feedback: null,
+      },
+    },
+  }))
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '분석 내역' }).click()
+  await page.getByRole('button', { name: /이전 채용 공고/ }).click()
+  const detail = page.getByRole('region', { name: '분석 이력 상세' })
+  await expect(detail.getByRole('heading', { name: 'JD 적합도' })).toBeVisible()
+  await expect(detail.getByText('79점')).toBeVisible()
+  await expect(detail).not.toContainText(qualityText)
+
+  const downloadEvent = page.waitForEvent('download')
+  await detail.getByRole('button', { name: '내보내기' }).click()
+  const download = await downloadEvent
+  const markdown = await readFile(await download.path(), 'utf8')
+  expect(markdown).toContain('## JD 적합도 점수: 79점')
+  expect(markdown).not.toMatch(qualityText)
+})
 
 test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 분석한다', async ({ page }) => {
   await mockFixtureFlow(page)

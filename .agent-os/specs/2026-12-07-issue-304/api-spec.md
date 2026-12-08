@@ -30,5 +30,5 @@
 
 ## 이전 이력과 관리자 조회
 
-- `GET /api/analysis-histories`와 `GET /api/analysis-histories/{historyId}`는 소유자 조회 계약을 유지합니다. 이전 저장 형식에서 찾은 ATS·키워드 필드는 읽을 때 호환 처리하고, 해당 필드의 유무와 관계없이 지원하는 상세 결과를 반환합니다.
-- `/api/admin/ai-usage/*`의 비용과 로그 조회는 [관리자 API 계약](../../archive/specs/2026-12-03-ai-cost-admin-dashboard/api-spec.md)을 따릅니다. 품질 평가 데이터가 기존 경로에서 제공되는 경우 `ADMIN` 권한 경계 안에서만 표시합니다. 현재 관리자 비용 응답을 품질 점수로 사용하지 않으며 사용자 분석·이력 응답에 품질 점수를 추가하지 않습니다.
+- `GET /api/analysis-histories`와 `GET /api/analysis-histories/{historyId}`는 소유자 조회 계약을 유지합니다. 진단·매칭 JSON은 지원하는 필드만 응답에 포함합니다. 미지원 ATS·키워드·품질 필드가 있는 저장 JSON도 수정 없이 읽을 수 있습니다. 사용자 분석 응답의 점수는 JD 적합도 계약을 따릅니다.
+- `/api/admin/ai-usage/{summary,daily,calls}`의 비용과 로그 조회는 [관리자 API 계약](../../archive/specs/2026-12-03-ai-cost-admin-dashboard/api-spec.md)을 따릅니다. 비로그인은 401 `AUTHENTICATION_REQUIRED`, 일반 사용자는 403 `ADMIN_FORBIDDEN`을 받습니다. 현재 스키마와 조회 API에는 품질 평가 데이터 경로가 없습니다. 품질 평가 빈 상태는 기존 관리자 요약·일별 조회에 성공한 화면에서 표시합니다.

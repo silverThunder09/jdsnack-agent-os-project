@@ -114,6 +114,7 @@ describe('이전 분석 이력', () => {
           matchedKeywords: [], partialKeywords: [], missingKeywords: ['Kubernetes'],
         },
         ...(legacyFields ? { ats: { atsScore: 72 }, keyword: { label: '이전 키워드 분석' } } : {}),
+        analysisQuality: { score: 96, evaluatorVersion: 'quality-v1', metrics: [] },
       },
     }
     renderView(history)
@@ -121,9 +122,11 @@ describe('이전 분석 이력', () => {
     expect(screen.getByRole('heading', { name: '이력서 진단' })).toBeInTheDocument()
     expect(screen.getByText('79점')).toBeInTheDocument()
     expect(screen.queryByText(/ATS|이전 키워드 분석|72점/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
     expect(buildAnalysisHistoryMarkdown(history)).toContain('Kubernetes')
     expect(buildAnalysisHistoryMarkdown(history)).not.toMatch(/ATS|이전 키워드 분석|72점/)
+    expect(buildAnalysisHistoryMarkdown(history)).not.toMatch(/AI 분석 품질|quality-v1|96/)
   })
 
   it('기존 의견을 보여주고 새 피드백 제출과 재시도를 제공하지 않는다', () => {
