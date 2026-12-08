@@ -51,7 +51,24 @@ public class AnalysisService {
 
     public AnalysisResponse analyzeFile(String userId, AnalysisRequest request, MultipartFile file) {
         validate(request);
-        return analyze(userId, request, "FILE", diagnoseService.validate(resumeExtractionService.extractText(file)));
+        return analyze(userId, request, "FILE", extractAndValidateResume(file));
+    }
+
+    public ResumeFileCheckResponse checkResumeFile(MultipartFile file) {
+        try {
+            extractAndValidateResume(file);
+            return new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.READY);
+        } catch (ApiException exception) {
+            return switch (exception.errorCode()) {
+                case EMPTY_RESUME, TEXT_TOO_SHORT ->
+                        new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.LOW_EXTRACTABLE_TEXT);
+                default -> throw exception;
+            };
+        }
+    }
+
+    private String extractAndValidateResume(MultipartFile file) {
+        return diagnoseService.validate(resumeExtractionService.extractText(file));
     }
 
     private void validate(AnalysisRequest request) {

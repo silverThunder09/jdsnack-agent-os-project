@@ -6,6 +6,9 @@ import { readFile } from 'node:fs/promises'
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const fixturePdf = path.resolve(currentDir, 'fixtures/resume-fixture.pdf')
 const fixtureDocx = path.resolve(currentDir, 'fixtures/resume-fixture.docx')
+const imageOnlyPdf = path.resolve(currentDir, 'fixtures/resume-image-only.pdf')
+const shortDocx = path.resolve(currentDir, 'fixtures/resume-short.docx')
+const shortResumeWarning = '파일에서 텍스트를 충분히 읽지 못했습니다. 텍스트가 포함된 파일로 바꾸거나 이력서 내용을 직접 붙여넣어 주세요.'
 const jdText =
   'Spring Boot 기반 REST API 개발과 운영 경험, 테스트 자동화, 배포 경험을 요구하며 협업과 문서화 역량을 중요하게 봅니다.'
 const fetchedJdText =
@@ -37,6 +40,12 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes']) {
         },
       }),
     })
+  })
+
+  await page.route('**/api/analysis/resume-file-check', async (route) => {
+    const upload = route.request().postData() ?? ''
+    const lowText = /filename="resume-(image-only\.pdf|short\.docx)"/.test(upload)
+    await route.fulfill({ json: { success: true, data: { status: lowText ? 'LOW_EXTRACTABLE_TEXT' : 'READY' } } })
   })
 
   await page.route('**/api/analysis', async (route) => {
@@ -250,6 +259,42 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await expect(progress).toBeHidden()
   })
 }
+
+test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 분석한다', async ({ page }) => {
+  await mockFixtureFlow(page)
+  await page.goto('/')
+  await pasteJdAndUpload(page, imageOnlyPdf)
+
+  const fileInput = page.getByLabel('파일 선택')
+  const submit = page.getByRole('button', { name: '분석 시작하기 →' })
+  await expect(page.getByText(shortResumeWarning)).toBeVisible()
+  await expect(fileInput).toHaveAccessibleDescription(shortResumeWarning)
+  await expect(submit).toBeDisabled()
+
+  await fileInput.setInputFiles(fixturePdf)
+  await expect(submit).toBeEnabled()
+  await expect(page.getByText(shortResumeWarning)).toHaveCount(0)
+  await submit.click()
+  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
+})
+
+test('본문이 짧은 DOCX에서 경고를 표시하고 텍스트로 바꾸면 분석한다', async ({ page }) => {
+  await mockFixtureFlow(page)
+  await page.goto('/')
+  await pasteJdAndUpload(page, shortDocx)
+
+  const submit = page.getByRole('button', { name: '분석 시작하기 →' })
+  await expect(page.getByText(shortResumeWarning)).toBeVisible()
+  await expect(submit).toBeDisabled()
+
+  await page.getByRole('tab', { name: '텍스트 입력' }).click()
+  await page.getByLabel('이력서 내용').fill('Spring Boot 기반 REST API를 설계·운영했고 테스트 자동화와 배포 파이프라인 개선 경험이 있습니다.')
+  await expect(page.getByText(shortResumeWarning)).toHaveCount(0)
+  await submit.click()
+  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
+})
 
 test('짧은 JD에서는 분석 시작 전 업로드와 매칭 요청을 차단한다', async ({ page }) => {
   let analysisRequests = 0

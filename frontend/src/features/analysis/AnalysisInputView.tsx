@@ -17,6 +17,7 @@ interface AnalysisInputViewProps {
   resumeText: string
   setResumeText: (value: string) => void
   resumeFile: File | null
+  isCheckingResumeFile: boolean
   isDragging: boolean
   setIsDragging: Dispatch<SetStateAction<boolean>>
   readiness: AnalysisReadiness
@@ -36,7 +37,8 @@ interface AnalysisInputViewProps {
 }
 
 export function AnalysisInputView(props: AnalysisInputViewProps) {
-  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep } = props
+  const { jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep } = props
+  const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
   const steps = [
     { label: '채용 공고 입력', ready: !readiness.jd },
     { label: '이력서 입력', ready: !readiness.resume },
@@ -206,7 +208,7 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
                   <p className="dropzone__hint">PDF, DOCX · 최대 10MB</p>
                 </div>
                 <label className="file-select-button">파일 선택
-                  <input id="resume-file" className="sr-only" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleFileInput} />
+                  <input id="resume-file" className="sr-only" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={handleFileInput} aria-describedby="resume-file-feedback" aria-invalid={hasFileError || undefined} />
                 </label>
               </div>
             )}
@@ -222,7 +224,11 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
               </div>
             ) : null}
             {stepError}
-            {!formError && readiness.resume ? (
+            {resumeInputTab === 'file' ? (
+              <div id="resume-file-feedback" role="status">
+                {readiness.resume && <p className={hasFileError ? 'form-error' : 'field-help'}>{readiness.resume}</p>}
+              </div>
+            ) : !formError && readiness.resume ? (
               <p className="field-help" role="status">{readiness.resume}</p>
             ) : null}
           </section>
