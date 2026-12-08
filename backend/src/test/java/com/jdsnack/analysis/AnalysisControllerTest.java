@@ -10,6 +10,7 @@ import com.jdsnack.sentence.SentencePreviewService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -47,6 +48,7 @@ class AnalysisControllerTest {
 
     private static final String ANALYSIS_PATH = "/api/analysis";
     private static final String HISTORY_PATH = "/api/analysis-histories";
+    private static final String LEGACY_OPTIONS = "\"options\":{\"jdMatch\":false,\"ats\":true,\"sentence\":false,\"keyword\":true},";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
@@ -66,12 +68,7 @@ class AnalysisControllerTest {
     @ValueSource(booleans = {false, true})
     void textAnalysisRunsBothTasksAndWritesOnlyTheDailyCount(boolean legacyOptions) throws Exception {
         when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
-        String body = textInput(RESUME_TEXT);
-        if (legacyOptions) {
-            body = body.replace("{", """
-                    {"options":{"jdMatch":false,"ats":true,"sentence":false,"keyword":true},
-                    """);
-        }
+        String body = includeLegacyOptions(textInput(RESUME_TEXT), legacyOptions);
 
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -86,8 +83,8 @@ class AnalysisControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void multipartAnalysisRunsBothTasks(boolean pdf) throws Exception {
+    @CsvSource({"true, false", "true, true", "false, false", "false, true"})
+    void multipartAnalysisRunsBothTasks(boolean pdf, boolean legacyOptions) throws Exception {
         when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
         var file = pdf
                 ? new MockMultipartFile("resumeFile", "resume.pdf", "application/pdf",
@@ -95,13 +92,16 @@ class AnalysisControllerTest {
                 : new MockMultipartFile("resumeFile", "resume.docx",
                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         TestResumeSamples.createDocxBytes(RESUME_TEXT));
+        String input = includeLegacyOptions("{\"jdText\":\"%s\"}".formatted(JD_TEXT), legacyOptions);
         var request = new MockMultipartFile("input", "input.json", MediaType.APPLICATION_JSON_VALUE,
-                "{\"jdText\":\"%s\"}".formatted(JD_TEXT).getBytes(StandardCharsets.UTF_8));
+                input.getBytes(StandardCharsets.UTF_8));
 
         mockMvc.perform(multipart(ANALYSIS_PATH).file(file).file(request).session(session))
                 .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.resumeText").value(RESUME_TEXT))
                 .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber())
+                .andExpect(jsonPath("$.data.match.result.missingKeywords").isArray())
                 .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
         verifyDefaultAnalysis();
@@ -250,6 +250,10 @@ class AnalysisControllerTest {
         return """
                 {"resumeText":"%s","jdText":"%s"}
                 """.formatted(resume, JD_TEXT);
+    }
+
+    private String includeLegacyOptions(String input, boolean legacyOptions) {
+        return legacyOptions ? "{" + LEGACY_OPTIONS + input.substring(1) : input;
     }
 
     private void verifyDefaultAnalysis() {
