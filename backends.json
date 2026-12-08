@@ -11,7 +11,7 @@
       "documentation-planning": {
         "provider": "openai",
         "model": "gpt-6.2-sol",
-        "effort": "high",
+        "effort": "medium",
         "reason": "활성 Spec의 요구사항·계약·수직 티켓을 일관되게 설계하고 자동화 러너에서 바로 실행할 수 있습니다."
       },
       "test-authoring-and-analysis": {
@@ -23,8 +23,8 @@
       "review-fallback": {
         "provider": "openai",
         "model": "gpt-6-luna",
-        "effort": "max",
-        "reason": "Claude review backend 장애 시 gpt-6-luna 모델을 max 추론 강도로 사용해 동일 루브릭의 읽기 전용 PR 리뷰를 대행합니다."
+        "effort": "high",
+        "reason": "Codex 기본 리뷰와 Claude review backend 장애 시 폴백으로, gpt-6-luna 모델을 high 추론 강도로 사용해 동일 루브릭의 읽기 전용 PR 리뷰를 수행합니다. 사용량 절감을 위해 max에서 낮췄습니다."
       }
     },
     "claude": {

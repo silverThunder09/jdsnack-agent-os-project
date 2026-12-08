@@ -806,11 +806,13 @@ chmod +x "$fake_root/mutate-source-ref"
 
 rm -f "$fake_root/codex.args"
 run_review >/dev/null
+expected_review_model="$(jq -r '.workers.codex["review-fallback"].model' "$ROOT_DIR/backends.json")"
+expected_review_effort="$(jq -r '.workers.codex["review-fallback"].effort' "$ROOT_DIR/backends.json")"
 for expected_reviewer_argument in \
   '--model' \
-  'gpt-6-luna' \
+  "$expected_review_model" \
   '--config' \
-  'model_reasoning_effort="max"'; do
+  "model_reasoning_effort=\"$expected_review_effort\""; do
   if ! grep -Fxq -- "$expected_reviewer_argument" "$fake_root/codex.args"; then
     fail "pre-push가 backends.json의 모델/effort를 Codex에 전달하지 않았습니다: $expected_reviewer_argument"
   fi

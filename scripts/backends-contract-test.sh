@@ -14,12 +14,11 @@ jq -e '
     .workers.codex["review-fallback"],
     .workers.claude.review
   ] | all(.[]; (.provider | type == "string") and (.provider | length > 0) and (.model | type == "string") and (.model | length > 0) and (.reason | type == "string") and (.reason | length > 0)))
-  and .workers.codex["review-fallback"].model == "gpt-6-luna"
-  and .workers.codex["review-fallback"].effort == "max"
   and ([
     .workers.codex.implementation,
     .workers.codex["documentation-planning"],
-    .workers.codex["test-authoring-and-analysis"]
+    .workers.codex["test-authoring-and-analysis"],
+    .workers.codex["review-fallback"]
   ] | all(.[]; .effort == "minimal" or .effort == "low" or .effort == "medium" or .effort == "high" or .effort == "xhigh" or .effort == "max"))
   and ([
     .workers.claude.review,
