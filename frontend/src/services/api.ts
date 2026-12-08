@@ -127,6 +127,24 @@ export async function generateCoverLetter(request: CoverLetterRequest): Promise<
   throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 
+export async function checkResumeFile(file: File, signal: AbortSignal): Promise<'READY' | 'LOW_EXTRACTABLE_TEXT'> {
+  const body = new FormData()
+  body.append('resumeFile', file)
+
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/analysis/resume-file-check`, {
+      method: 'POST', credentials: 'include', body, signal,
+    })
+  } catch {
+    throw new NetworkError()
+  }
+  const payload = await parseJson<{ status: string }>(response)
+  const status = payload?.data?.status
+  if (response.ok && payload?.success && (status === 'READY' || status === 'LOW_EXTRACTABLE_TEXT')) return status
+  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
+}
+
 async function parseJson<T>(response: Response): Promise<ApiResponse<T> | null> {
   try {
     return (await response.json()) as ApiResponse<T>

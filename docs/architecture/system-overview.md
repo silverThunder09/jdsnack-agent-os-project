@@ -8,13 +8,14 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 ## 시스템 구성
 
 - 사용자 브라우저에서 React SPA 실행
-- React가 `/api/analysis`에 텍스트 또는 이력서 파일과 분석 옵션을 전송
+- React가 JD와 텍스트 또는 이력서 파일을 두 단계에서 입력받아 `/api/analysis`로 한 번에 전송
+- 파일 선택 시 `/api/analysis/resume-file-check`에서 분석 제출과 같은 추출·검증을 사용해 파일 상태를 먼저 확인
 - 프론트 컨테이너가 SPA를 제공
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
 - Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
-- ATS 점수·포맷 진단은 이력서 추출 텍스트와 JD를 서버의 결정론적 서비스에서 계산하며 외부 호출을 하지 않음
-- 새 분석은 요청 중에만 처리하고 선택한 항목의 결과를 응답으로 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
+- 새 분석은 요청 중에 JD 적합도와 문장 첨삭을 각각 한 번 실행하고 작업별 결과와 오류를 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
+- 독립 ATS 미리보기는 서버의 결정론적 서비스에서 계산한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
 
@@ -25,11 +26,17 @@ flowchart LR
   Browser["Browser"] --> Frontend["React frontend\ncomponents → hooks → services"]
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
-  Backend --> Analysis["Diagnose · Match · ATS · Sentence · Interview · Cover letter"]
+  Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status only"]
+  Backend -->|"/api/analysis"| Bundle["Validate input → consume daily quota"]
+  Bundle --> Analysis["JD match + sentence editing"]
+  Backend --> Preview["Independent preview APIs"]
+  Preview --> Gemini
+  Backend -->|"/api/analysis/cover-letter"| CoverLetter["Cover letter draft (same daily quota)"]
+  CoverLetter --> Gemini
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
-  Backend --> Legacy["Existing history\nowner read and delete"]
+  Backend --> Legacy["Existing history\nowner read and delete · legacy JSON"]
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
   Flyway --> Legacy

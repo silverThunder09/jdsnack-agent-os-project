@@ -1,11 +1,11 @@
-import { ANALYSIS_FLOW_STEPS, type AnalysisFlowStep } from './analysisUtils'
+import { ANALYSIS_FLOW_STEPS, type AnalysisInputStep } from './analysisUtils'
 
 interface AnalysisStepperProps {
-  currentStep: AnalysisFlowStep
-  isStepDone: (step: AnalysisFlowStep) => boolean
+  currentStep: AnalysisInputStep
+  isStepDone: (step: AnalysisInputStep) => boolean
   /** 지정하면 이동 가능한 단계를 버튼으로 표시한다. */
-  canSelectStep?: (step: AnalysisFlowStep) => boolean
-  onSelectStep?: (step: AnalysisFlowStep) => void
+  canSelectStep?: (step: AnalysisInputStep) => boolean
+  onSelectStep?: (step: AnalysisInputStep) => void
 }
 
 export function AnalysisStepper({ currentStep, isStepDone, canSelectStep, onSelectStep }: AnalysisStepperProps) {

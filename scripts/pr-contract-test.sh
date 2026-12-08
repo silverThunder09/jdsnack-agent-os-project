@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+TITLE_CONTRACT="$(dirname -- "${BASH_SOURCE[0]}")/commit_title.py"
+
 usage() {
   echo "Usage: $0 <PR_NUMBER>" >&2
 }
@@ -68,34 +70,10 @@ add_error() {
   errors+=("$1")
 }
 
-has_korean_or_technical_summary() {
-  "$PYTHON_BIN" - "$1" <<'PY'
-import re
-import sys
-
-summary = sys.argv[1].strip()
-if re.search(r"[가-힣]", summary):
-    raise SystemExit(0)
-
-tokens = summary.split()
-technical_token = re.compile(r"(?=.*(?:[/_.:#$<>-]|\d|[A-Z]{2,}|[a-z][A-Z]))[A-Za-z0-9_./:#$<>-]+$")
-raise SystemExit(0 if tokens and all(technical_token.fullmatch(token) for token in tokens) else 1)
-PY
-}
-
 validate_conventional_title() {
-  local label="$1"
-  local line="$2"
-  local pattern='^(feat|fix|docs|test|refactor|style|chore|ci|perf|build|revert)(\([a-z0-9][a-z0-9._/-]*\)): .+'
-
-  if [[ ! "$line" =~ $pattern ]]; then
-    add_error "$label이 Conventional Commits 형식이 아닙니다: $line"
-    return
-  fi
-
-  local summary="${line#*: }"
-  if ! has_korean_or_technical_summary "$summary"; then
-    add_error "$label summary는 한국어 문장 또는 고정된 기술 식별자로 작성해야 합니다: $line"
+  local error
+  if ! error="$("$PYTHON_BIN" -X utf8 "$TITLE_CONTRACT" check -- "$1" "$2" 2>&1)"; then
+    add_error "${error:-PR 제목 계약 검사에 실패했습니다.}"
   fi
 }
 

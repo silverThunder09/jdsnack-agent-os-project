@@ -17,6 +17,9 @@ grep -Fq -- 'runs-on: ubuntu-latest' "$AUTONOMOUS_WORKFLOW" \
   || { echo 'autonomous loop dispatcher must run on a GitHub-hosted runner' >&2; exit 1; }
 grep -Fq -- 'timeout-minutes: 5' "$AUTONOMOUS_WORKFLOW" \
   || { echo 'autonomous loop dispatcher must stay short' >&2; exit 1; }
+grep -Fxq -- '      group: jdsnack-autonomous-loop' "$AUTONOMOUS_WORKFLOW" \
+  && grep -Fxq -- '      cancel-in-progress: false' "$AUTONOMOUS_WORKFLOW" \
+  || { echo 'autonomous loop must serialize all dispatcher events without cancelling a running enqueue' >&2; exit 1; }
 grep -Fq -- 'bash scripts/loop-dispatcher.sh' "$AUTONOMOUS_WORKFLOW" \
   || { echo 'autonomous loop must invoke the loop dispatcher' >&2; exit 1; }
 if grep -Eq -- 'codex exec|CODEX_BIN|wsl.exe|autonomous-spec-loop.sh' "$AUTONOMOUS_WORKFLOW"; then
