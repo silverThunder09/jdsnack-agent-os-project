@@ -36,6 +36,17 @@ class CoverLetterComposerTest {
     }
 
     @Test
+    void keepsEveryPassageOfALongResume() {
+        String resume = java.util.stream.IntStream.rangeClosed(1, 400)
+                .mapToObj(index -> "경험 " + index + "번")
+                .collect(java.util.stream.Collectors.joining("\n"));
+
+        List<String> passages = CoverLetterComposer.passages(resume);
+
+        assertThat(passages).hasSize(400).endsWith("경험 400번");
+    }
+
+    @Test
     void returnsAnswersInQuestionOrderWithOriginalQuotesOnly() {
         var response = CoverLetterComposer.compose(PASSAGES,
                 List.of(new CoverLetterQuestion("협업 경험", 200), new CoverLetterQuestion("해외 영업", 200)),

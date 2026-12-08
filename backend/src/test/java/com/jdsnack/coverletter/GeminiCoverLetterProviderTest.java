@@ -67,6 +67,20 @@ class GeminiCoverLetterProviderTest {
     }
 
     @Test
+    void emptyResponseBodyIsAnInvalidResponseAndLoggedAsFailure() throws Exception {
+        for (String body : List.of("", "   ")) {
+            repository.rows.clear();
+            respond(200, body);
+
+            var error = catchThrowableOfType(ApiException.class, () -> provider().select(PASSAGES, QUESTIONS));
+
+            assertThat(error.errorCode()).isEqualTo(ErrorCode.GEMINI_API_RESPONSE_INVALID);
+            assertThat(repository.rows).singleElement()
+                    .extracting(AiCallLog::status).isEqualTo(AiCallStatus.FAILURE);
+        }
+    }
+
+    @Test
     void promptListsNumberedPassagesQuestionsAndLimits() {
         String prompt = provider().prompt(PASSAGES, QUESTIONS);
 

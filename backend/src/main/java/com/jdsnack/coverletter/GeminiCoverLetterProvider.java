@@ -178,7 +178,10 @@ public class GeminiCoverLetterProvider implements CoverLetterProvider {
     }
 
     List<CoverLetterSelection> parseResponse(String responseBody, int passageCount, int questionCount) throws IOException {
-        JsonNode root = objectMapper.readTree(responseBody);
+        JsonNode root = responseBody == null || responseBody.isBlank() ? null : objectMapper.readTree(responseBody);
+        if (root == null) {
+            throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID);
+        }
         String text = root.path("candidates")
                 .path(0)
                 .path("content")
@@ -190,8 +193,9 @@ public class GeminiCoverLetterProvider implements CoverLetterProvider {
             throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID);
         }
 
-        JsonNode answers = objectMapper.readTree(stripJsonFence(text)).path("answers");
-        if (!answers.isArray() || answers.size() != questionCount) {
+        JsonNode parsed = objectMapper.readTree(stripJsonFence(text));
+        JsonNode answers = parsed == null ? null : parsed.path("answers");
+        if (answers == null || !answers.isArray() || answers.size() != questionCount) {
             throw new GeminiApiException(ErrorCode.GEMINI_API_RESPONSE_INVALID);
         }
         List<CoverLetterSelection> selections = new ArrayList<>();

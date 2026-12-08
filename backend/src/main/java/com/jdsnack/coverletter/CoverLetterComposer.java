@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
  */
 final class CoverLetterComposer {
 
-    static final int MAX_PASSAGES = 300;
     static final int MAX_EXPERIENCES = 5;
     private static final String DRAFT_SEPARATOR = " ";
     private static final Pattern LINE_BREAK = Pattern.compile("\\R");
@@ -25,7 +24,7 @@ final class CoverLetterComposer {
     private CoverLetterComposer() {
     }
 
-    /** 줄과 문장 끝을 기준으로 이력서 구절을 나눈다. 글머리 기호는 떼어낸다. */
+    /** 줄과 문장 끝을 기준으로 이력서 구절을 나눈다. 글머리 기호는 떼어낸다. 이력서 길이는 요청 검증에서 제한하므로 구절 수는 자르지 않는다. */
     static List<String> passages(String resumeText) {
         List<String> passages = new ArrayList<>();
         for (String line : LINE_BREAK.split(resumeText == null ? "" : resumeText)) {
@@ -35,7 +34,7 @@ final class CoverLetterComposer {
             }
             for (String sentence : SENTENCE_END.split(cleaned)) {
                 String value = sentence.strip();
-                if (length(value) >= 2 && passages.size() < MAX_PASSAGES) {
+                if (length(value) >= 2) {
                     passages.add(value);
                 }
             }
