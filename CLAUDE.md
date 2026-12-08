@@ -18,7 +18,7 @@ JDSnack(이력서↔JD AI 매칭) 작업 규칙·계약·탐색정책·Git 규�
 
 ### 폴백: Codex 토큰 부재 시 Claude 직접 구현
 
-전환·복귀·가드레일의 정본은 `.agent-os/operations/worker-backends.md`의 폴백 규칙이다. 요지: Codex 인증·쿼터 장애 판정 시 사용자 승인(outage당 1회, 기존 "네가 구현해" 지시) 후 Claude가 활성 spec(`requirements`·`acceptance-criteria`·`test-scenarios`·`api-spec`·`ui-spec`)을 읽고 그대로 구현·테스트한다. 이 동안 만든 PR은 자동 머지에서 제외되고 사용자 머지로 강등된다(자기 구현·자기 검수 차단). Codex 가용성이 확인되면 다음 티켓부터 자동 복귀한다.
+전환·복귀·가드레일의 정본은 `.agent-os/operations/worker-backends.md`의 폴백 규칙이다. 요지: Codex 인증·쿼터 장애 판정 시 사용자 승인(outage당 1회, 기존 "네가 구현해" 지시) 후 Claude가 활성 spec(`requirements`·`acceptance-criteria`·`test-scenarios`·`api-spec`·`ui-spec`)을 읽고 그대로 구현·테스트한다. 이 동안 만든 PR(`backend: claude-fallback`)은 위험도 `High-risk` 구간이면 자동 머지에서 제외되고 사용자 머지로 강등되며, 그 외 구간은 PASS 4점 이상과 필수 게이트 통과 시 자동 머지한다. 표식 검사는 아직 구현되지 않았으며 [자동화 목표 흐름](.agent-os/operations/automation-flow.md) 5단계에서 적용한다. Codex 가용성이 확인되면 다음 티켓부터 자동 복귀한다.
 
 ### 컨텍스트 관리: 무거운 작업은 서브에이전트로
 
@@ -37,4 +37,5 @@ docker compose up --build               # 전체 기동 backend:8080 / frontend:
 
 - 규칙·계약·탐색정책·Git 규약은 모두 `AGENTS.md` → `.agent-os/` 참조 (여기서 재서술하지 않음)
 - 비밀 키는 서버에서만 처리(프론트 입력·저장 금지)
+- 자동화 목표 흐름과 현재 차이·정비 순서는 [automation-flow.md](.agent-os/operations/automation-flow.md)를 따른다.
 - 역할별 모델 배정은 [backends.json](backends.json)과 [Worker 모델 배정](.agent-os/operations/worker-backends.md)을 따른다.

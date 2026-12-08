@@ -42,6 +42,7 @@ documents:
     - .agent-os/operations/release-checklist.md
     - .agent-os/operations/pr-automation-loop.md
     - .agent-os/operations/loop-worker.md
+    - .agent-os/operations/automation-flow.md
     - .agent-os/operations/ci-checklist.md
     - .agent-os/operations/cd-checklist.md
     - .agent-os/operations/container-workflow.md

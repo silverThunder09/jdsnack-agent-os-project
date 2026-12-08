@@ -33,7 +33,7 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 - Claude가 유효한 리뷰 결과를 냈을 때는 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달을 Codex fallback으로 바꾸지 않습니다.
 - Codex는 read-only sandbox에서 diff와 해당 acceptance/test 기준만 읽고 `decision`, `score`, `risk`, `findings`를 반환합니다. 위험도 score와 Security·Performance·Test Coverage·Architecture 라벨은 trusted base의 결정론 계산기가 정하고 Codex가 임의로 바꾸지 않습니다.
 - Codex가 실행되지 않거나 출력 형식이 깨지거나 score가 4점 미만이면 `needs-human`입니다.
-- valid `PASS`와 score 4점 이상, 최신 SHA와 모든 필수 게이트가 통과하면 위험도 라벨과 구현/reviewer backend 동일 여부에 관계없이 Squash auto-merge를 큐에 넣습니다.
+- valid `PASS`와 score 4점 이상, 최신 SHA와 모든 필수 게이트가 통과하면 위험도 라벨과 무관하게 Squash auto-merge를 큐에 넣습니다. 예외: 구현 backend가 `claude-fallback`이고 위험도가 `High-risk` 구간이면 자동 머지하지 않고 개발자가 직접 머지합니다. 이 예외의 표식 검사는 아직 구현되지 않았으며 [자동화 목표 흐름](automation-flow.md) 5단계에서 적용합니다.
 
 ## 리뷰 산식과 병합 조건
 
