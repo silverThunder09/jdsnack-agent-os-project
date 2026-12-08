@@ -61,15 +61,46 @@ refresh_main() {
         fail "cannot resolve origin/main"
 }
 
+# On the Windows loop worker this script runs in WSL, but Java and Node are
+# installed on Windows (the same tools Codex used for the ticket). Run the
+# build tools through Windows PowerShell there; elsewhere run them directly.
+use_windows_build_tools() {
+    command -v powershell.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1
+}
+
+run_windows_build() {
+    local dir="$1" script="$2" windows_dir
+    windows_dir="$(wslpath -w "$dir")" || return 1
+    windows_dir="${windows_dir//\'/\'\'}"
+    powershell.exe -NoProfile -NonInteractive -Command \
+        "Set-Location -LiteralPath '$windows_dir' -ErrorAction Stop; $script; exit \$LASTEXITCODE"
+}
+
+run_backend_tests() {
+    if use_windows_build_tools; then
+        run_windows_build "$WORKTREE/backend" '& .\gradlew.bat test'
+    else
+        (cd backend && bash ./gradlew test)
+    fi
+}
+
+run_frontend_tests() {
+    if use_windows_build_tools; then
+        run_windows_build "$WORKTREE/frontend" 'npm ci --no-audit --no-fund; if ($LASTEXITCODE) { exit $LASTEXITCODE }; npm run test'
+    else
+        (cd frontend && npm ci --no-audit --no-fund && npm run test)
+    fi
+}
+
 validate_integrated_head() (
     unset GH_TOKEN GITHUB_TOKEN JDSNACK_LOOP_FAILURE_FILE
     cd "$WORKTREE" || return 1
     git diff --check "$main_sha" "$local_sha" || return 1
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- backend/; then
-        (cd backend && bash ./gradlew test) || return 1
+        run_backend_tests || return 1
     fi
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- frontend/; then
-        (cd frontend && npm ci --no-audit --no-fund && npm run test) || return 1
+        run_frontend_tests || return 1
     fi
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- scripts/ .github/ .agent-os/ docs/; then
         bash scripts/docs-harness.sh || return 1

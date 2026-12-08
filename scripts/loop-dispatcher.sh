@@ -110,16 +110,21 @@ done
 open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
   --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
 
-spec_work_item_numbers() {
-  local key="$1"
+work_item_numbers() {
+  # $1 key, $2 "with-done" to also match completed items
+  local key="$1" with_done="${2:-}"
   # A recently created issue can be absent from the label-filtered list.
   loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues" --paginate \
     -f state=all -f "creator=$LOOP_TRUSTED_AUTHOR" -f per_page=100 \
     --jq '.[] | select(.pull_request == null)' |
-    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
-      select(.state == "open" or any(.labels[]; .name == $done))
+    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" --arg with_done "$with_done" '
+      select(.state == "open" or ($with_done == "with-done" and any(.labels[]; .name == $done)))
       | select((.body // "" | split("\n") | index($key_line)) != null)
       | .number'
+}
+
+spec_work_item_numbers() {
+  work_item_numbers "$1" with-done
 }
 
 wait_for_spec_work_item() {
@@ -227,6 +232,13 @@ case "$status" in
     ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
     if branch_exists "codex/${slug}-${ticket}"; then
       result "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
+      exit 0
+    fi
+    # An open item for the same ticket (failed and waiting for the owner, or
+    # just created) must not be duplicated; the owner re-queues that issue.
+    existing_items="$(work_item_numbers "ticket:${slug}:${ticket}")" || needs_human ticket_work_item_lookup_failed
+    if [ -n "$existing_items" ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_open\",\"issue\":${existing_items%%$'\n'*}}"
       exit 0
     fi
     enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"
