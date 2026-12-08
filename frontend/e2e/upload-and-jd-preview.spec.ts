@@ -131,6 +131,17 @@ async function mockJdFetchFailure(page: import('@playwright/test').Page) {
   })
 }
 
+test('브라우저 탭 제목과 설명에 개발 단계 표기가 없다', async ({ page }) => {
+  await mockFixtureFlow(page)
+  await page.goto('/')
+
+  await expect(page).toHaveTitle('JDSnack')
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    'content',
+    '이력서와 채용 공고를 비교해 주요업무 적합도와 고칠 문장을 알려 주는 JDSnack',
+  )
+})
+
 test('PDF 업로드 + JD 붙여넣기 후 JD 적합도 결과를 확인한다', async ({ page }) => {
   await mockFixtureFlow(page)
   await page.goto('/')
