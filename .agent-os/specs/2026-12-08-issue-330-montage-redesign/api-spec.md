@@ -9,7 +9,7 @@
 | #329 필드 | 표시 문구 | 사용하는 화면 |
 |---|---|---|
 | `jdSections.responsibilities`·`requirements`·`preferred`·`techStack` 개수, `jdSections.basics` | `주요업무 n개` 등, 고용형태·경력·근무지·마감일 | W3 `공고에서 이렇게 나눠 읽었어요`, W4 머리말 |
-| `responsibilities[]`의 `item`, `verdict`, `evidence[]`, `advice` | `DONE`=해 봤음, `SIMILAR`=비슷함, `NO_EVIDENCE`=근거 없음 | W4 주요업무, W2 폰 결과, W5 주요업무 필터 |
+| `responsibilities[]`의 `item`, `verdict`, `evidence[]`, `advice` | `DONE`=해 봤음, `SIMILAR`=비슷함, `NO_EVIDENCE`=근거 없음 | W4 주요업무(데스크톱·폰), W5 주요업무 필터 |
 | `preferred[]`의 `item`, `verdict`, `evidence[]` | `MET`=있음, `PARTIAL`=일부, `NOT_MET`=없음 | W4 우대사항 |
 | `requirements[]`의 `status`, `experience`의 `status`·`warning` | `BELOW`·`ABOVE`일 때만 경고 | W4 경고와 필수 요건(접기) |
 | `techStack.matched`·`similar`·`missing` | 일치·비슷함·없음 | W4 기술 스택 |
