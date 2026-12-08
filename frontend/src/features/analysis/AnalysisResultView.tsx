@@ -2,9 +2,8 @@ import type { RefObject } from 'react'
 import { AnalysisPanel, KeywordList, SummaryCard } from './AnalysisPanels'
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
-import { AnalysisQualityCard } from './AnalysisQualityCard'
 import { CoverLetterSection } from './CoverLetterSection'
-import type { AnalysisQualityResult, ResultState } from '../../types/diagnosis'
+import type { ResultState } from '../../types/diagnosis'
 
 interface AnalysisResultViewProps {
   previewResult: ResultState
@@ -13,13 +12,13 @@ interface AnalysisResultViewProps {
   handleExportResult: () => void
   handlePrintResult: () => void
   handleNewAnalysis: () => void
+  handlePrepareInterview?: () => void
   analysisProgress: AnalysisProgressState
-  analysisQuality?: AnalysisQualityResult | null
   resumeText?: string
 }
 
 export function AnalysisResultView(props: AnalysisResultViewProps) {
-  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, analysisProgress, analysisQuality, resumeText } = props
+  const { previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis, handlePrepareInterview, analysisProgress, resumeText } = props
   return (
     <section className="result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
       <header className="result-page__head">
@@ -37,6 +36,11 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
                 인쇄
               </button>
             </>
+          ) : null}
+          {handlePrepareInterview && analysisProgress.status !== 'running' ? (
+            <button type="button" className="ghost-button" onClick={handlePrepareInterview}>
+              면접 질문 준비
+            </button>
           ) : null}
           <button type="button" className="ghost-button" onClick={handleNewAnalysis} disabled={analysisProgress.status === 'running'} aria-disabled={analysisProgress.status === 'running'}>
             새 분석
@@ -56,8 +60,6 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
       ) : null}
 
       <AnalysisProgress state={analysisProgress} />
-
-      {analysisQuality ? <AnalysisQualityCard quality={analysisQuality} /> : null}
 
       <div className="preview-grid">
         <AnalysisPanel

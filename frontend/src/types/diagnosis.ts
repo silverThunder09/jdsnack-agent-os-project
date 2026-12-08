@@ -88,18 +88,6 @@ export interface AtsPreviewResult {
   formatChecks: AtsFormatCheck[]
 }
 
-export interface AnalysisQualityMetric {
-  label: string
-  value: number
-  note: string
-}
-
-export interface AnalysisQualityResult {
-  score: number
-  metrics: AnalysisQualityMetric[]
-  evaluatorVersion: string
-}
-
 export interface SentenceEdit {
   original: string
   improved: string
@@ -117,12 +105,26 @@ export interface InterviewPreviewRequest {
   }
   jobTitle?: string
   jdText?: string
+  analysisContext?: InterviewAnalysisContext
+}
+
+export interface InterviewAnalysisContext {
+  gaps: string[]
+  missingKeywords: string[]
+}
+
+export type InterviewEvidenceType = 'GAP' | 'MISSING_KEYWORD' | 'RESUME'
+
+export interface InterviewEvidence {
+  type: InterviewEvidenceType
+  text: string
 }
 
 export interface InterviewQuestion {
   question: string
   category: 'experience' | 'technical' | 'behavioral'
   keypoints: string
+  evidence?: InterviewEvidence
 }
 
 export interface InterviewPreviewResult {

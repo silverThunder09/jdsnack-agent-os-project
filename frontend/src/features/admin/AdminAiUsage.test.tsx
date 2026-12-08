@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -110,6 +110,7 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
     expect(screen.getByRole('list', { name: '일별 예상 비용과 호출 수' }).children).toHaveLength(30)
     expect(within(screen.getByRole('table', { name: '기능별' })).getByText('JD 매칭')).toBeInTheDocument()
     expect(within(screen.getByRole('table', { name: '모델별' })).getByText('gemini-2.5-flash')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'AI 품질 평가' })).toHaveTextContent('표시할 AI 품질 평가 데이터가 없습니다.')
 
     const failureRow = (await screen.findByText('실패 TIMEOUT')).closest('tr')
     expect(failureRow).not.toBeNull()
@@ -168,8 +169,21 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
     const user = userEvent.setup()
 
     expect(await screen.findByRole('heading', { name: '관리자 권한이 필요합니다' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'AI 품질 평가' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '홈으로 가기' }))
     expect(window.location.pathname).toBe('/')
+  })
+
+  it('비로그인 사용자가 관리자 주소로 들어오면 관리자 조회를 시작하지 않는다', async () => {
+    window.history.replaceState({}, '', '/admin/ai-usage')
+    const fetchMock = vi.mocked(globalThis.fetch)
+    fetchMock.mockResolvedValueOnce(json({ success: true, data: { authenticated: false, user: null } }))
+
+    await act(async () => { render(<App />) })
+
+    expect(screen.getByRole('button', { name: '로그인하고 분석 시작하기' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'AI 품질 평가' })).not.toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('데이터가 없으면 빈 상태 문구를 보여준다', async () => {
@@ -185,5 +199,6 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
     expect(await screen.findByText('최근 30일 동안 기록된 AI 호출이 없습니다.')).toBeInTheDocument()
     expect(screen.getByText('이 기간에 기록된 AI 호출이 없습니다.')).toBeInTheDocument()
     expect(await screen.findByText('조건에 맞는 호출 기록이 없습니다.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'AI 품질 평가' })).toHaveTextContent('표시할 AI 품질 평가 데이터가 없습니다.')
   })
 })
