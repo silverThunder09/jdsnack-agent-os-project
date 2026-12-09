@@ -423,7 +423,13 @@ self_review_details() {
     sed 's/^claude self-review: //' | paste -sd ',' - | sed 's/,/ → /g')" || scores=""
   case "$result" in
     PASS) printf -- '- Claude 자체 리뷰: 통과 (%s)\n' "$scores" ;;
-    FAIL) printf -- '- Claude 자체 리뷰: 수정 1회 후에도 미통과 (%s), PR 리뷰에서 다시 판정\n' "$scores" ;;
+    FAIL)
+      if grep -aq '^claude self-review: fix round skipped' "$1" 2>/dev/null; then
+        printf -- '- Claude 자체 리뷰: 미통과 (%s), 수정 없이 PR 리뷰에서 판정\n' "$scores"
+      else
+        printf -- '- Claude 자체 리뷰: 수정 1회 후에도 미통과 (%s), PR 리뷰에서 다시 판정\n' "$scores"
+      fi
+      ;;
     *) printf -- '- Claude 자체 리뷰: 건너뜀 (Claude CLI 없음 또는 결과 형식 오류)\n' ;;
   esac
 }

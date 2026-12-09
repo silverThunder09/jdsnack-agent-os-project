@@ -397,8 +397,19 @@ reset_ticket_branch() {
   rm -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json" "$CLAUDE_FIXTURE_LOG"
   find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 }
+# By default a failing self-review does not start a Codex fix round: the PR
+# review decides, and the branch publishes with only the implementation commit.
 reset_ticket_branch
-CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview CODEX_FIXTURE_CHANGE=dirty \
+CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview-default CODEX_FIXTURE_CHANGE=dirty \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fxq 'claude self-review: REQUEST_CHANGES 3/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review: fix round skipped; the PR review decides' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review result: FAIL' "$TEST_ROOT/ticket-output"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+
+# With JDSNACK_SELF_REVIEW_FIX=1 the findings go to Codex for one fix round.
+reset_ticket_branch
+JDSNACK_SELF_REVIEW_FIX=1 CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview CODEX_FIXTURE_CHANGE=dirty \
   run_ticket "$TEST_ROOT/bin/codex-fixture" 0
 grep -Fxq 'claude self-review: REQUEST_CHANGES 3/5' "$TEST_ROOT/ticket-output"
 grep -Fxq 'claude self-review: PASS 4/5' "$TEST_ROOT/ticket-output"

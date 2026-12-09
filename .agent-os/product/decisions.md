@@ -185,7 +185,7 @@
 ## ADR-027 게시 전 Claude 자체 리뷰
 
 - 결정: 브랜치 게시 직전 Claude가 읽기 전용으로 리뷰하고, 미달이면 Codex 수정 1회 후 게시합니다.
-- 상태: `accepted` (개발자 결정, 2026-12-09 PR #409)
+- 상태: `superseded` (개발자 결정, 2026-12-09 PR #409, 2026-12-10 [ADR-033](../adr/adr-033-self-review-without-fix-round.md)으로 대체)
 - 상세: [adr-027-claude-self-review-before-publish](../adr/adr-027-claude-self-review-before-publish.md)
 
 ## ADR-028 Codex 한도 시 Claude 자동 폴백
@@ -217,3 +217,9 @@
 - 결정: 관리자는 이메일 대신 userRef로 사용자를 찾고, 응답에 식별 정보·원문을 넣지 않습니다.
 - 상태: `accepted` (개발자 결정, 2026-12-08)
 - 상세: [adr-032-admin-search-by-user-code](../adr/adr-032-admin-search-by-user-code.md)
+
+## ADR-033 자체 리뷰 미달이어도 수정 없이 게시
+
+- 결정: 게시 전 Claude 자체 리뷰가 미달이어도 Codex 수정 없이 게시하고, 수정은 PR 리뷰 반려 때 한 번만 합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-10)
+- 상세: [adr-033-self-review-without-fix-round](../adr/adr-033-self-review-without-fix-round.md)

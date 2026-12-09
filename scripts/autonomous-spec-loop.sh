@@ -338,10 +338,12 @@ PROMPT
   fi
 }
 
-# Runs the self-review; on a failing review, gives the findings to Codex for
-# one fix round, commits it, and reviews again. Publishing always follows: the
-# Codex PR review stays the merge gate, and the result is logged for the
-# worker's status comment.
+# Runs the self-review before publishing and logs the result for the worker's
+# status comment. Publishing always follows: the Codex PR review stays the merge
+# gate, and a rejection there starts the one repair round. A Codex fix round
+# right after a failing self-review is off by default: it repeated the PR
+# review's work and cost one more Codex run per item without raising the score
+# (#419). JDSNACK_SELF_REVIEW_FIX=1 turns it back on.
 self_review_before_publish() {
   local review_file outcome fix_base findings
   if [ "${JDSNACK_CLAUDE_SELF_REVIEW:-1}" = 0 ]; then
@@ -353,7 +355,9 @@ self_review_before_publish() {
   fi
   review_file="$(mktemp)"
   outcome="$(run_claude_self_review "$review_file")"
-  if [ "$outcome" = FAIL ]; then
+  if [ "$outcome" = FAIL ] && [ "${JDSNACK_SELF_REVIEW_FIX:-0}" != 1 ]; then
+    printf 'claude self-review: fix round skipped; the PR review decides\n'
+  elif [ "$outcome" = FAIL ]; then
     findings="$(sed -n '/^findings:/,$p' "$review_file" | head -c 20000)"
     fix_base="$base_sha"
     base_sha="$(git -C "$worktree" rev-parse HEAD)"
