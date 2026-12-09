@@ -545,7 +545,7 @@ if [ "$status" = "dispatch_codex" ]; then
   "$PYTHON_BIN" "$ENGINE" claim --repo "$REPO" --event-key "$EVENT_KEY" --status "$status" --branch "$branch"
   create_dispatch_worktree ticket
   codex_worktree="$(codex_worktree_path "$worktree")"
-  run_codex exec --cd "$codex_worktree" --sandbox workspace-write --model "$implementation_model" --config "model_reasoning_effort=\"$implementation_effort\"" "JDSnack active spec의 $ticket_id 티켓을 구현하라. requirements, acceptance-criteria, test-scenarios, api-spec, ui-spec, plan을 읽고 범위를 지켜 구현·기능 테스트·관련 회귀 테스트를 수행하라. 문서 계약을 갱신하라. 변경을 커밋하지 말고 작업 디렉터리에 남겨라. 실행기가 검사 후 커밋한다. 다른 티켓이나 다른 기능은 구현하지 마라. $PR_BODY_PROMPT"
+  run_codex exec --cd "$codex_worktree" --sandbox workspace-write --model "$implementation_model" --config "model_reasoning_effort=\"$implementation_effort\"" "JDSnack active spec의 $ticket_id 티켓을 구현하라. requirements, acceptance-criteria, test-scenarios, api-spec, ui-spec, plan을 읽고 범위를 지켜 구현·기능 테스트·관련 회귀 테스트를 수행하라. 문서 계약을 갱신하라. 변경을 커밋하지 말고 작업 디렉터리에 남겨라. 실행기가 검사 후 커밋한다. 다른 티켓이나 다른 기능은 구현하지 마라. 같은 변경에서 active spec의 plan.md를 갱신하라: $ticket_id 상태를 \`completed\`로 바꾸고 아래에 '- 결과:' 한 줄(구현 요약과 실행한 검증)을 남기고, 의존성이 모두 completed가 되는 다음 \`pending\` 티켓 하나를 \`ready\`로 바꿔라. 남은 티켓이 없으면 맨 위 '구현 상태'를 \`completed\`로 바꿔라. 이 PR이 머지되면 루프가 그 계획서로 다음 티켓을 고른다. $PR_BODY_PROMPT"
   commit_codex_changes "feat(${spec_slug}): ${ticket_id} 구현"
   "$REPO/scripts/publish-codex-branch.sh" --worktree "$worktree" --branch "$branch" --base-sha "$base_sha" --create-only --sync-main
   "$PYTHON_BIN" "$ENGINE" record --repo "$REPO" --event-key "$EVENT_KEY"

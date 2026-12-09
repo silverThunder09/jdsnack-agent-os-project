@@ -263,6 +263,16 @@ case "$status" in
       result "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
       exit 0
     fi
+    # A merged ticket whose plan.md still says ready (the branch may be
+    # deleted on merge) must not be implemented again; the plan needs updating.
+    merged_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=closed&head=${GITHUB_REPOSITORY%%/*}:codex/${slug}-${ticket}&per_page=10" \
+      --jq '[.[] | select(.merged_at != null)][0].number // empty')" || needs_human ticket_merge_lookup_failed
+    if [ -n "$merged_pull" ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"ticket_already_merged\",\"pull\":$merged_pull,\"ticket\":\"${ticket}\"}"
+      printf '%s\n' "::warning title=JDSnack plan.md not updated::${slug} ${ticket} was merged in PR #${merged_pull} but plan.md still marks it ready. Mark it completed and the next ticket ready."
+      summary "### JDSnack loop dispatcher: plan.md needs update" "" "- \`${slug}\` ${ticket} merged in #${merged_pull} but still \`ready\`"
+      exit 0
+    fi
     # An open item for the same ticket (failed and waiting for the owner, or
     # just created) must not be duplicated; the owner re-queues that issue.
     existing_items="$(work_item_numbers "ticket:${slug}:${ticket}")" || needs_human ticket_work_item_lookup_failed

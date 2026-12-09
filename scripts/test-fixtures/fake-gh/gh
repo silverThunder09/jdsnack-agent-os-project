@@ -177,9 +177,10 @@ def main(argv):
         elif rest == ["pulls"] and method == "GET":
             head = query.get("head", [""])[0]
             branch = head.split(":", 1)[-1]
+            wanted_state = query.get("state", ["open"])[0]
             result = [
                 pull for pull in state.get("pulls", [])
-                if pull.get("state", "open") == "open" and (not head or pull["head"] == branch)
+                if wanted_state in ("all", pull.get("state", "open")) and (not head or pull["head"] == branch)
             ]
         elif len(rest) == 2 and rest[0] == "pulls" and rest[1].isdigit() and method == "GET":
             pull = next((item for item in state.get("pulls", []) if item["number"] == int(rest[1])), None)
