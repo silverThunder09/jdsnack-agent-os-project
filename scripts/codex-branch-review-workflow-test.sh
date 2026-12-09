@@ -124,6 +124,14 @@ assert_contains 'Run configured reviewer with Codex fallback'
 assert_contains 'review_decision: ${{ steps.review_outcome.outputs.decision }}'
 assert_contains 'review_score: ${{ steps.review_outcome.outputs.score }}'
 assert_contains 'review_passed: ${{ steps.review_outcome.outputs.passed }}'
+# COMMENT and scores below 4 must finish run_review successfully with the gate
+# not passed, so file_rejection_issue hands the findings to the repair loop.
+FALLBACK_SCRIPT="$ROOT_DIR/scripts/review-backend-fallback.ps1"
+grep -Fq "if (\$decision -eq 'COMMENT' -or (\$decision -ne 'NEEDS_HUMAN' -and \$score -lt 4)) {" "$FALLBACK_SCRIPT" \
+    || fail 'COMMENT·4점 미만 리뷰가 반려 이슈로 이어지지 않습니다.'
+if grep -Fq 'returned COMMENT; the review gate is not satisfied.' "$FALLBACK_SCRIPT"; then
+    fail 'COMMENT 리뷰가 needs-human으로 멈추면 수정 루프가 끊깁니다.'
+fi
 assert_contains "(?:-[ \\t]*)?decision:"
 assert_contains "(?:-[ \\t]*)?score:"
 assert_contains "(?:[ \\t]*/[ \\t]*5)?"
