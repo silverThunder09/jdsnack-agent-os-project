@@ -45,3 +45,6 @@ frontend/playwright-report/
 
 # AI-readiness eval artifacts (published by CI, not committed)
 evals/results/*.json
+
+# Loop executor hands this PR body to the worker; never commit it.
+.jdsnack-pr-body.md

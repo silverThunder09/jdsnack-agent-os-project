@@ -26,7 +26,7 @@
 | 2 구현 페르소나 | 구현 페르소나 없음. 실행기 인라인 한 줄 프롬프트만 사용. `.codex/agents`·`.claude/agents`는 `code-reviewer`·`doc-planner` 미러이며 자동화가 읽지 않음 | 6 |
 | 3 한도 폴백 | `loop:blocked` + `needs-human`으로 멈춤만 함. Claude 호출 코드 없음 | 5 |
 | 4 자체 리뷰 | Claude 리뷰 없음. pre-push 훅은 Codex 리뷰이며 워커 clone에 설치하는 코드 없음 | 4 |
-| 5 PR 생성 | 워커는 PR을 만들지 않고 PR 만들기 링크만 남김 | 1 |
+| 5 PR 생성 | 1단계 적용: 워커가 게시 후 PR을 엽니다(본문은 Codex 작성, 없으면 템플릿) | 1 (완료) |
 | 6~8 CI·리뷰·머지 | 목표와 같음. `codex/*` 브랜치만 대상. `backend: claude-fallback` 표식 검사 없음 | 5 |
 | 9 반려·보고 | 반려는 PR 댓글·review check 실패로만 남고 `리뷰 반려` 이슈를 자동 생성하지 않아 재수정이 이어지지 않음. Discord 알림은 macOS Keychain에서만 webhook을 읽어 Windows에서 동작하지 않고, 리뷰 워크플로는 알림을 호출하지 않음 | 2, 3 |
 

@@ -35,7 +35,7 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
 - 티켓·버그 항목이 종료 코드 0으로 끝나도 게시된 브랜치가 없으면(실행기가 `no_action`을 낸 경우 등) 완료로 보지 않고 `loop:failed` + `needs-human`으로 남깁니다. 상태 댓글 첫 줄에 실행기 결과 사유를 적습니다. 완료로 닫으면 디스패처가 같은 티켓을 계속 새로 배정하기 때문입니다.
 - 실행기를 시작하기 전에 `state\executor\.autonomous-loop.lock`을 지웁니다. 이 잠금은 워커 잠금 안에서만 잡히므로, 남아 있다면 PC 종료 등으로 죽은 실행이 남긴 것입니다.
-- 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
+- 성공: `loop:done`, `[Loop]` 이슈는 닫습니다. 티켓·버그는 게시된 브랜치로 `main` 대상 PR을 엽니다(같은 브랜치의 열린 PR이 있으면 재사용). 제목은 실행기 커밋 제목, 본문은 Codex가 저장소 루트에 남긴 `.jdsnack-pr-body.md`(실행기가 커밋 전에 꺼내 워커에 넘기며 커밋하지 않음)를 쓰고, 없으면 PR 템플릿과 "본문을 채워 달라"는 안내를 넣습니다. 버그 PR 본문에는 `Closes #<번호>`가 들어갑니다. 상태 댓글에 PR 링크를 남기고, PR 생성이 실패하면 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사 실패, `main`과의 충돌, `main` 반영 후 테스트 실패는 상태 댓글의 첫 표시 줄에 표시합니다. 충돌 시 merge를 중단해 원래 커밋을 보존하고, 테스트 실패 시 merge한 커밋을 보존합니다.
 - Codex 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
 - 디스패처는 같은 티켓 키의 열린 작업 항목(실패해 개발자를 기다리는 항목 포함)이 있으면 새 항목을 만들지 않습니다(`ticket_work_item_already_open`). 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 디스패처가 새 항목을 만들게 합니다.
@@ -64,4 +64,3 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 ## 범위 밖
 
 - 리뷰 반려 수정(`pr-feedback-detector.yml`)은 아직 Actions 안에서 Codex를 실행합니다. 같은 워커로 옮기는 것은 후속 작업입니다.
-- 워커는 PR을 만들지 않습니다(Spec 승격 PR 제외). 게시된 브랜치의 PR은 지금처럼 만듭니다.
