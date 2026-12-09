@@ -65,13 +65,14 @@ public record MatchAssessments(List<Responsibility> responsibilities, List<Prefe
     private static Responsibility responsibility(String item, JsonNode assessment, String resumeText) {
         if (assessment == null) return new Responsibility(item, ResponsibilityVerdict.NO_EVIDENCE, List.of(), NO_EVIDENCE_ADVICE);
 
-        List<String> evidence = verifiedQuotes(assessment.path("evidence"), resumeText);
         String proposedVerdict = normalizedText(assessment.path("verdict"));
         ResponsibilityVerdict verdict = switch (proposedVerdict) {
             case "DONE" -> ResponsibilityVerdict.DONE;
             case "SIMILAR" -> ResponsibilityVerdict.SIMILAR;
             default -> ResponsibilityVerdict.NO_EVIDENCE;
         };
+        List<String> evidence = verdict.name().equals(proposedVerdict)
+                ? verifiedQuotes(assessment.path("evidence"), resumeText) : List.of();
         if (evidence.isEmpty()) verdict = ResponsibilityVerdict.NO_EVIDENCE;
 
         String advice = normalizedText(assessment.path("advice"));
@@ -85,12 +86,15 @@ public record MatchAssessments(List<Responsibility> responsibilities, List<Prefe
     private static Preferred preferred(String item, JsonNode assessment, String resumeText) {
         if (assessment == null) return new Preferred(item, PreferredVerdict.NOT_MET, List.of());
 
-        List<String> evidence = verifiedQuotes(assessment.path("evidence"), resumeText);
-        PreferredVerdict verdict = evidence.isEmpty() ? PreferredVerdict.NOT_MET : switch (normalizedText(assessment.path("verdict"))) {
+        String proposedVerdict = normalizedText(assessment.path("verdict"));
+        PreferredVerdict verdict = switch (proposedVerdict) {
             case "MET" -> PreferredVerdict.MET;
             case "PARTIAL" -> PreferredVerdict.PARTIAL;
             default -> PreferredVerdict.NOT_MET;
         };
+        List<String> evidence = verdict.name().equals(proposedVerdict)
+                ? verifiedQuotes(assessment.path("evidence"), resumeText) : List.of();
+        if (evidence.isEmpty()) verdict = PreferredVerdict.NOT_MET;
         return new Preferred(item, verdict, evidence);
     }
 

@@ -12,7 +12,7 @@
 
 제목 규칙으로 먼저 나누고, `ai-local`은 같은 Gemini 응답에서 공고 원문으로 확인되는 값만 보완합니다. Gemini 호출 로그에는 `match-v2` 프롬프트 버전을 기록합니다. fixture 모드는 제목 규칙으로 같은 입력에 같은 결과를 반환합니다. 이 필드는 `/api/match/preview` 응답에도 추가되며 구 포맷 이력 상세에서 생략됩니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
 
-`match.result`와 `/api/match/preview`의 결과는 `responsibilities`(주요업무별 판정·인용·조언), `preferred`(우대사항별 판정·인용), `headline`(검증된 `DONE` 개수 요약)도 제공합니다. 서버는 확정된 공고 항목에 판정을 연결하고, 공백을 정규화해 검증한 이력서 원문만 항목당 최대 두 개, 인용당 최대 200자로 반환합니다. 근거가 없는 긍정·부분 판정은 주요업무 `NO_EVIDENCE` 또는 우대사항 `NOT_MET`으로 낮춥니다. 이전 이력에 없는 필드는 생략하며, 새 분석에서는 인용과 판정을 DB에 기록하지 않습니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
+`match.result`와 `/api/match/preview`의 결과는 `responsibilities`(주요업무별 판정·인용·조언), `preferred`(우대사항별 판정·인용), `headline`(검증된 `DONE` 개수 요약)도 제공합니다. 서버는 확정된 공고 항목에 판정을 연결하고, 공백을 정규화해 검증한 이력서 원문만 항목당 최대 두 개, 인용당 최대 200자로 반환합니다. 근거가 없는 긍정·부분 판정은 주요업무 `NO_EVIDENCE` 또는 우대사항 `NOT_MET`으로 낮춥니다. 판정 값이 누락되거나 허용되지 않으면 해당 기본 판정과 빈 `evidence` 배열을 반환합니다. 이전 이력에 없는 필드는 생략하며, 새 분석에서는 인용과 판정을 DB에 기록하지 않습니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
 
 ## 업로드 파일 확인
 

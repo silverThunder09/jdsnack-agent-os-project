@@ -38,6 +38,9 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 - TC-03·TC-04 백엔드 회귀 통과. `AnalysisControllerTest`에서 구 포맷 이력 조회와 저장 JSON 보존, 현재 응답의 검증된 인용, DB에 이력·입력·인용 비저장, AI 호출 로그의 `match-v2` 메타데이터만 기록되는 동작을 확인했습니다.
 - 백엔드 `gradle.bat --offline --no-daemon test bootJar`(308개 통과, PostgreSQL 전용 마이그레이션 테스트 1개 건너뜀), 프런트 `npm run lint`, `npm test -- --pool=threads --maxWorkers=2`(95개), `npm run build`, `python scripts/check-ai-readiness.py` 통과. Windows 환경에서만 Vite의 선택적 `net use` 조회 권한 오류를 실행 프로세스에서 처리했습니다.
 - Docker Desktop Linux 엔진에 연결할 수 없어 Compose 재빌드·컨테이너 상태 확인을 완료하지 못했습니다. Git Bash는 Win32 오류 5로 `scripts/smoke-test.sh`를 시작하지 못했습니다. 별도로 fixture 백엔드 JAR와 Vite를 직접 실행해 양쪽 `/api/health`, 프록시 인증, 텍스트·PDF·DOCX 분석, `/api/match/preview` 반복 응답, 짧은 입력 오류, 이력 비저장·생성 차단을 확인했습니다.
+- #413의 TC-05·TC-06 회귀는 미지원 문자열·숫자·판정 누락 세 경우 모두에서 주요업무와 우대사항의 원문 인용이 남는 문제를 재현했습니다. 수정 후 두 항목의 기본 판정과 빈 인용 목록을 확인했습니다. `GeminiMatchPreviewProviderTest`, `MatchPreviewAiLocalModeControllerTest`, `AnalysisControllerTest` 34개가 통과해 한 줄 판정(TC-07), 구 포맷 호환(TC-03), 무저장(TC-04)도 다시 확인했습니다.
+- #413 최종 검증에서 백엔드 `test bootJar`는 311개가 통과했고 PostgreSQL 환경에서만 실행되는 마이그레이션 테스트 1개는 실행 조건을 충족하지 않았습니다. 프런트 lint와 빌드는 통과했고 Vitest 전체 실행에서 통과한 89개에 이어 시간 초과로 실패한 `App.test.tsx` 6개도 해당 케이스만 다시 실행해 통과했습니다.
+- #413의 Playwright는 Vite를 직접 띄운 뒤 재시도했으나 테스트 워커를 시작할 때 Windows `spawn EPERM`이 발생했습니다. Compose는 Docker 엔진에 연결하지 못했고 `scripts/smoke-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. 직접 실행한 fixture 서버와 Vite에서 양쪽 헬스 체크, 프록시 인증, `/api/match/preview`의 기본 판정·빈 인용·한 줄 판정을 확인했습니다.
 
 ## T3 검증 결과
 

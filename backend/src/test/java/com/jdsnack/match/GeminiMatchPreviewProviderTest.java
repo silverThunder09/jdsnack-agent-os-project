@@ -18,6 +18,7 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -135,6 +136,33 @@ class GeminiMatchPreviewProviderTest {
         assertThat(result.preferred().get(0).evidence()).containsExactly("테스트를 자동화했습니다.");
         assertThat(result.preferred().get(1).evidence()).containsExactly("배포 파이프라인을 개선했습니다.");
         assertThat(result.preferred().subList(2, 6)).allSatisfy(item -> assertThat(item.evidence()).isEmpty());
+    }
+
+    // TC-05, TC-06: 원문과 일치해도 판정 값이 잘못됐거나 누락되면 인용을 반환하지 않는다.
+    @ParameterizedTest
+    @ValueSource(strings = {"\"verdict\":\"GOOD\",", "\"verdict\":42,", ""})
+    void discardsGroundedQuotesWhenVerdictsAreInvalidOrMissing(String verdictField) throws Exception {
+        String jd = "주요업무\n- API 개발\n우대사항\n- 테스트 자동화";
+        String resume = "API를 개발했습니다. 테스트를 자동화했습니다.";
+        String payload = """
+                {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
+                 "responsibilities":[{"item":"API 개발",%s"evidence":["API를 개발했습니다."]}],
+                 "preferred":[{"item":"테스트 자동화",%s"evidence":["테스트를 자동화했습니다."]}]}
+                """.formatted(verdictField, verdictField);
+
+        var result = provider.parseResponse(geminiEnvelope(payload), jd, resume);
+
+        assertSoftly(softly -> {
+            softly.assertThat(result.responsibilities()).singleElement().satisfies(item -> {
+                softly.assertThat(item.verdict()).isEqualTo(MatchAssessments.ResponsibilityVerdict.NO_EVIDENCE);
+                softly.assertThat(item.evidence()).as("주요업무 인용").isEmpty();
+                softly.assertThat(item.advice()).isNotBlank();
+            });
+            softly.assertThat(result.preferred()).singleElement().satisfies(item -> {
+                softly.assertThat(item.verdict()).isEqualTo(MatchAssessments.PreferredVerdict.NOT_MET);
+                softly.assertThat(item.evidence()).as("우대사항 인용").isEmpty();
+            });
+        });
     }
 
     @ParameterizedTest
