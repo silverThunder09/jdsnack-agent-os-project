@@ -404,6 +404,8 @@ grep -Fxq 'claude self-review: REQUEST_CHANGES 3/5' "$TEST_ROOT/ticket-output"
 grep -Fxq 'claude self-review: PASS 4/5' "$TEST_ROOT/ticket-output"
 grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
 grep -Fq 'P1 fix.txt가 없다' "$TEST_ROOT/codex-exec.log.prompt"
+# A self-review fix only re-checks what it changed; the publisher and PR CI run the full suite.
+grep -Fq '백엔드·프론트 전체 테스트는 돌리지 마라' "$TEST_ROOT/codex-exec.log.prompt"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'fix(review): Claude 자체 리뷰 지적 반영'
 test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
@@ -572,6 +574,11 @@ if [ "$repair_exit" -ne 0 ]; then
   exit 1
 fi
 grep -Fq "codex push verified:" "$TEST_ROOT/repair-output"
+grep -Fq '백엔드·프론트 전체 테스트는 돌리지 마라' "$TEST_ROOT/codex-exec.log.prompt"
+if grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"; then
+  echo 'repair prompt must not ask for the full suite' >&2
+  exit 1
+fi
 repaired_ref="refs/heads/$repair_branch"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$repaired_ref")" = 'fix(review): 리뷰 반려 #401 지적 반영'
 git --git-dir="$runner_remote" merge-base --is-ancestor "$rejected_sha" "$repaired_ref"
