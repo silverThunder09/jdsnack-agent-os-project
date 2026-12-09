@@ -309,6 +309,18 @@ progress_details() {
   printf -- '- 경과: %s분\n- 새 커밋: %s개\n- 커밋 안 된 변경 파일: %s개' "$elapsed" "$commits" "$files"
 }
 
+# Says which backend is implementing right now. After Codex stops on its quota
+# Claude keeps working without writing to the log until it ends, so without
+# this line a fallback run looks stuck to the developer.
+running_backend_details() {
+  local line reason
+  line="$(grep -a '^implementation backend: claude-fallback' "$1" 2>/dev/null | tail -n 1)" || line=""
+  [ -n "$line" ] || return 0
+  reason="$(grep -a -o 'try again at [^.]*' "$1" 2>/dev/null | tail -n 1)" || reason=""
+  printf -- '- 구현: Codex 한도 도달로 Claude 폴백 진행 중 (Claude는 끝날 때 결과를 남김)%s\n' \
+    "${reason:+, Codex ${reason}}"
+}
+
 classify_failure() {
   # Codex quota and sign-in failures block the queue until the owner clears them.
   # Only the end of the log counts: earlier lines hold source code and diffs
@@ -568,6 +580,7 @@ fi
 (
   while sleep "$HEARTBEAT_SECONDS"; do
     update_status "$number" "실행 중" "$(progress_details "$number" "$started")
+$(running_backend_details "$log_file")
 - 작업: \`$key\`
 - 브랜치: \`$branch_hint\`" || true
   done

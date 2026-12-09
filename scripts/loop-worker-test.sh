@@ -161,6 +161,19 @@ EXECUTOR_MODE=fallback EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(labels_of 140)" = '["loop:done"]' ] || fail "fallback labels: $(labels_of 140)"
 jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -qx 'backend: claude-fallback' || fail 'fallback PR body must carry the backend marker'
 [ "$(labels_of 900)" = '["claude-fallback"]' ] || fail "fallback PR label: $(labels_of 900)"
+# While Claude carries on after a Codex quota stop, the running status says so.
+running_fn="$(sed -n '/^running_backend_details() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
+[ -n "$running_fn" ] || fail 'running_backend_details is missing'
+fallback_log="$(mktemp)"
+printf '%s\n' 'ERROR: You have hit your usage limit. try again at Dec 12th, 2026 10:30 AM.' \
+  'implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit 1)' > "$fallback_log"
+bash -c "$running_fn"'
+running_backend_details "$1"' _ "$fallback_log" | grep -Fxq -- '- 구현: Codex 한도 도달로 Claude 폴백 진행 중 (Claude는 끝날 때 결과를 남김), Codex try again at Dec 12th, 2026 10:30 AM' \
+  || fail 'running status must show the Claude fallback'
+printf 'codex only\n' > "$fallback_log"
+[ -z "$(bash -c "$running_fn"'
+running_backend_details "$1"' _ "$fallback_log")" ] || fail 'a Codex-only run must not show the fallback line'
+rm -f "$fallback_log"
 status_of 140 | grep -q 'Claude가 이어서 구현' || fail 'status must say Claude continued the work'
 
 # 3. Failure: failed + needs-human, retained clone reported.
