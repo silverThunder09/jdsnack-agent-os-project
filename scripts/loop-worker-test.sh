@@ -346,14 +346,26 @@ sed -i 's/loop worker started for/loop worker (updated) started for/' "$update_c
 git -C "$update_clone" -c user.name=t -c user.email=t@example.com commit -qam 'update worker'
 git -C "$update_clone" push -q origin main
 set_state "{\"issues\":[$(ticket_issue 108 '["loop:queued"]')]}"
-JDSNACK_LOOP_POLL_SECONDS=1 bash "$REPO/scripts/loop-worker.sh" --loop --repo "$REPO" 2>>"$TEST_ROOT/loop-mode.err" &
+# Own process group: the loop runs each cycle as a child worker that holds the
+# worker lock, so stopping only the loop would leave that child running into
+# the next case (it then sees "another worker cycle is running" and skips).
+JDSNACK_LOOP_POLL_SECONDS=1 setsid bash "$REPO/scripts/loop-worker.sh" --loop --repo "$REPO" 2>>"$TEST_ROOT/loop-mode.err" &
 loop_pid=$!
 for _ in $(seq 1 30); do
   [ "$(labels_of 108)" = '["loop:done"]' ] && break
   sleep 1
 done
-kill "$loop_pid" 2>/dev/null || true
+kill -- "-$loop_pid" 2>/dev/null || kill "$loop_pid" 2>/dev/null || true
 wait "$loop_pid" 2>/dev/null || true
+for _ in $(seq 1 20); do
+  [ -d "$JDSNACK_LOOP_HOME/state/worker.lock" ] || break
+  holder="$(cat "$JDSNACK_LOOP_HOME/state/worker.lock/pid" 2>/dev/null || true)"
+  { [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; } || break
+  sleep 0.5
+done
+# The killed cycle may leave its lock behind; a recycled pid could then make
+# the next case think a worker is still running.
+rm -rf "$JDSNACK_LOOP_HOME/state/worker.lock"
 grep -q 'loop worker (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
 [ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
 
