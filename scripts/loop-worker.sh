@@ -337,6 +337,20 @@ codex_usage_details() {
   esac
 }
 
+# Formats the executor's Claude self-review result for the status comment.
+self_review_details() {
+  local result scores
+  result="$(grep -a '^claude self-review result: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^claude self-review result: //')" || result=""
+  [ -n "$result" ] || return 0
+  scores="$(grep -aoE '^claude self-review: (PASS|COMMENT|REQUEST_CHANGES) [0-5]/5' "$1" 2>/dev/null |
+    sed 's/^claude self-review: //' | paste -sd ',' - | sed 's/,/ → /g')" || scores=""
+  case "$result" in
+    PASS) printf -- '- Claude 자체 리뷰: 통과 (%s)\n' "$scores" ;;
+    FAIL) printf -- '- Claude 자체 리뷰: 수정 1회 후에도 미통과 (%s), PR 리뷰에서 다시 판정\n' "$scores" ;;
+    *) printf -- '- Claude 자체 리뷰: 건너뜀 (Claude CLI 없음 또는 결과 형식 오류)\n' ;;
+  esac
+}
+
 finish_item() {
   # $1 issue, $2 outcome (done|failed|blocked), $3 headline, $4 details, $5 item kind
   local number="$1" outcome="$2" headline="$3" details="$4" kind="$5"
@@ -571,11 +585,12 @@ fi
 if [ "$exit_code" -eq 0 ]; then
   details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
-  usage="$(codex_usage_details "$log_file")"
-  if [ -n "$usage" ]; then
-    details="$details
+  for usage in "$(codex_usage_details "$log_file")" "$(self_review_details "$log_file")"; do
+    if [ -n "$usage" ]; then
+      details="$details
 $usage"
-  fi
+    fi
+  done
   if [ -n "$published" ]; then
     details="$details
 - 브랜치: \`$published\`"

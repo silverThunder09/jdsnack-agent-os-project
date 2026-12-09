@@ -42,6 +42,9 @@ case "${EXECUTOR_MODE:-ok}" in
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
     echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
+    echo 'claude self-review: REQUEST_CHANGES 3/5'
+    echo 'claude self-review: PASS 4/5'
+    echo 'claude self-review result: PASS'
     echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   fail) echo 'codex usage: unavailable (no session for this run)'; echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
   staged_diff)
@@ -100,6 +103,7 @@ EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
 status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
+status_of 100 | grep -Fq -- '- Claude 자체 리뷰: 통과 (REQUEST_CHANGES 3/5 → PASS 4/5)' || fail 'final status must report the Claude self-review'
 status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'
 [ "$(jq -r '.pulls[0].head + " " + .pulls[0].base' "$FAKE_GH_STATE")" = 'codex/current-T1 main' ] || fail 'PR head and base'
