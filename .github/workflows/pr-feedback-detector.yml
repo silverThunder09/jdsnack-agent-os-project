@@ -82,7 +82,7 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $jqDirectory
           Write-Output 'Added jq executable directory to subsequent step PATH.'
 
-      - name: Dispatch event to Codex
+      - name: Detect actionable PR feedback
         env:
           GH_TOKEN: ${{ github.token }}
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -eo pipefail {0}'
@@ -96,23 +96,17 @@ jobs:
             exit 20
           fi
 
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            set +e
-            event="$(bash scripts/open-issue-work-dispatcher.sh --repo "$GITHUB_REPOSITORY" --apply)"
-            dispatch_code=$?
-            set -e
-            printf '```json\n%s\n```\n' "$event" >> "$GITHUB_STEP_SUMMARY"
-            printf '%s\n' "$event"
-            case "$dispatch_code" in
-              0|10) exit 0 ;;
-              *) exit "$dispatch_code" ;;
-            esac
+          # Review rejection issues are repaired by the owner-PC loop worker
+          # (loop-dispatcher.sh queues them). Codex is not run here: its build
+          # and git subprocesses cannot start under the runner service.
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ "$GITHUB_EVENT_NAME" = "issues" ] || [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
+            echo "Review rejection issues are queued by the loop dispatcher and fixed by the loop worker."
+            exit 0
           fi
 
           branch="$(jq -r '
             if .pull_request.head.ref then .pull_request.head.ref
             elif .workflow_run.head_branch then .workflow_run.head_branch
-            elif ((.issue.title // "") | test("^리뷰 (반려|후속): codex/")) then (.issue.title | sub("^리뷰 (반려|후속): "; ""))
             else ""
             end
           ' "$GITHUB_EVENT_PATH")"
@@ -120,23 +114,6 @@ jobs:
           if [[ "$branch" != codex/* ]]; then
             echo "No Codex branch is associated with this event."
             exit 0
-          fi
-
-          if [ "$GITHUB_EVENT_NAME" = "issues" ] || [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
-            if [ "$GITHUB_EVENT_NAME" = "issues" ] && ! jq -e '(.issue.title // "") | test("^리뷰 (반려|후속): codex/")' "$GITHUB_EVENT_PATH" >/dev/null; then
-              echo "Issue is not an actionable Codex review issue."
-              exit 0
-            fi
-            set +e
-            event="$(bash scripts/open-issue-work-dispatcher.sh --repo "$GITHUB_REPOSITORY" --branch "$branch" --apply)"
-            dispatch_code=$?
-            set -e
-            printf '```json\n%s\n```\n' "$event" >> "$GITHUB_STEP_SUMMARY"
-            printf '%s\n' "$event"
-            case "$dispatch_code" in
-              0|10) exit 0 ;;
-              *) exit "$dispatch_code" ;;
-            esac
           fi
 
           set +e
@@ -151,27 +128,9 @@ jobs:
               echo "No actionable PR feedback."
               ;;
             10)
-              prompt="$(printf '%s' "$event" | jq -r '.prompt // empty')"
-              test -n "$prompt" || {
-                echo "Detector returned actionable feedback without a prompt." >&2
-                exit 20
-              }
-              worktree="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-review-${GITHUB_RUN_ID}.XXXXXX")"
-              cleanup_worktree() {
-                git worktree remove --force "$worktree" >/dev/null 2>&1 || true
-              }
-              trap cleanup_worktree EXIT
-              git fetch origin "$branch"
-              git worktree add --detach "$worktree" "origin/$branch"
-              base_sha="$(git -C "$worktree" rev-parse HEAD)"
-              if ! codex exec \
-                --cd "$worktree" \
-                --sandbox workspace-write \
-                "$prompt Work only in this isolated worktree. Commit the changes on the current worktree. Do not push, create, or merge a PR; the runner will publish the commit after verifying it."; then
-                echo "Codex execution failed." >&2
-                exit 20
-              fi
-              scripts/publish-codex-branch.sh --worktree "$worktree" --branch "$branch" --base-sha "$base_sha"
+              reason="$(printf '%s' "$event" | jq -r '.reason // "unknown"')"
+              printf '%s\n' "Actionable feedback ($reason) on $branch. Codex does not run in this workflow; review rejections are repaired through the \"리뷰 반려: $branch\" issue and the loop worker."
+              printf '\n- Actionable: `%s` on `%s` (repair runs through the loop worker)\n' "$reason" "$branch" >> "$GITHUB_STEP_SUMMARY"
               ;;
             20)
               echo "Detector needs human attention; see the JSON summary above."

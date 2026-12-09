@@ -294,6 +294,57 @@ jobs:
             Invoke-RestMethod -Method Post -Uri "$apiRoot/repos/$($env:REPOSITORY)/check-runs" -Headers $headers -ContentType 'application/json' -Body ($body | ConvertTo-Json -Depth 6 -Compress) -TimeoutSec 30 | Out-Null
           }
 
+  file_rejection_issue:
+    # A review that did not pass files "리뷰 반려: <branch>". The loop dispatcher
+    # queues it and the owner-PC worker has Codex fix the same branch, which
+    # starts CI and this review again. gh runs as the owner's login on the
+    # runner (no GH_TOKEN), so the new issue wakes the loop dispatcher.
+    needs: [run_review, publish_review_check]
+    if: needs.run_review.result == 'success' && needs.publish_review_check.result == 'success' && needs.run_review.outputs.review_passed == 'false'
+    runs-on: [self-hosted, jdsnack]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out trusted automation base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Download review report
+        uses: actions/download-artifact@v4
+        with:
+          name: review-${{ github.run_id }}
+          path: ${{ runner.temp }}/review-artifact
+
+      - name: Expose jq to Git Bash
+        shell: powershell
+        run: |
+          $jqPath = (Get-Command jq.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          if ([string]::IsNullOrWhiteSpace($jqPath)) {
+            $jqPath = Join-Path $env:ProgramData 'chocolatey\bin\jq.exe'
+          }
+          if (-not (Test-Path -LiteralPath $jqPath -PathType Leaf)) {
+            throw "jq.exe is unavailable on the self-hosted runner: $jqPath"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Split-Path -Path $jqPath -Parent)
+
+      - name: File the review rejection issue
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -eo pipefail {0}'
+        env:
+          PR_NUMBER: ${{ needs.run_review.outputs.pr_number }}
+          REVIEW_DECISION: ${{ needs.run_review.outputs.review_decision }}
+          REVIEW_SCORE: ${{ needs.run_review.outputs.review_score }}
+          REVIEW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          report="$(cygpath -u "$RUNNER_TEMP")/review-artifact/review-${PR_NUMBER}.md"
+          result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \
+            --pr "$PR_NUMBER" --report "$report" \
+            --decision "$REVIEW_DECISION" --score "$REVIEW_SCORE" --run-url "$REVIEW_RUN_URL")"
+          printf '%s\n' "$result"
+          printf '### Review rejection\n\n```json\n%s\n```\n' "$result" >> "$GITHUB_STEP_SUMMARY"
+
   real_url_e2e:
     needs: [run_review, publish_review_check]
     if: needs.run_review.result == 'success' && needs.publish_review_check.result == 'success' && needs.run_review.outputs.review_passed == 'true'
