@@ -221,6 +221,11 @@ EXECUTOR_MODE=lock_check run_worker
 set_state "{\"issues\":[$(ticket_issue 114 '["loop:blocked"]'),$(ticket_issue 115 '["loop:queued"]')]}"
 run_worker
 [ "$(labels_of 115)" = '["loop:queued"]' ] || fail 'a hand-added loop:blocked must keep the queue stopped'
+review_fn="$(sed -n '/^self_review_details() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
+printf 'claude self-review: REQUEST_CHANGES 3/5\nclaude self-review: fix round skipped; the PR review decides\nclaude self-review result: FAIL\n' > "$TEST_ROOT/review-skip.log"
+[ "$(bash -c "$review_fn"'
+self_review_details "$1"' _ "$TEST_ROOT/review-skip.log")" = '- Claude 자체 리뷰: 미통과 (REQUEST_CHANGES 3/5), 수정 없이 PR 리뷰에서 판정' ] \
+  || fail 'a skipped self-review fix must be reported as such'
 resume_fn="$(sed -n '/^limit_resume_epoch() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
 expected_resume="$(TZ=Asia/Seoul date -d '2099-12-12 10:30' +%s)"
 [ "$(bash -c "$resume_fn"'

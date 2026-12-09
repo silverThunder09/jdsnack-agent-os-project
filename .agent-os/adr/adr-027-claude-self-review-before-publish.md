@@ -2,7 +2,8 @@
 
 ```yaml
 id: adr-027-claude-self-review-before-publish
-status: accepted
+status: superseded
+superseded_by: adr-033-self-review-without-fix-round
 risk: Medium
 author: Claude
 approved_by: 개발자 (2026-12-09 PR #409 머지)
