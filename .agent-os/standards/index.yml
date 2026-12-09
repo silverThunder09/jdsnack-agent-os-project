@@ -13,10 +13,19 @@ documents:
     - .agent-os/adr/adr-019-postgresql-service-storage.md
     - .agent-os/adr/adr-015-oauth-provider.md
     - .agent-os/adr/adr-016-jd-source-adapter.md
-    - .agent-os/adr/adr-020-analysis-input-record.md
+    - .agent-os/adr/adr-023-no-server-resume-storage.md
     - .agent-os/adr/adr-021-deterministic-ai-quality-assessment.md
     - .agent-os/adr/adr-022-flyway-schema-migrations.md
     - .agent-os/adr/adr-018-analysis-worker.md
+    - .agent-os/adr/adr-024-loop-dispatcher-and-pc-worker.md
+    - .agent-os/adr/adr-025-executor-commits-for-codex.md
+    - .agent-os/adr/adr-026-review-repair-on-pc-worker.md
+    - .agent-os/adr/adr-027-claude-self-review-before-publish.md
+    - .agent-os/adr/adr-028-claude-fallback-on-codex-limit.md
+    - .agent-os/adr/adr-029-codex-token-reduction.md
+    - .agent-os/adr/adr-030-montage-design-system.md
+    - .agent-os/adr/adr-031-jd-fit-by-main-duties.md
+    - .agent-os/adr/adr-032-admin-search-by-user-code.md
   harness:
     - .agent-os/standards/codex-harness.md
     - .agent-os/standards/doc-lifecycle.md

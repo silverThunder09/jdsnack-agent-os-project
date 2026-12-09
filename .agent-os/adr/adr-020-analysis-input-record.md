@@ -2,13 +2,16 @@
 
 ```yaml
 id: adr-020-analysis-input-record
-status: accepted
+status: superseded
+superseded_by: adr-023-no-server-resume-storage
 risk: High
 author: Codex
 approved_by: user (2026-07-19)
 supersedes: adr-017-analysis-record
 related_specs: 2026-07-18-service-mvp
 ```
+
+> 2026-12-03 [ADR-023](adr-023-no-server-resume-storage.md)으로 대체되었습니다. 새 분석은 입력 스냅샷을 저장하지 않습니다.
 
 ## Decision
 
