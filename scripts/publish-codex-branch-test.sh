@@ -188,6 +188,9 @@ git -C "$TEST_ROOT/work" commit -qm 'disjoint ticket change'
 ticket_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
 main_sha="$(git -C "$TEST_ROOT/work" rev-parse origin/main)"
 export VALIDATION_LOG="$TEST_ROOT/validation.log"
+# Native build tools unless a case asks for Windows: the loop worker runs
+# these tests inside WSL, where the real powershell.exe is on PATH.
+export JDSNACK_BUILD_TOOLS=native
 sync_output="$(GH_TOKEN=fixture-token GITHUB_TOKEN=fixture-token CODEX_PUSH_ATTEMPTS=1 \
     "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/sync-main --base-sha "$base_sha" --create-only --sync-main 2>&1)" || {
     printf 'FAIL: clean main update (%s)\n' "$sync_output" >&2
@@ -262,16 +265,16 @@ export WINDOWS_BUILD_LOG="$TEST_ROOT/windows-build.log"
 validation_runs_before="$(wc -l < "$VALIDATION_LOG" | tr -d ' ')"
 git -C "$TEST_ROOT/work" switch -q -c codex/windows-fail "$ticket_sha"
 windows_code=0
-PATH="$TEST_ROOT/win-bin:$PATH" FAKE_WINDOWS_BUILD_EXIT=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
+PATH="$TEST_ROOT/win-bin:$PATH" JDSNACK_BUILD_TOOLS=windows FAKE_WINDOWS_BUILD_EXIT=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
     "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows-fail --create-only --sync-main || windows_code=$?
 assert_eq 20 "$windows_code" 'failing Windows build blocks publish'
 assert_eq main_validation_failed "$(cat "$failure_file")" 'structured Windows validation failure'
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/windows-fail)"
 git -C "$TEST_ROOT/work" switch -q -c codex/windows "$ticket_sha"
-PATH="$TEST_ROOT/win-bin:$PATH" CODEX_PUSH_ATTEMPTS=1 \
+PATH="$TEST_ROOT/win-bin:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 \
     "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows --create-only --sync-main
 assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/windows)" 'Windows-validated HEAD published'
-expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat test; exit \$LASTEXITCODE"
+expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat --no-daemon test; exit \$LASTEXITCODE"
 assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
 assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'WSL bash gradlew not used on Windows'
 

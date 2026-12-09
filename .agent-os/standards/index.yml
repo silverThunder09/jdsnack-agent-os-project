@@ -32,6 +32,8 @@ documents:
     - .agent-os/standards/backend.md
     - .agent-os/standards/frontend.md
     - .agent-os/standards/api.md
+    - .agent-os/standards/personas/backend-implementer.md
+    - .agent-os/standards/personas/frontend-implementer.md
   architecture:
     - docs/ARCHITECTURE.md
     - docs/architecture/system-overview.md
