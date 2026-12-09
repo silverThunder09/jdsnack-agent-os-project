@@ -304,6 +304,18 @@ test "$(cat "$TEST_ROOT/codex-exec.log.args")" = "$expected_model model_reasonin
 # session, and repeated events for one call count once.
 grep -Fxq 'codex usage: calls=2 input=240 cached=200 output=10 total=250' "$TEST_ROOT/ticket-output"
 grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
+# The scheduled worker may have no cmd.exe on PATH: the Windows profile then
+# comes from the Codex binary installed under it.
+profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
+test -n "$profile_fn"
+test "$(PATH=/usr/bin:/bin CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
+  bash -c "$profile_fn"'
+windows_profile_dir')" = /mnt/c/Users/dev
+if PATH=/usr/bin:/bin CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
+windows_profile_dir' >/dev/null 2>&1; then
+  echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
+  exit 1
+fi
 grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
