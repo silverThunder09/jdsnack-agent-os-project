@@ -115,7 +115,12 @@ class GeminiMatchPreviewProviderTest {
 
     // TC-07: 채용 예측이 들어간 생성 문구만 제거하고 성과 수치와 점수는 유지한다.
     @ParameterizedTest
-    @ValueSource(strings = {"채용될 확률은 80%", "채용될 가능성 80％", "채용되는 확률은 80퍼센트", "합격하는 확률은 80%"})
+    @ValueSource(strings = {
+            "채용될 확률은 80%", "채용될 가능성 80％", "채용되는 확률은 80퍼센트", "합격하는 확률은 80%",
+            "이번 지원의 합격률은 80%입니다.", "이 경험을 강조하면 서류 합격률을 25% 높일 수 있습니다.",
+            "프로젝트로 서류 합격률을 25% 높였습니다. 이번 지원의 합격률은 80%입니다.",
+            "프로젝트로 서류 합격률을 25% 높였습니다. 채용될 확률은 80%입니다."
+    })
     void filtersHiringForecastsFromGeneratedNarrative(String forecast) throws Exception {
         String payload = """
                 {"matchingScore":82,"summary":"%1$s",
@@ -134,6 +139,33 @@ class GeminiMatchPreviewProviderTest {
             softly.assertThat(result.matchedKeywords()).containsExactly("API");
             softly.assertThat(result.matchingScore()).isEqualTo(82);
             softly.assertThat(result.headline()).isEqualTo("주요업무 1개 중 1개는 해 본 일이에요");
+        });
+    }
+
+    // TC-07: 이력서에 적힌 프로젝트의 측정 실적을 생성 문구에서도 보존한다.
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "프로젝트로 서류 합격률을 25% 높였습니다.",
+            "프로젝트로 서류 합격률을 25.5%p 개선했습니다.",
+            "실험 결과 채용률이 25% 증가했습니다.",
+            "지난 분기 서류 합격률은 25%였습니다."
+    })
+    void preservesMeasuredHiringRatesInGeneratedNarrative(String achievement) throws Exception {
+        String payload = """
+                {"matchingScore":82,"summary":"%1$s",
+                 "strengths":["%1$s"],"gaps":["b"],"suggestions":["c"],
+                 "responsibilities":[{"item":"데이터 분석","verdict":"DONE","evidence":["%1$s"],"advice":"%1$s"}]}
+                """.formatted(achievement);
+
+        var result = provider.parseResponse(geminiEnvelope(payload), "주요업무\n- 데이터 분석", achievement);
+
+        assertSoftly(softly -> {
+            softly.assertThat(result.summary()).isEqualTo(achievement);
+            softly.assertThat(result.strengths()).containsExactly(achievement);
+            softly.assertThat(result.responsibilities()).singleElement().satisfies(item -> {
+                softly.assertThat(item.evidence()).containsExactly(achievement);
+                softly.assertThat(item.advice()).isEqualTo(achievement);
+            });
         });
     }
 
