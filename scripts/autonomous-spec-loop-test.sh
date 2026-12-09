@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
-cleanup() { rm -rf "$TEST_ROOT"; }
+cleanup() { [ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
 mkdir -p "$TEST_ROOT/.agent-os/standards" "$TEST_ROOT/.agent-os/product" "$TEST_ROOT/.agent-os/specs/current"
@@ -372,6 +372,44 @@ fi
 retained_bug_file="$(find "$runner_worktrees" -path '*/.github/workflows/fix.yml' -print -quit)"
 test -n "$retained_bug_file"
 test "$(git -C "$(dirname "$retained_bug_file")" rev-parse HEAD)" = "$published_sha"
+
+# A review rejection repair fixes the existing PR branch: it starts from the
+# published branch, merges a newer main, and fast-forwards the same branch.
+repair_branch=codex/repair-T1
+repair_seed="$TEST_ROOT/repair-seed"
+git clone -q -b main "$runner_remote" "$repair_seed"
+git -C "$repair_seed" checkout -q -b "$repair_branch"
+printf 'first attempt\n' > "$repair_seed/attempt.txt"
+git -C "$repair_seed" add attempt.txt
+git -C "$repair_seed" -c user.name=test -c user.email=test@example.com commit -qm 'feat(current): T1 구현'
+git -C "$repair_seed" push -q origin "$repair_branch"
+rejected_sha="$(git -C "$repair_seed" rev-parse HEAD)"
+printf 'main moved on\n' > "$runner_repo/main-later.txt"
+git -C "$runner_repo" add main-later.txt
+git -C "$runner_repo" commit -qm 'main advanced after review'
+git -C "$runner_repo" push -q origin main
+jq -n '{status:"dispatch_repair", issue_number:"401", branch:"codex/repair-T1"}' > "$TEST_ROOT/repair-decision.json"
+repair_exit=0
+GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
+  CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT=0 CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
+  CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
+  CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
+  JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    --decision-file "$TEST_ROOT/repair-decision.json" --event-key repair:401 \
+    --apply > "$TEST_ROOT/repair-output" 2>&1 || repair_exit=$?
+if [ "$repair_exit" -ne 0 ]; then
+  cat "$TEST_ROOT/repair-output" >&2
+  echo "repair dispatch failed with $repair_exit" >&2
+  exit 1
+fi
+grep -Fq "codex push verified:" "$TEST_ROOT/repair-output"
+repaired_ref="refs/heads/$repair_branch"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$repaired_ref")" = 'fix(review): 리뷰 반려 #401 지적 반영'
+git --git-dir="$runner_remote" merge-base --is-ancestor "$rejected_sha" "$repaired_ref"
+git --git-dir="$runner_remote" merge-base --is-ancestor refs/heads/main "$repaired_ref"
+test "$(git --git-dir="$runner_remote" show "$repaired_ref:review-fix.txt")" = 'draft to recover'
+test "$(git --git-dir="$runner_remote" show "$repaired_ref:attempt.txt")" = 'first attempt'
 
 # The executor publishes the result of a real main advance during Codex exec.
 mkdir -p "$runner_repo/backend"

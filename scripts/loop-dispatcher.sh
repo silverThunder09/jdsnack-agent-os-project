@@ -167,6 +167,35 @@ enqueue() {
   fi
 }
 
+# 2b. Review rejections first: a "리뷰 반려: codex/<branch>" issue from a trusted
+#     author sends the same branch back to Codex on the owner PC. The repair
+#     runs there, not in Actions, because Codex's build and git subprocesses
+#     cannot start under the self-hosted runner service.
+open_repair_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100&sort=created&direction=asc" \
+  --jq '[.[] | select(.pull_request == null) | {number, title, author: .user.login, association: (.author_association // ""), labels: [.labels[].name]}]')"
+repair_issue=""
+repair_branch=""
+while IFS=$'\t' read -r candidate candidate_branch; do
+  [ -n "$candidate" ] || continue
+  branch_exists "$candidate_branch" || continue
+  repair_issue="$candidate"
+  repair_branch="$candidate_branch"
+  break
+done < <(printf '%s' "$open_repair_issues" | "$JQ_BIN" -r \
+  --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
+  --arg needs_human "$LOOP_LABEL_NEEDS_HUMAN" '
+  .[] | select(.title | test("^리뷰 반려: codex/[A-Za-z0-9._/-]+$"))
+      | select(.author == $trusted or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+      | select([.labels[] | select(. == $done or . == $failed or . == $needs_human)] | length == 0)
+      | [.number, (.title | sub("^리뷰 반려: "; ""))] | @tsv')
+
+if [ -n "$repair_issue" ]; then
+  decision="$("$JQ_BIN" -cn --arg issue "$repair_issue" --arg branch "$repair_branch" --arg event "$EVENT_KEY" \
+    '{status:"dispatch_repair", reason:"review_rejected", event:"dispatcher", event_key:$event, issue_number:$issue, branch:$branch}')"
+  enqueue "$repair_issue" repair "repair:$repair_issue" "" "$decision"
+  exit 0
+fi
+
 # 3. Trusted bug issues first, oldest first. Skip ones already finished,
 #    failed (waiting for the owner), or with a published branch.
 bug_issue=""

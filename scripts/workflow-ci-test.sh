@@ -107,6 +107,7 @@ if grep -Fq -- 'CLAUDE_BIN' "$AUTONOMOUS_LOOP"; then
 fi
 bash "$ROOT_DIR/scripts/loop-dispatcher-test.sh"
 bash "$ROOT_DIR/scripts/loop-worker-test.sh"
+bash "$ROOT_DIR/scripts/file-review-rejection-test.sh"
 
 ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |file| YAML.load_file(file) }'
 grep -Fq -- 'pull-requests: read' "$PR_CI_ROUTER" \

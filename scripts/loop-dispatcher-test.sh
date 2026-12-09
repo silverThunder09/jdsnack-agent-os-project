@@ -60,6 +60,21 @@ marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
 [ "$(jq -r '.decision.status' <<<"$marker")" = dispatch_issue ] || fail 'bug marker decision'
 [ "$(jq -r '.decision.issue_number' <<<"$marker")" = 20 ] || fail 'bug marker issue number'
 
+# 2b. A trusted review rejection issue for an existing branch is queued before bugs.
+set_state '{"branches":["codex/current-T1"],"issues":[
+  {"number":20,"title":"[Bug] crash","body":"","labels":["codex-auto"],"state":"open","author":"silverThunder09"},
+  {"number":24,"title":"리뷰 반려: codex/gone-T9","body":"","labels":[],"state":"open","author":"silverThunder09"},
+  {"number":25,"title":"리뷰 반려: codex/current-T1","body":"","labels":[],"state":"open","author":"outsider"},
+  {"number":26,"title":"리뷰 반려: codex/current-T1","body":"","labels":["needs-human"],"state":"open","author":"silverThunder09"},
+  {"number":27,"title":"리뷰 반려: codex/current-T1","body":"fix","labels":[],"state":"open","author":"silverThunder09"}
+]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'repair enqueue exit code'
+jq -e '.issues[] | select(.number == 27) | .labels | index("loop:queued")' "$FAKE_GH_STATE" >/dev/null || fail 'repair issue must be queued'
+[ "$(jq '[.issues[] | select(.labels | index("loop:queued"))] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'only the trusted repair issue is queued'
+marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
+[ "$(jq -r '.kind + " " + .key' <<<"$marker")" = 'repair repair:27' ] || fail 'repair marker kind and key'
+[ "$(jq -r '.decision.status + " " + .decision.branch' <<<"$marker")" = 'dispatch_repair codex/current-T1' ] || fail 'repair marker decision'
+
 # 3. A bug with a published branch is skipped; the active Spec ticket is queued as a new item issue.
 set_state '{"branches":["codex/issue-20"],"issues":[
   {"number":20,"title":"[Bug] crash","body":"","labels":["codex-auto"],"state":"open","author":"silverThunder09"}

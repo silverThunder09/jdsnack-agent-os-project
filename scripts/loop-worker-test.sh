@@ -118,6 +118,19 @@ run_worker
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'bug issue must stay open for its PR'
 grep -q 'issue_title=\[Bug\] crash' "$JDSNACK_LOOP_HOME"/logs/item-20-*.log || fail 'bug title must reach executor'
 
+# 2b. Review rejection repair: the existing PR is linked, the rejection issue closes.
+repair_payload='{"version":1,"kind":"repair","key":"repair:30","decision":{"status":"dispatch_repair","issue_number":"30","branch":"codex/current-T1"}}'
+set_state "{\"issues\":[{\"number\":30,\"title\":\"리뷰 반려: codex/current-T1\",\"body\":\"fix it\",\"labels\":[\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
+ \"comments\":[{\"id\":1,\"issue\":30,\"body\":\"$(marker "$repair_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}],
+ \"pulls\":[{\"number\":7,\"head\":\"codex/current-T1\",\"state\":\"open\",\"html_url\":\"https://github.com/fixture/repo/pull/7\"}]}"
+run_worker
+[ "$(labels_of 30)" = '["loop:done"]' ] || fail "repair labels: $(labels_of 30)"
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'repair issue must close after the fix is pushed'
+[ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'repair must not open a second PR'
+status_of 30 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'repair status must link the PR'
+grep -q 'issue_title=리뷰 반려: codex/current-T1' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair title must reach executor'
+grep -q '"status":"dispatch_repair"' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair decision must reach executor'
+
 # 3. Failure: failed + needs-human, retained clone reported.
 set_state "{\"issues\":[$(ticket_issue 101 '["loop:queued"]')]}"
 EXECUTOR_MODE=fail run_worker
