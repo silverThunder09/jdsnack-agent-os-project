@@ -156,6 +156,8 @@ public class MatchPreviewService {
                 .toList();
 
         int score = calculateScore(jdKeywords, matched);
+        JdSections sections = JdSectionParser.fromHeadings(request.jdText());
+        MatchAssessments assessments = MatchAssessments.fixture(sections);
 
         return new MatchPreviewResponse(
                 score,
@@ -166,7 +168,7 @@ public class MatchPreviewService {
                 matchedKeywords,
                 List.of(),
                 missingKeywords,
-                JdSectionParser.fromHeadings(request.jdText())
+                sections, assessments.headline(), assessments.responsibilities(), assessments.preferred()
         );
     }
 

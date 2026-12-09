@@ -13,6 +13,9 @@ public record MatchPreviewResponse(
         List<String> matchedKeywords,
         List<String> partialKeywords,
         List<String> missingKeywords,
-        @JsonInclude(JsonInclude.Include.NON_NULL) JdSections jdSections
+        @JsonInclude(JsonInclude.Include.NON_NULL) JdSections jdSections,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String headline,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Responsibility> responsibilities,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Preferred> preferred
 ) {
 }

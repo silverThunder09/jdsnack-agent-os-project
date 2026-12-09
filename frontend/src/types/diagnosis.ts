@@ -70,6 +70,22 @@ export interface MatchPreviewResult {
   partialKeywords: string[]
   missingKeywords: string[]
   jdSections?: MatchJdSections
+  headline?: string
+  responsibilities?: MatchResponsibility[]
+  preferred?: MatchPreferred[]
+}
+
+export interface MatchResponsibility {
+  item: string
+  verdict: 'DONE' | 'SIMILAR' | 'NO_EVIDENCE'
+  evidence: string[]
+  advice: string
+}
+
+export interface MatchPreferred {
+  item: string
+  verdict: 'MET' | 'PARTIAL' | 'NOT_MET'
+  evidence: string[]
 }
 
 export interface MatchJdSections {

@@ -42,7 +42,9 @@ class MatchPreviewAiLocalModeControllerTest {
                         List.of("Spring Boot", "테스트 자동화"),
                         List.of("CI/CD"),
                         List.of("Kubernetes"),
-                        null
+                        null, "주요업무 1개 중 1개는 해 본 일이에요",
+                        List.of(new MatchAssessments.Responsibility("API 운영", MatchAssessments.ResponsibilityVerdict.DONE,
+                                List.of("Spring Boot 운영 경험"), "운영 지표를 추가해 보세요.")), List.of()
                 ));
 
         mockMvc.perform(post("/api/match/preview")
@@ -50,6 +52,8 @@ class MatchPreviewAiLocalModeControllerTest {
                         .content(validRequest()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.matchingScore").value(82))
+                .andExpect(jsonPath("$.data.headline").value("주요업무 1개 중 1개는 해 본 일이에요"))
+                .andExpect(jsonPath("$.data.responsibilities[0].verdict").value("DONE"))
                 .andExpect(jsonPath("$.data.gaps[0]").value("배포 경험을 더 구체적으로 드러내는 편이 좋습니다."))
                 .andExpect(jsonPath("$.data.matchedKeywords[0]").value("Spring Boot"))
                 .andExpect(jsonPath("$.data.partialKeywords[0]").value("CI/CD"))
