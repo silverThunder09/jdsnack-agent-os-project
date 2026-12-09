@@ -33,7 +33,7 @@ flowchart LR
   Preview --> Gemini
   Backend -->|"/api/analysis/cover-letter"| CoverLetter["Cover letter draft (same daily quota)"]
   CoverLetter --> Gemini
-  Analysis -->|"JD 적합도 결과: 공고 섹션 · Gap · 누락 키워드"| Frontend
+  Analysis -->|"JD 적합도 결과: 공고 섹션 · 판정 · 검증된 인용 · Gap · 누락 키워드"| Frontend
   Frontend -->|"모의 면접: 이력서 · JD · 선택적 분석 근거"| Preview
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Analysis --> Gemini["Gemini provider\nserver-side only"]

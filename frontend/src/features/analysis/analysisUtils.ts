@@ -1,4 +1,4 @@
-import type { AnalysisHistoryDetail, JdInputType, JdSourceSite, MatchJdSections, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
+import type { AnalysisHistoryDetail, JdInputType, JdSourceSite, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
 import { validateJdText } from '../../hooks/useMatchPreview'
 import { jdSectionContent } from './jdSectionContent'
 
@@ -52,12 +52,23 @@ function markdownList(items: string[] | null | undefined): string {
   return items?.length ? items.map((item) => `- ${item}`).join('\n') : '- (없음)'
 }
 
-function jdSectionsMarkdown(sections: MatchJdSections | undefined): string[] {
-  if (!sections) return []
-  const { lists, conditions } = jdSectionContent(sections)
+function markdownInline(text: string): string {
+  return text.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>~]/g, '\\$&')
+}
+
+function jdSectionsMarkdown(match: MatchPreviewResult): string[] {
+  const { lists, conditions } = jdSectionContent(match)
   return [
-    ...lists.flatMap(({ label, items }) => [`### ${label}`, markdownList(items), '']),
-    '### 기본 조건', ...conditions.map(({ label, value }) => `- ${label}: ${value}`), '',
+    ...(match.headline ? [markdownInline(match.headline), ''] : []),
+    ...lists.flatMap(({ label, items }) => [
+      `### ${label}`,
+      ...items.flatMap(({ text, verdict, evidence, advice }) => [
+        verdict ? `- ${markdownInline(text)} (${verdict})` : `- ${text}`,
+        ...(evidence ?? []).map((quote) => `  > ${markdownInline(quote)}`),
+        ...(advice ? [`  - ${markdownInline(advice)}`] : []),
+      ]), '',
+    ]),
+    ...(conditions.length ? ['### 기본 조건', ...conditions.map(({ label, value }) => `- ${label}: ${value}`), ''] : []),
   ]
 }
 
@@ -70,7 +81,7 @@ export function buildResultMarkdown(
     sections.push(
       `## JD 적합도 점수: ${match.matchingScore}점`, '',
       '### 요약', match.summary, '',
-      ...jdSectionsMarkdown(match.jdSections),
+      ...jdSectionsMarkdown(match),
       '### 강점', markdownList(match.strengths), '',
       '### Gap', markdownList(match.gaps), '',
       '### 제안', markdownList(match.suggestions), '',
@@ -108,7 +119,7 @@ export function buildAnalysisHistoryMarkdown(history: AnalysisHistoryDetail): st
     sections.push(
       `## JD 적합도 점수: ${match.matchingScore}점`, '',
       '### 요약', match.summary, '',
-      ...jdSectionsMarkdown(match.jdSections),
+      ...jdSectionsMarkdown(match),
       '### 강점', markdownList(match.strengths), '',
       '### Gap', markdownList(match.gaps), '',
       '### 제안', markdownList(match.suggestions), '',

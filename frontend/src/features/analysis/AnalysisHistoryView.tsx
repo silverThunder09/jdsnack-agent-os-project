@@ -122,7 +122,7 @@ export function AnalysisHistoryView({ histories, selectedHistory, isLoading, err
                   <h3>JD 적합도</h3>
                   <strong>{selectedHistory.result.match.matchingScore}점</strong>
                   <p>{selectedHistory.result.match.summary}</p>
-                  <JdSectionDetails sections={selectedHistory.result.match.jdSections} heading="h4" />
+                  <JdSectionDetails match={selectedHistory.result.match} heading="h4" />
                 </div>
               ) : null}
               {selectedHistory.feedback ? (
