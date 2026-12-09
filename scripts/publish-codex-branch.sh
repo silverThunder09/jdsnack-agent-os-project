@@ -68,17 +68,20 @@ use_windows_build_tools() {
     command -v powershell.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1
 }
 
+# A Gradle daemon started here would inherit PowerShell's stdout and keep the
+# WSL pipe open after the build ends, so the publish step never returns
+# (#405 hung 90 minutes after "BUILD SUCCESSFUL"). Builds run --no-daemon.
 run_windows_build() {
     local dir="$1" script="$2" windows_dir
     windows_dir="$(wslpath -w "$dir")" || return 1
     windows_dir="${windows_dir//\'/\'\'}"
     powershell.exe -NoProfile -NonInteractive -Command \
-        "Set-Location -LiteralPath '$windows_dir' -ErrorAction Stop; $script; exit \$LASTEXITCODE"
+        "Set-Location -LiteralPath '$windows_dir' -ErrorAction Stop; $script; exit \$LASTEXITCODE" </dev/null
 }
 
 run_backend_tests() {
     if use_windows_build_tools; then
-        run_windows_build "$WORKTREE/backend" '& .\gradlew.bat test'
+        run_windows_build "$WORKTREE/backend" '& .\gradlew.bat --no-daemon test'
     else
         (cd backend && bash ./gradlew test)
     fi

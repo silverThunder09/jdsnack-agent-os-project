@@ -271,7 +271,7 @@ git -C "$TEST_ROOT/work" switch -q -c codex/windows "$ticket_sha"
 PATH="$TEST_ROOT/win-bin:$PATH" CODEX_PUSH_ATTEMPTS=1 \
     "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows --create-only --sync-main
 assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/windows)" 'Windows-validated HEAD published'
-expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat test; exit \$LASTEXITCODE"
+expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat --no-daemon test; exit \$LASTEXITCODE"
 assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
 assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'WSL bash gradlew not used on Windows'
 
