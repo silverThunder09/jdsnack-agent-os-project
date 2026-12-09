@@ -343,6 +343,33 @@ finish_item() {
   wake_dispatcher
 }
 
+# Open the pull request for a published ticket or bug branch so CI, the
+# Codex review and auto-merge start without a manual step. Prints the PR URL.
+open_pull_request() {
+  local number="$1" kind="$2" branch="$3" body_file="$4" owner existing title body
+  owner="${GITHUB_REPOSITORY%%/*}"
+  existing="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&head=${owner}:${branch}&per_page=1" --jq '.[0].html_url // empty')" || return 1
+  if [ -n "$existing" ]; then
+    printf '%s\n' "$existing"
+    return 0
+  fi
+  # The executor's own commit carries the contract-checked title; skip merges of main.
+  title="$(loop_gh api "repos/$(loop_repo)/compare/main...${branch}" \
+    --jq '[.commits[] | select((.parents | length) == 1)][0].commit.message // empty' | head -n 1)" || return 1
+  [ -n "$title" ] || return 1
+  if [ -s "$body_file" ]; then
+    body="$(cat "$body_file")"
+  else
+    body="$(printf '> Codex가 PR 본문을 남기지 않았습니다. 리뷰 전에 아래 템플릿을 채워 주세요.\n\n%s' \
+      "$(cat "$REPO/.github/pull_request_template.md" 2>/dev/null || true)")"
+  fi
+  if [ "$kind" = issue ] && ! printf '%s' "$body" | grep -q "Closes #${number}"; then
+    body="$(printf '%s\n\nCloses #%s' "$body" "$number")"
+  fi
+  loop_gh api -X POST "repos/$(loop_repo)/pulls" -f title="$title" -f head="$branch" -f base=main \
+    -f body="$body" --jq '.html_url'
+}
+
 finish_failed_item() {
   local number="$1" kind="$2" key="$3" exit_code="$4" log_file="$5" elapsed="$6"
   local failure_reason outcome=failed headline retained tail_text no_action_reason
@@ -489,6 +516,7 @@ exit_code=0
 # Keep the executor's failure reason separate from model output and diff lines.
 failure_file="$LOCK/executor-failure"
 rm -f "$failure_file"
+pr_body_file="$STATE_DIR/item-$number-pr-body.md"
 if [ -n "$retained_clone" ]; then
   JDSNACK_LOOP_FAILURE_FILE="$failure_file" publish_retained_clone "$retained_clone" "$branch_hint" \
     </dev/null >"$log_file" 2>&1 || exit_code=$?
@@ -499,6 +527,7 @@ else
   rm -rf "$STATE_DIR/executor/.autonomous-loop.lock"
   JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
   JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
+  JDSNACK_PR_BODY_FILE="$pr_body_file" \
   JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
   JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
   GITHUB_REPOSITORY="$(loop_repo)" \
@@ -525,8 +554,19 @@ if [ "$exit_code" -eq 0 ]; then
 - 작업: \`$key\`"
   if [ -n "$published" ]; then
     details="$details
-- 브랜치: \`$published\`
+- 브랜치: \`$published\`"
+    pr_url=""
+    if [ "$kind" = ticket ] || [ "$kind" = issue ]; then
+      pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
+    fi
+    if [ -n "$pr_url" ]; then
+      details="$details
+- PR: $pr_url"
+    else
+      details="$details
 - PR 만들기: https://github.com/$(loop_repo)/compare/main...$published"
+    fi
+    rm -f "$pr_body_file"
   fi
   if [ -n "$retained_clone" ]; then
     details="$details

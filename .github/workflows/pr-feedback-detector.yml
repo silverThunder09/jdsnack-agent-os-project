@@ -82,6 +82,21 @@ jobs:
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $jqDirectory
           Write-Output 'Added jq executable directory to subsequent step PATH.'
 
+      - name: Expose Codex CLI to Git Bash
+        shell: powershell
+        run: |
+          # Git Bash는 PowerShell과 PATH가 달라 codex를 못 찾는다(codex_unavailable).
+          # 실행기와 같은 codex.exe 위치를 찾아 다음 step PATH에 넣는다.
+          $codexPath = (Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+          if ([string]::IsNullOrWhiteSpace($codexPath)) {
+            $codexPath = Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin\codex.exe'
+          }
+          if (-not (Test-Path -LiteralPath $codexPath -PathType Leaf)) {
+            throw "codex.exe is unavailable on the self-hosted runner: $codexPath"
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value (Split-Path -Path $codexPath -Parent)
+          Write-Output 'Added Codex executable directory to subsequent step PATH.'
+
       - name: Dispatch event to Codex
         env:
           GH_TOKEN: ${{ github.token }}

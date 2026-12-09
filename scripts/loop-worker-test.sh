@@ -38,7 +38,10 @@ printf 'issue_title=%s\n' "${JDSNACK_ISSUE_TITLE:-}"
 # Like codex exec, wait for stdin EOF. An open stdin must not hang the run.
 timeout 3 cat >/dev/null || { echo 'executor stdin was left open' >&2; exit 99; }
 case "${EXECUTOR_MODE:-ok}" in
-  ok) sleep "${EXECUTOR_SLEEP:-0}"; echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
+  ok)
+    sleep "${EXECUTOR_SLEEP:-0}"
+    if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
   staged_diff)
     echo 'sample.txt:1: trailing whitespace.'
@@ -82,17 +85,30 @@ status_of() { jq -r --argjson n "$1" '[.comments[] | select(.issue == $n and (.b
 # Like the scheduled task, keep the worker's stdin open for the whole run.
 run_worker() { bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60); }
 
-# 1. Success: claim, heartbeat, done label, close, wake the dispatcher.
-set_state "{\"issues\":[$(ticket_issue 100 '["loop:queued"]')]}"
-EXECUTOR_SLEEP=3 run_worker
+branch_commits='"branch_commits":{"codex/current-T1":[{"parents":[{}],"commit":{"message":"feat(current): T1 구현\n\nbody"}},{"parents":[{},{}],"commit":{"message":"Merge main"}}]}'
+
+# 1. Success: claim, heartbeat, done label, close, open the PR, wake the dispatcher.
+set_state "{\"issues\":[$(ticket_issue 100 '["loop:queued"]')],$branch_commits}"
+EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
+- 본문' run_worker
 [ "$(labels_of 100)" = '["loop:done"]' ] || fail "success labels: $(labels_of 100)"
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
-status_of 100 | grep -q 'compare/main...codex/current-T1' || fail 'final status must link the branch'
+status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
+[ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'
+[ "$(jq -r '.pulls[0].head + " " + .pulls[0].base' "$FAKE_GH_STATE")" = 'codex/current-T1 main' ] || fail 'PR head and base'
+jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -q '^## 배경 · 문제 (Why)' || fail 'PR body must come from Codex'
+[ ! -e "$JDSNACK_LOOP_HOME/state/item-100-pr-body.md" ] || fail 'PR body file must be removed after use'
 [ "$(jq '[.comments[] | select(.issue == 100)] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'status must be one edited comment'
 [ "$(grep -c 'issues/comments/' "$FAKE_GH_LOG")" -ge 2 ] || fail 'heartbeat must edit the status comment'
 [ "$(jq -r '.dispatches[0]' "$FAKE_GH_STATE")" = autonomous-loop.yml ] || fail 'worker must wake the dispatcher'
 grep -q '"spec_slug":"current"' "$JDSNACK_LOOP_HOME"/logs/item-100-*.log || fail 'executor must receive the decision'
+
+# 1b. An open PR for the branch is reused; without a Codex body the template is used.
+set_state "{\"issues\":[$(ticket_issue 120 '["loop:queued"]')],$branch_commits,\"pulls\":[{\"number\":7,\"head\":\"codex/current-T1\",\"state\":\"open\",\"html_url\":\"https://github.com/fixture/repo/pull/7\"}]}"
+run_worker
+[ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'an open PR must not be duplicated'
+status_of 120 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'status must link the existing PR'
 
 # 2. Bug issue item: title is passed, the user issue stays open.
 set_state "{\"issues\":[{\"number\":20,\"title\":\"[Bug] crash\",\"body\":\"steps\",\"labels\":[\"codex-auto\",\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
