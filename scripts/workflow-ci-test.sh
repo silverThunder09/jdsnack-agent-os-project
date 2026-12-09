@@ -101,7 +101,11 @@ codex_worktree_path_fixture="$(
 )"
 [ "$codex_worktree_path_fixture" = 'D:/runner/worktree' ] \
   || { echo 'autonomous loop must convert the WSL worktree to a Windows Codex path' >&2; exit 1; }
-if grep -Fq -- 'CLAUDE_BIN' "$AUTONOMOUS_LOOP"; then
+# Claude reviews and backs up implementation (automation-flow steps 3-4), but
+# Spec planning stays on Codex.
+spec_planning_block="$(sed -n '/codex_unavailable_for_spec_planning/,/^fi$/p' "$AUTONOMOUS_LOOP")"
+[ -n "$spec_planning_block" ] || { echo 'Spec planning block not found in the autonomous loop' >&2; exit 1; }
+if printf '%s' "$spec_planning_block" | grep -Eiq 'claude|self_review_before_publish|run_implementation_codex'; then
   echo 'autonomous loop must not require Claude for Spec planning' >&2
   exit 1
 fi

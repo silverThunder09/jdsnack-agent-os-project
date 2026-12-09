@@ -167,6 +167,28 @@ git -C "$runner_repo" commit -qm fixture
 git -C "$runner_repo" remote add origin "$runner_remote"
 git -C "$runner_repo" push -q -u origin main
 
+# Claude self-review fixture: PASS by default; fail_then_pass fails once.
+cat > "$TEST_ROOT/bin/claude-fixture" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = -p
+cat > "$CLAUDE_FIXTURE_LOG.prompt"
+printf '%s\n' "$PWD" >> "$CLAUDE_FIXTURE_LOG"
+calls="$(wc -l < "$CLAUDE_FIXTURE_LOG")"
+case "${CLAUDE_FIXTURE_MODE:-pass}" in
+  pass) printf 'looks fine\ndecision: PASS\nscore: 5\nfindings:\n- none\n' ;;
+  fail_then_pass)
+    if [ "$calls" -eq 1 ]; then
+      printf 'decision: REQUEST_CHANGES\nscore: 3\nfindings:\n- P1 fix.txt가 없다\n'
+    else
+      printf 'decision: PASS\nscore: 4\nfindings:\n- none\n'
+    fi ;;
+  garbage) echo 'I cannot review this.' ;;
+esac
+EOF
+chmod +x "$TEST_ROOT/bin/claude-fixture"
+export CLAUDE_BIN="$TEST_ROOT/bin/claude-fixture" CLAUDE_FIXTURE_LOG="$TEST_ROOT/claude.log"
+
 cat > "$TEST_ROOT/bin/codex-fixture" <<'EOF'
 #!/usr/bin/env bash
 set -eu
@@ -188,6 +210,10 @@ if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
   jq -nc '{type:"event_msg",payload:{type:"token_count",info:null}}' >> "$session_dir/rollout-fixture-$$.jsonl"
   jq -nc '{type:"session_meta",payload:{cwd:"/somewhere/else"}}' > "$session_dir/rollout-other-$$.jsonl"
   jq -nc '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:9000,cached_input_tokens:0,output_tokens:1,total_tokens:9001}}}}' >> "$session_dir/rollout-other-$$.jsonl"
+fi
+if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
+  printf 'fixed\n' > "$3/fix.txt"
+  exit 0
 fi
 case "$CODEX_FIXTURE_CHANGE" in
   dirty)
@@ -311,6 +337,36 @@ TICKET_EVENT_KEY=ticket:uncommitted CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST
 grep -Fq 'Executor committed Codex changes: feat(current): T1 구현' "$TEST_ROOT/ticket-output"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:draft.txt")" = 'draft to recover'
+grep -Fxq 'claude self-review: PASS 5/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
+grep -Fq '+draft to recover' "$CLAUDE_FIXTURE_LOG.prompt"
+
+# A failing self-review sends the findings to Codex once, commits the fix on
+# the same branch, reviews again, and still publishes.
+reset_ticket_branch() {
+  git -C "$runner_repo" push -q origin --delete "$ticket_branch"
+  git -C "$runner_repo" branch -D "$ticket_branch" >/dev/null 2>&1 || true
+  git -C "$runner_repo" update-ref -d "refs/remotes/origin/$ticket_branch" 2>/dev/null || true
+  rm -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json" "$CLAUDE_FIXTURE_LOG"
+  find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+}
+reset_ticket_branch
+CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview CODEX_FIXTURE_CHANGE=dirty \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fxq 'claude self-review: REQUEST_CHANGES 3/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review: PASS 4/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
+grep -Fq 'P1 fix.txt가 없다' "$TEST_ROOT/codex-exec.log.prompt"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'fix(review): Claude 자체 리뷰 지적 반영'
+test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
+
+# Without a structured result the review is skipped and publishing goes on.
+reset_ticket_branch
+CLAUDE_FIXTURE_MODE=garbage TICKET_EVENT_KEY=ticket:selfreview-garbage CODEX_FIXTURE_CHANGE=dirty \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fxq 'claude self-review result: UNAVAILABLE' "$TEST_ROOT/ticket-output"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 
 run_bug() {
   local issue_number="$1" issue_title="$2" changed_file="$3" expected_exit="${4:-0}"
