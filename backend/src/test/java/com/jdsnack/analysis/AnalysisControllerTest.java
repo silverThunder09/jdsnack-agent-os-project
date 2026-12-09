@@ -1,9 +1,13 @@
 package com.jdsnack.analysis;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.aicost.AiCallLogRecorder;
+import com.jdsnack.aicost.GeminiCallLogFixture;
 import com.jdsnack.ats.AtsPreviewService;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.TestResumeSamples;
+import com.jdsnack.match.GeminiMatchPreviewProvider;
 import com.jdsnack.match.MatchPreviewService;
 import com.jdsnack.sentence.SentencePreviewResponse;
 import com.jdsnack.sentence.SentencePreviewService;
@@ -20,11 +24,16 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -54,6 +64,8 @@ class AnalysisControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private AiCallLogRecorder callLogRecorder;
+    @Autowired private ObjectMapper objectMapper;
     @MockitoBean private SentencePreviewService sentenceService;
     @MockitoSpyBean private MatchPreviewService matchService;
     @MockitoSpyBean private AtsPreviewService atsService;
@@ -84,9 +96,46 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.resumeText").value(RESUME_TEXT))
                 .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber())
                 .andExpect(jsonPath("$.data.match.result.missingKeywords").isArray())
+                .andExpect(jsonPath("$.data.match.result.jdSections.source").value("HEADING"))
+                .andExpect(jsonPath("$.data.match.result.jdSections.responsibilities").isEmpty())
                 .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
         verifyDefaultAnalysis();
+    }
+
+    @Test
+    void expandedMatchWritesOnlyCallMetadataAndDailyCount() throws Exception {
+        String payload = """
+                {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
+                 "jdSections":{"preferred":["테스트 자동화 경험"]}}
+                """;
+        var httpClient = mock(HttpClient.class);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(
+                GeminiCallLogFixture.response(200, GeminiCallLogFixture.geminiBody(objectMapper.writeValueAsString(payload))));
+        var provider = new GeminiMatchPreviewProvider(objectMapper, "test-key", "test-model");
+        ReflectionTestUtils.setField(provider, "httpClient", httpClient);
+        ReflectionTestUtils.invokeMethod(provider, "setCallLogRecorder", callLogRecorder);
+        doAnswer(call -> provider.preview(call.getArgument(0))).when(matchService).preview(any());
+        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
+        String jd = "테스트 자동화 경험을 우대하는 백엔드 채용 공고입니다.\n주요업무\n- REST API 개발 및 운영";
+
+        mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("resumeText", RESUME_TEXT, "jdText", jd))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.match.result.jdSections.source").value("MIXED"))
+                .andExpect(jsonPath("$.data.match.result.jdSections.responsibilities[0]").value("REST API 개발 및 운영"))
+                .andExpect(jsonPath("$.data.match.result.jdSections.preferred[0]").value("테스트 자동화 경험"));
+
+        verifyDefaultAnalysis();
+        var rows = jdbc.queryForList("SELECT * FROM ai_call_log WHERE user_id = ?", userId);
+        assertThat(rows).singleElement().satisfies(row -> {
+            assertThat(row.keySet()).map(String::toLowerCase).containsExactlyInAnyOrder(
+                    "call_id", "user_id", "feature", "model_name", "prompt_version", "prompt_tokens",
+                    "output_tokens", "thinking_tokens", "cached_tokens", "latency_ms", "status",
+                    "failure_code", "http_status", "estimated_cost_usd", "created_at");
+            assertThat(row).containsEntry("feature", "MATCH").containsEntry("prompt_version", "match-v2")
+                    .containsEntry("status", "SUCCESS");
+        });
     }
 
     @ParameterizedTest
@@ -271,6 +320,7 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.input.resumeText").value(RESUME_TEXT))
                 .andExpect(jsonPath("$.data.result.diagnosis.score").value(84))
                 .andExpect(jsonPath("$.data.result.match.matchingScore").value(79))
+                .andExpect(jsonPath("$.data.result.match.jdSections").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.diagnosis.ats").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.keyword").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.analysisQuality").doesNotHaveJsonPath());

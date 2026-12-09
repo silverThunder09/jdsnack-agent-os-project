@@ -2388,6 +2388,10 @@ button.analysis-stepper__target:focus-visible { outline: 3px solid rgba(79, 70, 
   .analysis-stepper__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .step-nav .cta-button { flex: 1; min-width: 0; }
 }
+.jd-conditions { margin: 0; }
+.jd-conditions div { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 0.5rem; }
+.jd-conditions dd { margin: 0; overflow-wrap: anywhere; }
+
 @media print {
   .saas-shell:has(.result-page) {
     display: block;

@@ -121,6 +121,7 @@ describe('이전 분석 이력', () => {
 
     expect(screen.getByRole('heading', { name: '이력서 진단' })).toBeInTheDocument()
     expect(screen.getByText('79점')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '기본 조건' })).not.toBeInTheDocument()
     expect(screen.queryByText(/ATS|이전 키워드 분석|72점/)).not.toBeInTheDocument()
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()

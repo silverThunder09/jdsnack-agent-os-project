@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
+import type { MatchJdSections } from '../src/types/diagnosis'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const fixturePdf = path.resolve(currentDir, 'fixtures/resume-fixture.pdf')
@@ -15,6 +16,14 @@ const jdText =
   'Spring Boot 기반 REST API 개발과 운영 경험, 테스트 자동화, 배포 경험을 요구하며 협업과 문서화 역량을 중요하게 봅니다.'
 const fetchedJdText =
   '백엔드 API 설계와 운영을 담당합니다. Spring Boot와 MySQL 경험이 필요하고 테스트 자동화와 협업 경험을 우대합니다.'
+const jdSections: MatchJdSections = {
+  responsibilities: ['운영 지표 개선'],
+  requirements: ['Java 개발 경험'],
+  preferred: [],
+  techStack: ['PostgreSQL'],
+  basics: { employmentType: '정규직', experience: { text: '3~5년', minYears: 3, maxYears: 5 }, location: null, deadline: '상시채용' },
+  source: 'HEADING',
+}
 
 type Page = import('@playwright/test').Page
 
@@ -29,7 +38,7 @@ async function pasteJdAndUpload(page: Page, file = fixturePdf, text = jdText) {
   await page.locator('#resume-file').setInputFiles(file)
 }
 
-async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes']) {
+async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], sections?: MatchJdSections) {
   await page.route('**/api/auth/session', async (route) => {
     await route.fulfill({
       status: 200,
@@ -66,6 +75,7 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes']) {
             matchedKeywords: ['Spring Boot', 'REST API'],
             partialKeywords: [],
             missingKeywords,
+            jdSections: sections,
           } },
           sentence: { result: { edits: [{
             original: 'Spring Boot 기반 API를 개발했습니다.',
@@ -241,7 +251,8 @@ test('모바일 분석 입력과 결과는 가로 넘침 없이 표시된다', a
 
 for (const missingKeywords of [['Kubernetes'], []]) {
   test(`결과·Markdown·인쇄에 누락 키워드를 한 곳에 표시한다 (${missingKeywords.length}건)`, async ({ page }) => {
-    await mockFixtureFlow(page, missingKeywords)
+    const hasSections = missingKeywords.length > 0
+    await mockFixtureFlow(page, missingKeywords, hasSections ? jdSections : undefined)
     await page.goto('/')
     await pasteJdAndUpload(page)
     await page.getByRole('button', { name: '분석 시작하기 →' }).click()
@@ -253,6 +264,12 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await expect(result.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
     await expect(result.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
     await expect(result).not.toContainText(qualityText)
+    await expect(result.getByRole('heading', { name: '주요업무' })).toHaveCount(hasSections ? 1 : 0)
+    if (hasSections) {
+      await expect(result.getByText('운영 지표 개선', { exact: true })).toBeVisible()
+      await expect(result.getByText('공고에 없음', { exact: true })).toBeVisible()
+      await expect(result.getByRole('heading', { name: '우대사항' })).toHaveCount(0)
+    }
 
     const downloadEvent = page.waitForEvent('download')
     await result.getByRole('button', { name: '내보내기' }).click()
@@ -264,6 +281,14 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     expect(markdown).toContain('## 문장 첨삭')
     expect(markdown).not.toMatch(/ATS|## 키워드 분석/)
     expect(markdown).not.toMatch(qualityText)
+    if (hasSections) {
+      expect(markdown).toContain('### 자격요건(필수)\n- Java 개발 경험')
+      expect(markdown).toContain('### 기술 스택\n- PostgreSQL')
+      expect(markdown).toContain('- 경력 조건: 3~5년')
+      expect(markdown).toContain('- 마감일: 상시채용')
+    } else {
+      expect(markdown).not.toContain('### 기본 조건')
+    }
 
     const progress = result.locator('.analysis-progress')
     await expect(progress).toBeVisible()
@@ -274,6 +299,7 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await expect(result.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
     await expect(result).not.toContainText(qualityText)
     await expect(progress).toBeHidden()
+    if (hasSections) await expect(result.getByText('운영 지표 개선', { exact: true })).toBeVisible()
   })
 }
 
@@ -317,6 +343,10 @@ test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 �
   const markdown = await readFile(await download.path(), 'utf8')
   expect(markdown).toContain('## JD 적합도 점수: 79점')
   expect(markdown).not.toMatch(qualityText)
+  expect(markdown).not.toContain('### 기본 조건')
+  await page.emulateMedia({ media: 'print' })
+  await expect(detail.getByText('79점')).toBeVisible()
+  await expect(detail.getByRole('heading', { name: '기본 조건' })).toHaveCount(0)
 })
 
 test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 분석한다', async ({ page }) => {

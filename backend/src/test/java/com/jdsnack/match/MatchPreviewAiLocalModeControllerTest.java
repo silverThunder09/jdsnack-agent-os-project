@@ -41,7 +41,8 @@ class MatchPreviewAiLocalModeControllerTest {
                         List.of("배포 경험이 있다면 프로젝트 맥락과 결과를 함께 적어 보세요.", "운영 성과를 숫자로 보강해 보세요."),
                         List.of("Spring Boot", "테스트 자동화"),
                         List.of("CI/CD"),
-                        List.of("Kubernetes")
+                        List.of("Kubernetes"),
+                        null
                 ));
 
         mockMvc.perform(post("/api/match/preview")

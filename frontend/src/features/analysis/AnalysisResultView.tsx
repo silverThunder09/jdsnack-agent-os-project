@@ -3,6 +3,7 @@ import { AnalysisPanel, KeywordList, SummaryCard } from './AnalysisPanels'
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
 import { CoverLetterSection } from './CoverLetterSection'
+import { JdSectionDetails } from './JdSectionDetails'
 import type { ResultState } from '../../types/diagnosis'
 
 interface AnalysisResultViewProps {
@@ -69,6 +70,7 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
           result={previewResult}
           successContent={
             <div className="detail-list-grid detail-list-grid--triple match-detail">
+              <JdSectionDetails sections={previewResult.matchPreview?.jdSections} />
               <section className="detail-card match-detail__suggestions">
                 <h3>제안</h3>
                 <ul>{previewResult.matchPreview?.suggestions.map((item) => <li key={item}>{item}</li>)}</ul>

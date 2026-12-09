@@ -69,6 +69,21 @@ export interface MatchPreviewResult {
   matchedKeywords: string[]
   partialKeywords: string[]
   missingKeywords: string[]
+  jdSections?: MatchJdSections
+}
+
+export interface MatchJdSections {
+  responsibilities: string[]
+  requirements: string[]
+  preferred: string[]
+  techStack: string[]
+  basics: {
+    employmentType: string | null
+    experience: { text: string; minYears: number | null; maxYears: number | null } | null
+    location: string | null
+    deadline: string | null
+  }
+  source: 'HEADING' | 'AI' | 'MIXED'
 }
 
 export interface AtsFormatCheck {
