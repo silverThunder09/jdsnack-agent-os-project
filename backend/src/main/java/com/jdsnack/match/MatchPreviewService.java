@@ -165,7 +165,8 @@ public class MatchPreviewService {
                 buildSuggestions(gaps),
                 matchedKeywords,
                 List.of(),
-                missingKeywords
+                missingKeywords,
+                JdSectionParser.fromHeadings(request.jdText())
         );
     }
 

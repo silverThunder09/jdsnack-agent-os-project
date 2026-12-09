@@ -237,7 +237,16 @@ describe('새로운 분석 시작 페이지', () => {
 
   it('파일 한 건을 제출해 JD 적합도와 문장 첨삭을 함께 표시한다', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload())
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
+      match: { result: {
+        ...matchResult(),
+        jdSections: {
+          responsibilities: ['서비스 운영 지표 개선'], requirements: ['Java 경험'],
+          preferred: [], techStack: ['PostgreSQL'], source: 'HEADING',
+          basics: { employmentType: '정규직', experience: null, location: '서울', deadline: null },
+        },
+      }, error: null },
+    }))
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
@@ -262,6 +271,10 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('region', { name: 'AI 분석 품질' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /ATS|키워드 분석/ })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '누락 키워드' }).closest('.preview-panel')).toHaveTextContent('JD 적합도')
+    expect(screen.getByRole('heading', { name: '주요업무' }).closest('.preview-panel')).toHaveTextContent('서비스 운영 지표 개선')
+    expect(screen.getByText('정규직')).toBeInTheDocument()
+    expect(screen.getAllByText('공고에 없음')).toHaveLength(2)
+    expect(screen.queryByRole('heading', { name: '우대사항' })).not.toBeInTheDocument()
     expect(screen.getAllByText('Kubernetes')).toHaveLength(1)
     expect(screen.getByText('Spring Boot 운영 경험이 JD와 맞습니다.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeInTheDocument()
@@ -331,6 +344,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     expect(await screen.findByText('첨삭할 문장이 없습니다.')).toBeInTheDocument()
     expect(screen.getByText('누락 키워드가 없습니다.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '기본 조건' })).not.toBeInTheDocument()
   })
 
   it('필수 입력이 없으면 분석 시작 버튼이 비활성화되어 실행되지 않는다', async () => {
