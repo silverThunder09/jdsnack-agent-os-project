@@ -63,4 +63,4 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 
 ## 범위 밖
 
-- 리뷰 반려 수정(`pr-feedback-detector.yml`)은 아직 Actions 안에서 Codex를 실행합니다. 같은 워커로 옮기는 것은 후속 작업입니다.
+- `리뷰 반려` 이슈가 아닌 PR 피드백(필수 CI 실패, 리뷰 `CHANGES_REQUESTED`, 변경량 초과)은 `pr-feedback-detector.yml`이 감지만 하고 자동 수정하지 않습니다.

@@ -201,6 +201,7 @@ item_branch() {
   "$JQ_BIN" -r '.decision |
     if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
     elif .status == "dispatch_issue" then "codex/issue-\(.issue_number)"
+    elif .status == "dispatch_repair" then .branch
     else "automation/spec-\(.candidate.slug)-<시각>" end' <<< "$1"
 }
 
@@ -498,7 +499,7 @@ update_status "$number" "실행 시작" "- 작업: \`$key\` (시도 ${attempts}�
 
 issue_title=""
 issue_body=""
-if [ "$kind" = issue ] && [ -z "$retained_clone" ]; then
+if { [ "$kind" = issue ] || [ "$kind" = repair ]; } && [ -z "$retained_clone" ]; then
   issue_title="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.title')"
   issue_body="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.body // ""')"
 fi
@@ -541,7 +542,7 @@ HEARTBEAT_PID=""
 
 elapsed=$(( ($(date -u +%s) - started) / 60 ))
 published="$(grep -o 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
-if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ]; }; then
+if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; }; then
   # A ticket or bug run that ends without publishing a branch did not finish
   # the work (for example the executor answered no_action). Marking it done
   # would close the item and let the dispatcher queue the same work again.
@@ -556,7 +557,7 @@ if [ "$exit_code" -eq 0 ]; then
     details="$details
 - 브랜치: \`$published\`"
     pr_url=""
-    if [ "$kind" = ticket ] || [ "$kind" = issue ]; then
+    if [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; then
       pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
     fi
     if [ -n "$pr_url" ]; then

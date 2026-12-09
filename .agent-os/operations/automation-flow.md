@@ -28,7 +28,7 @@
 | 4 자체 리뷰 | Claude 리뷰 없음. pre-push 훅은 Codex 리뷰이며 워커 clone에 설치하는 코드 없음 | 4 |
 | 5 PR 생성 | 1단계 적용: 워커가 게시 후 PR을 엽니다(본문은 Codex 작성, 없으면 템플릿) | 1 (완료) |
 | 6~8 CI·리뷰·머지 | 목표와 같음. `codex/*` 브랜치만 대상. `backend: claude-fallback` 표식 검사 없음 | 5 |
-| 9 반려·보고 | 반려는 PR 댓글·review check 실패로만 남고 `리뷰 반려` 이슈를 자동 생성하지 않아 재수정이 이어지지 않음. Discord 알림은 macOS Keychain에서만 webhook을 읽어 Windows에서 동작하지 않고, 리뷰 워크플로는 알림을 호출하지 않음 | 2, 3 |
+| 9 반려·보고 | 2단계 적용: 리뷰 미통과 시 `codex-branch-review.yml`이 `리뷰 반려: <branch>` 이슈를 만들고(리뷰 원문 포함), 디스패처가 이를 `repair` 항목으로 큐에 넣어 워커가 같은 브랜치를 고쳐 다시 푸시합니다. 닫힌 반려 이슈가 3개면 다음 이슈는 `needs-human`으로 만들어 루프가 멈춥니다. 알림은 아직 없음: Discord 알림은 macOS Keychain에서만 webhook을 읽어 Windows에서 동작하지 않고, 리뷰 워크플로는 알림을 호출하지 않음 | 2 (완료), 3 |
 
 ## 정비 순서
 

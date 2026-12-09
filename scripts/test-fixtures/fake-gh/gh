@@ -33,6 +33,9 @@ def issue_view(issue):
     view = dict(issue)
     view["labels"] = label_objects(issue.get("labels", []))
     view["user"] = {"login": issue.get("author", ACTOR)}
+    view["author_association"] = issue.get(
+        "association", "OWNER" if view["user"]["login"] == "silverThunder09" else "NONE"
+    )
     return view
 
 
@@ -178,6 +181,12 @@ def main(argv):
                 pull for pull in state.get("pulls", [])
                 if pull.get("state", "open") == "open" and (not head or pull["head"] == branch)
             ]
+        elif len(rest) == 2 and rest[0] == "pulls" and rest[1].isdigit() and method == "GET":
+            pull = next((item for item in state.get("pulls", []) if item["number"] == int(rest[1])), None)
+            if pull is None:
+                status = 1
+            else:
+                result = dict(pull, head={"ref": pull["head"]})
         elif rest == ["pulls"] and method == "POST":
             pulls = state.setdefault("pulls", [])
             number = state.get("next_pull_number", 900)
