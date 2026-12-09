@@ -183,11 +183,13 @@ case "$CODEX_FIXTURE_CHANGE" in
     mkdir -p "$(dirname "$fixture_path")"
     printf '%s\n' 'draft to recover' > "$fixture_path"
     ;;
-  pdf|trailing-whitespace)
+  pdf|trailing-whitespace|crlf)
     fixture_path="$3/$CODEX_FIXTURE_PATH"
     mkdir -p "$(dirname "$fixture_path")"
     if [ "$CODEX_FIXTURE_CHANGE" = pdf ]; then
       cp "$CODEX_FIXTURE_PDF" "$fixture_path"
+    elif [ "$CODEX_FIXTURE_CHANGE" = crlf ]; then
+      printf 'export const a = 1;\r\nexport const b = 2;\r\n' > "$fixture_path"
     else
       printf 'text with trailing whitespace \n' > "$fixture_path"
     fi
@@ -350,6 +352,15 @@ pdf_fixture=frontend/e2e/fixtures/resume-image-only.pdf
 CODEX_FIXTURE_CHANGE=pdf run_bug 335 '[Bug] PDF 픽스처 추가' "$pdf_fixture"
 git --git-dir="$runner_remote" show "refs/heads/codex/issue-335:$pdf_fixture" > "$TEST_ROOT/published.pdf"
 cmp "$ROOT_DIR/$pdf_fixture" "$TEST_ROOT/published.pdf"
+
+# Windows Codex writes CRLF; the executor commits it as LF instead of failing the whitespace check (#351).
+CODEX_FIXTURE_CHANGE=crlf run_bug 351 '[Bug] CRLF 줄끝 커밋' frontend/src/crlf.tsx
+git --git-dir="$runner_remote" show "refs/heads/codex/issue-351:frontend/src/crlf.tsx" > "$TEST_ROOT/published-crlf.tsx"
+if grep -q $'\r' "$TEST_ROOT/published-crlf.tsx"; then
+  echo 'CRLF text must be stored with LF line endings' >&2
+  exit 1
+fi
+test "$(wc -l < "$TEST_ROOT/published-crlf.tsx")" -eq 2
 
 failure_file="$TEST_ROOT/executor-failure"
 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_FIXTURE_CHANGE=trailing-whitespace \
