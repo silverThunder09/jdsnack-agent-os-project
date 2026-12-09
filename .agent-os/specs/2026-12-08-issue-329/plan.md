@@ -1,19 +1,20 @@
 # 실행 계획
 
 - 구현 상태: `ready`
-- 마지막 수정일은 2026-12-08입니다.
+- 마지막 수정일은 2026-12-09입니다.
 - 범위와 완료 기준은 [요구사항](requirements.md), [수용 기준](acceptance-criteria.md), [추적성](traceability.md)을 따릅니다. 티켓당 구현·검증 결과를 함께 기록하고, 머지 시 다음 티켓을 준비 상태로 변경합니다.
 
 ### T1. 공고 섹션 분리와 기본 조건, 확장 응답 골격
 
-- 상태: `ready`
+- 상태: `completed`
 - 의존성: 없음.
 - 범위: REQ-01, REQ-08. 제목 규칙 기반 섹션 분리와 AI 보완(프롬프트 `match-v2`), 기본 조건 추출, `match.result`의 `jdSections` 추가와 fixture 모드 결정적 결과를 구현합니다. 프론트 타입에 새 필드를 선택 필드로 추가하고 JD 적합도 영역에 기본 조건·섹션을 최소 표시합니다. 구 응답·구 포맷 이력 호환과 무저장을 검증합니다.
 - 완료 조건: AC-01, AC-02, AC-10, AC-11과 TC-01~TC-04 통과. 백엔드 테스트(섹션 분리·기본 조건·무저장·이력 호환), Vitest(새 필드·구 응답·이력 상세·Markdown), Playwright route mock(결과 화면·이력 상세)을 실행합니다. 변경을 반영해 [분석 API](../../../docs/architecture/analysis-api-spec.md), [분석 UI](../../../docs/architecture/analysis-ui-spec.md) 정본 문서를 갱신합니다.
+- 결과: PR #400으로 머지했습니다. 첫 리뷰 3/5(한 줄 JD 인라인 제목 누락, AC-10 기록) 후 리뷰 반려 #401을 루프 워커가 반영했고 재리뷰 PASS 5/5를 받았습니다. 백엔드·Vitest·필수 CI는 통과했고 Playwright 18건은 클라우드 Chromium에서 통과했습니다. [검증 기록](traceability.md)
 
 ### T2. 주요업무·우대사항 판정과 인용 검증, 개수 기준 한 줄 판정
 
-- 상태: `pending`
+- 상태: `ready`
 - 의존성: T1.
 - 범위: REQ-02, REQ-03, REQ-06. 주요업무·우대사항 항목별 판정과 조언, 이력서 원문 인용의 서버 검증과 판정 하향, 서버가 만드는 `headline`을 구현합니다. 결과 화면·이력 상세·Markdown에 판정 라벨·인용·조언·한 줄 판정을 최소 표시합니다.
 - 완료 조건: AC-03~AC-05와 TC-05~TC-08 통과, TC-03·TC-04 회귀 통과. 백엔드 테스트(인용 검증·판정 하향·한 줄 판정), Vitest, Playwright route mock(판정 표시·Markdown)을 실행합니다. [용어집](../../product/glossary.md)의 `JD Match` 정의와 정본 API·UI 문서를 갱신합니다.
