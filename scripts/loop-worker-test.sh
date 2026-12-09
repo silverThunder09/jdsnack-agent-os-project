@@ -205,12 +205,29 @@ set_state "{\"issues\":[$(ticket_issue 113 '["loop:queued"]')]}"
 EXECUTOR_MODE=lock_check run_worker
 [ "$(labels_of 113)" = '["loop:done"]' ] || fail "stale executor lock must be cleared: $(labels_of 113)"
 
-# 4. Quota: blocked, and the queue stops until the label is removed.
+# 4. Quota: blocked until the resume time the limit reply names, then the
+# item is re-queued by itself. A hand-added loop:blocked keeps the queue stopped.
 set_state "{\"issues\":[$(ticket_issue 102 '["loop:queued"]'),$(ticket_issue 103 '["loop:queued"]')]}"
 EXECUTOR_MODE=quota run_worker
-[ "$(labels_of 102)" = '["loop:blocked","needs-human"]' ] || fail "quota labels: $(labels_of 102)"
+[ "$(labels_of 102)" = '["loop:blocked"]' ] || fail "quota labels: $(labels_of 102)"
+[ -s "$JDSNACK_LOOP_HOME/state/blocked-102.resume" ] || fail 'limit block must record a resume time'
+status_of 102 | grep -q 'KST에 남은 작업 사본으로 자동 재개합니다' || fail 'status must say when the item resumes'
 run_worker
 [ "$(labels_of 103)" = '["loop:queued"]' ] || fail 'blocked queue must not take new items'
+printf '%s\n' "$(( $(date -u +%s) - 1 ))" > "$JDSNACK_LOOP_HOME/state/blocked-102.resume"
+EXECUTOR_MODE=lock_check run_worker
+[ "$(labels_of 102)" = '["loop:done"]' ] || fail "limit-blocked item must resume after its time: $(labels_of 102)"
+[ ! -e "$JDSNACK_LOOP_HOME/state/blocked-102.resume" ] || fail 'resume file must be removed after resuming'
+set_state "{\"issues\":[$(ticket_issue 114 '["loop:blocked"]'),$(ticket_issue 115 '["loop:queued"]')]}"
+run_worker
+[ "$(labels_of 115)" = '["loop:queued"]' ] || fail 'a hand-added loop:blocked must keep the queue stopped'
+resume_fn="$(sed -n '/^limit_resume_epoch() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
+expected_resume="$(TZ=Asia/Seoul date -d '2099-12-12 10:30' +%s)"
+[ "$(bash -c "$resume_fn"'
+limit_resume_epoch "$1"' _ "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Dec 12th, 2099 10:30 AM.")" = "$expected_resume" ] \
+  || fail 'Codex "try again at" time must become the resume time'
+[ "$(bash -c "$resume_fn"'
+limit_resume_epoch "$1"' _ 'Claude AI usage limit reached|4102444800')" = 4102444800 ] || fail 'Claude limit epoch must become the resume time'
 
 # 4b. "quota" inside source code or diffs early in the log is not a quota error.
 set_state "{\"issues\":[$(ticket_issue 110 '["loop:queued"]')]}"

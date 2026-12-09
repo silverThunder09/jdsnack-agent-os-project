@@ -184,31 +184,50 @@ report_codex_limits() {
 CODEX_LIMIT_PATTERN='usage limit|rate limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token'
 IMPLEMENTATION_BACKEND=codex
 
-# Runs one implementation step. Codex goes first; when Codex stops on its
-# quota or sign-in, Claude continues the same step in the same work tree
-# without waiting for approval (automation-flow step 3). Once Codex hit its
-# limit in this run, later steps of the run go straight to Claude.
+# Runs one implementation step. Codex goes first. When Codex stops on its
+# quota or sign-in, Codex is asked once more after a short wait, because a
+# limit reply can be stale (the plan may have been reset meanwhile); only if
+# that also hits the limit does Claude continue the same step in the same work
+# tree without waiting for approval (automation-flow step 3). Every later step
+# of the run tries Codex again first, so a recovered Codex takes the work back.
+run_codex_implementation_once() {
+  local codex_cwd="$1" prompt="$2" output="$3" marker exit_code=0
+  marker="$(mktemp)"
+  set +e
+  run_codex exec --cd "$codex_cwd" --sandbox workspace-write --model "$implementation_model" \
+    --config "model_reasoning_effort=\"$implementation_effort\"" "$prompt" 2>&1 | tee "$output"
+  exit_code="${PIPESTATUS[0]}"
+  set -e
+  report_codex_usage "$codex_cwd" "$marker" || true
+  rm -f "$marker"
+  return "$exit_code"
+}
+
+codex_hit_limit() {
+  local exit_code="$1" output="$2"
+  [ "$exit_code" -ne 0 ] && [ "${JDSNACK_CLAUDE_FALLBACK:-1}" != 0 ] &&
+    tail -n 60 "$output" | grep -Eiq "$CODEX_LIMIT_PATTERN"
+}
+
 run_implementation_codex() {
-  local codex_cwd="$1" prompt="$2" marker output exit_code=0
-  if [ "$IMPLEMENTATION_BACKEND" = codex ]; then
-    marker="$(mktemp)"
-    output="$(mktemp)"
-    set +e
-    run_codex exec --cd "$codex_cwd" --sandbox workspace-write --model "$implementation_model" \
-      --config "model_reasoning_effort=\"$implementation_effort\"" "$prompt" 2>&1 | tee "$output"
-    exit_code="${PIPESTATUS[0]}"
-    set -e
-    report_codex_usage "$codex_cwd" "$marker" || true
-    rm -f "$marker"
-    if [ "$exit_code" -eq 0 ] || [ "${JDSNACK_CLAUDE_FALLBACK:-1}" = 0 ] ||
-      ! tail -n 60 "$output" | grep -Eiq "$CODEX_LIMIT_PATTERN"; then
-      rm -f "$output"
-      return "$exit_code"
-    fi
-    rm -f "$output"
-    IMPLEMENTATION_BACKEND=claude-fallback
-    printf 'implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit %s)\n' "$exit_code"
+  local codex_cwd="$1" prompt="$2" output exit_code=0 recheck="${JDSNACK_CODEX_LIMIT_RECHECK_SECONDS:-30}"
+  output="$(mktemp)"
+  run_codex_implementation_once "$codex_cwd" "$prompt" "$output" || exit_code=$?
+  if codex_hit_limit "$exit_code" "$output"; then
+    printf 'codex limit reply (exit %s); asking Codex again in %ss before any fallback\n' "$exit_code" "$recheck"
+    sleep "$recheck"
+    exit_code=0
+    run_codex_implementation_once "$codex_cwd" \
+      "$prompt 이전 시도가 사용 한도 응답으로 중단됐다. 작업 디렉터리에 남은 변경을 확인하고 이어서 끝내라." \
+      "$output" || exit_code=$?
   fi
+  if ! codex_hit_limit "$exit_code" "$output"; then
+    rm -f "$output"
+    return "$exit_code"
+  fi
+  rm -f "$output"
+  IMPLEMENTATION_BACKEND=claude-fallback
+  printf 'implementation backend: claude-fallback (Codex stopped on its quota or sign-in twice, exit %s)\n' "$exit_code"
   run_claude_implementation "$prompt"
 }
 
