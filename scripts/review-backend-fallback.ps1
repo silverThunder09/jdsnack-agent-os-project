@@ -1120,11 +1120,17 @@ function Complete-ReviewDecision {
         Stop-NeedsHuman "$($Result.ReviewerBackend) requested changes; the implementation backend must address the findings." $ReportPath -ReviewSubmissionAttempted
     }
 
-    if ($decision -eq 'COMMENT') {
-        Stop-NeedsHuman "$($Result.ReviewerBackend) returned COMMENT; the review gate is not satisfied." $ReportPath
-    }
-    if ($score -lt 4) {
-        Stop-NeedsHuman "$($Result.ReviewerBackend) score=$score/5 is below the required 4/5." $ReportPath
+    # COMMENT and a score below 4 carry findings the implementation backend can
+    # fix. Publish them as a comment review and finish successfully with the gate
+    # not passed, so the workflow files a "리뷰 반려" issue and the loop repairs the
+    # same branch instead of stopping without a next step.
+    if ($decision -eq 'COMMENT' -or ($decision -ne 'NEEDS_HUMAN' -and $score -lt 4)) {
+        $commentStatus = Submit-Review '--comment' $ReportPath
+        if ($commentStatus -ne 0) {
+            Stop-NeedsHuman "$($Result.ReviewerBackend) returned $decision $score/5 and the review comment could not be published." $ReportPath -ReviewSubmissionAttempted
+        }
+        Add-StepSummary "$($Result.ReviewerBackend) returned $decision $score/5; the findings were published and go to the repair loop. The review check remains blocking."
+        return
     }
 
     if ($decision -eq 'NEEDS_HUMAN') {
