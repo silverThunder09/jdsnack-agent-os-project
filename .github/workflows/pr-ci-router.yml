@@ -49,7 +49,6 @@ jobs:
               - 'scripts/**'
               - 'AGENTS.md'
               - 'README.md'
-              - 'config.yml'
               - 'backends.json'
               - 'backend/README.md'
               - 'frontend/README.md'

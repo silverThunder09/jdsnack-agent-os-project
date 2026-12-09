@@ -44,7 +44,7 @@
 - `.github/workflows/docs-harness.yml`
 - PR 메타데이터 계약은 `.github/workflows/pr-ci-router.yml`의 `Validate PR contract`와 `scripts/pr-contract-test.sh`가 검증합니다.
 - `.github/workflows/backend-ci.yml`
-- PR 운영 스크립트 변경 시 `scripts/pr-feedback-detector-test.sh`와 `scripts/open-issue-work-dispatcher-test.sh`로 반려·CI 오류·이슈 분류·환경 실패 경계를 검증하고 Docs Harness에서 실행합니다.
+- PR 운영 스크립트 변경 시 `scripts/pr-feedback-detector-test.sh`로 반려·CI 오류·환경 실패 경계를 검증하고 Docs Harness에서 실행합니다.
 - Workflow 변경 시 `scripts/workflow-ci-test.sh`가 YAML 구조, PR CI Router, 반려 감지기, Codex 리뷰 workflow의 trigger·신뢰 경계를 함께 검증합니다.
 - Windows self-hosted runner의 PR feedback detector는 공백이 없는 8.3 절대 경로 `C:\PROGRA~1\Git\bin\bash.exe`로 Git Bash를 명시적으로 사용하고, `.gitattributes`의 `*.sh text eol=lf`로 checkout된 스크립트 줄바꿈을 고정합니다. autonomous loop의 `JQ_BIN`·`GH_BIN`·`PYTHON_BIN`·`CODEX_BIN` 누락은 raw shell 오류 대신 구조화된 `needs_human` 결과로 남깁니다.
 - Windows self-hosted runner의 autonomous loop는 Windows에 설치된 `gh.exe`와 `codex.exe`를 `wslpath`로 변환해 각각 `GH_BIN`·`CODEX_BIN`으로 WSL에 전달합니다. WSL의 PATH 상속 여부와 무관하게 Codex가 Spec을 계획하고 Actions `GH_TOKEN`으로 Spec promotion PR을 생성·검증·병합할 수 있어야 합니다.
