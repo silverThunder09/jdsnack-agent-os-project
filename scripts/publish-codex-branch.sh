@@ -127,8 +127,13 @@ validate_integrated_head() (
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- frontend/; then
         run_frontend_tests || return 1
     fi
+    # Harness and docs checks also run in PR CI (Validate Agent OS docs, Workflow
+    # CI) on Linux. On the owner's PC they can fail for PC-only reasons that have
+    # nothing to do with the ticket (#418: a test found the real cmd.exe), so a
+    # failure here is reported but does not stop publishing; CI still blocks merge.
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- scripts/ .github/ .agent-os/ docs/; then
-        bash scripts/docs-harness.sh || return 1
+        bash scripts/docs-harness.sh ||
+            printf 'warning: docs harness failed on this machine after integrating origin/main; publishing anyway, PR CI decides\n' >&2
     fi
 )
 
