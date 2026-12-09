@@ -41,8 +41,9 @@ case "${EXECUTOR_MODE:-ok}" in
   ok)
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
+    echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
     echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
-  fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
+  fail) echo 'codex usage: unavailable (no session for this run)'; echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
   staged_diff)
     echo 'sample.txt:1: trailing whitespace.'
     echo '+You have hit your usage limit. '
@@ -98,6 +99,7 @@ EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(labels_of 100)" = '["loop:done"]' ] || fail "success labels: $(labels_of 100)"
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
+status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
 status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'
 [ "$(jq -r '.pulls[0].head + " " + .pulls[0].base' "$FAKE_GH_STATE")" = 'codex/current-T1 main' ] || fail 'PR head and base'
@@ -147,6 +149,7 @@ EXECUTOR_MODE=fail run_worker
 [ "$(labels_of 101)" = '["loop:failed","needs-human"]' ] || fail "failure labels: $(labels_of 101)"
 status_of 101 | grep -q '/work/clone' || fail 'failure status must name the retained clone'
 status_of 101 | grep -q '종료 코드 42' || fail 'failure status must give the exit code'
+status_of 101 | grep -Fq -- '- Codex 사용량: 확인 못함 (no session for this run)' || fail 'failure status must say why usage is missing'
 
 # 3b. The first visible line explains the Git check failure, even if the diff mentions a quota.
 set_state "{\"issues\":[$(ticket_issue 111 '["loop:queued"]')]}"
