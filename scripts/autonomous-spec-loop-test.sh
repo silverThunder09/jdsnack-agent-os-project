@@ -177,6 +177,18 @@ printf '%s\n' "$3" >> "$CODEX_EXEC_LOG"
 test "$6" = --model
 test "$8" = --config
 printf '%s %s\n' "$7" "$9" > "$CODEX_EXEC_LOG.args"
+printf '%s\n' "${10}" > "$CODEX_EXEC_LOG.prompt"
+if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
+  session_dir="$JDSNACK_CODEX_SESSIONS_DIR/2026/12/09"
+  mkdir -p "$session_dir"
+  jq -nc --arg cwd "$3" '{type:"session_meta",payload:{cwd:$cwd}}' > "$session_dir/rollout-fixture-$$.jsonl"
+  for total in 100 100 250; do
+    jq -nc --argjson t "$total" '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:($t - 10),cached_input_tokens:($t - 50),output_tokens:10,total_tokens:$t}}}}'
+  done >> "$session_dir/rollout-fixture-$$.jsonl"
+  jq -nc '{type:"event_msg",payload:{type:"token_count",info:null}}' >> "$session_dir/rollout-fixture-$$.jsonl"
+  jq -nc '{type:"session_meta",payload:{cwd:"/somewhere/else"}}' > "$session_dir/rollout-other-$$.jsonl"
+  jq -nc '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:9000,cached_input_tokens:0,output_tokens:1,total_tokens:9001}}}}' >> "$session_dir/rollout-other-$$.jsonl"
+fi
 case "$CODEX_FIXTURE_CHANGE" in
   dirty)
     fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
@@ -219,6 +231,7 @@ run_ticket() {
     CODEX_BIN="$codex_binary" CODEX_FIXTURE_EXIT="$fixture_exit" CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
     CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-}" CODEX_PUSH_ATTEMPTS=1 \
     JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+    JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/codex-sessions" \
     bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
       --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
       --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
@@ -246,6 +259,11 @@ run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
 expected_model="$(jq -r '.workers.codex.implementation.model' "$ROOT_DIR/backends.json")"
 expected_effort="$(jq -r '.workers.codex.implementation.effort' "$ROOT_DIR/backends.json")"
 test "$(cat "$TEST_ROOT/codex-exec.log.args")" = "$expected_model model_reasoning_effort=\"$expected_effort\""
+# #350: token usage is reported even when Codex fails, only for this run's
+# session, and repeated events for one call count once.
+grep -Fxq 'codex usage: calls=2 input=240 cached=200 output=10 total=250' "$TEST_ROOT/ticket-output"
+grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
   exit 1

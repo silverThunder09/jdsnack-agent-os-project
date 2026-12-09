@@ -320,6 +320,23 @@ classify_failure() {
   fi
 }
 
+# Formats the executor's last "codex usage:" line for the status comment (#350).
+codex_usage_details() {
+  local line
+  line="$(grep -a '^codex usage: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^codex usage: //')" || line=""
+  [ -n "$line" ] || return 0
+  case "$line" in
+    calls=*)
+      printf '%s\n' "$line" | awk '{
+        for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        printf "- Codex 사용량: 호출 %s회, 토큰 %.1fM (입력 %.1fM 중 캐시 %.1fM, 출력 %.2fM)\n",
+          v["calls"], v["total"] / 1e6, v["input"] / 1e6, v["cached"] / 1e6, v["output"] / 1e6
+      }'
+      ;;
+    *) printf -- '- Codex 사용량: 확인 못함 %s\n' "${line#unavailable }" ;;
+  esac
+}
+
 finish_item() {
   # $1 issue, $2 outcome (done|failed|blocked), $3 headline, $4 details, $5 item kind
   local number="$1" outcome="$2" headline="$3" details="$4" kind="$5"
@@ -392,6 +409,7 @@ finish_failed_item() {
   tail_text="$(tail -n 40 "$log_file" | sed -e 's/```/` ` `/g')"
   finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
 - 작업: \`$key\`
+$(codex_usage_details "$log_file")
 - 남은 작업 사본: \`${retained:-없음}\`
 - 전체 로그(PC): \`$log_file\`
 $( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
@@ -553,6 +571,11 @@ fi
 if [ "$exit_code" -eq 0 ]; then
   details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
+  usage="$(codex_usage_details "$log_file")"
+  if [ -n "$usage" ]; then
+    details="$details
+$usage"
+  fi
   if [ -n "$published" ]; then
     details="$details
 - 브랜치: \`$published\`"
