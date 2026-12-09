@@ -5,12 +5,12 @@
 ## 현재 코드 기준
 
 - `POST /api/analysis`의 `data.match`는 `AnalysisService`가 `MatchPreviewService.preview`를 호출한 결과입니다. 결과 타입은 `MatchPreviewResponse`(`matchingScore`, `summary`, `strengths`, `gaps`, `suggestions`, `matchedKeywords`, `partialKeywords`, `missingKeywords`)입니다. 같은 타입을 `/api/match/preview`와 이력 상세의 `match`가 공유합니다.
-- `jdsnack.diagnosis.mode=ai-local`이면 `GeminiMatchPreviewProvider`(프롬프트 `match-v1`)가, 그 밖에는 `MatchPreviewService`의 fixture 키워드 비교가 결과를 만듭니다.
+- `jdsnack.diagnosis.mode=ai-local`이면 `GeminiMatchPreviewProvider`(프롬프트 `match-v2`)가, 그 밖에는 `MatchPreviewService`의 fixture 키워드 비교가 결과를 만듭니다. 두 모드의 새 결과에 `jdSections`가 포함됩니다.
 - Gemini 요청 제한 시간은 `jdsnack.gemini.request-timeout-seconds`(기본 30, `JDSNACK_GEMINI_REQUEST_TIMEOUT_SECONDS`)이며 진단·JD 적합도가 공유합니다. 문장 첨삭은 코드에 30초가 고정돼 있고, 모의 면접은 별도 설정(기본 60)을 씁니다.
 
 ## `match.result` 추가 필드
 
-기존 필드는 그대로 두고 아래 필드를 추가합니다. 새 필드는 모두 선택 필드로 취급합니다. 구 포맷 이력과 `/api/match/preview` 응답에는 없을 수 있습니다.
+기존 필드는 그대로 두고 아래 필드를 추가합니다. T1은 `jdSections`를 제공하며, 표의 나머지 필드는 T2·T3 계약입니다. 새 필드는 모두 선택 필드로 취급합니다. `/api/match/preview`도 같은 결과 타입을 사용합니다. 이전 저장 이력은 `jdSections`가 없으면 이 필드를 생략합니다.
 
 | 필드 | 형식 | 설명 |
 |---|---|---|
@@ -32,7 +32,7 @@
 
 ## 서버 규칙
 
-- **섹션 분리**: 원티드(`주요업무`, `자격요건`, `우대사항`, `기술스택`), 사람인·잡코리아(`담당업무`, `주요업무`, `자격요건`, `지원자격`, `우대사항`, `근무조건`, `근무지`, `마감일`, `접수기간` 등) 제목 규칙으로 먼저 나눕니다. 규칙으로 채우지 못한 섹션만 같은 Gemini 호출의 섹션 결과로 보완하고 `source`를 기록합니다. fixture 모드는 제목 규칙만 사용합니다.
+- **섹션 분리**: 원티드(`주요업무`, `자격요건`, `우대사항`, `기술스택`), 사람인·잡코리아(`담당업무`, `주요업무`, `자격요건`, `지원자격`, `우대사항`, `근무조건`, `근무지`, `마감일`, `접수기간` 등) 제목 규칙으로 나눕니다. 규칙으로 채우지 못한 목록과 기본 조건은 같은 Gemini 호출에서 받은 공고 원문 구절로 보완합니다. 공백 정규화 후 공고에서 확인되는 문자열만 사용하고 경력 연차 범위는 서버에서 계산합니다. `source`는 규칙만 사용하면 `HEADING`, 규칙과 AI가 모두 값을 채우면 `MIXED`, 규칙으로 채운 값이 없는 AI 모드는 `AI`입니다. fixture 모드는 목록이 비어 있어도 `HEADING`을 반환합니다.
 - **인용 검증**: 공백·줄바꿈을 정규화한 이력서 본문에 인용이 부분 문자열로 있는 경우만 남깁니다. 검증 후 인용이 없는 `DONE`·`SIMILAR`는 `NO_EVIDENCE`, `MET`·`PARTIAL`(우대사항)은 `NOT_MET`, `MET`(필수 요건)은 `UNKNOWN`으로 낮춥니다. 허용되지 않은 판정 값은 가장 낮은 판정으로 처리합니다.
 - **경력 연차**: AI가 이력서에서 찾은 경력 기간(시작·종료 연월과 근거 인용)을 서버가 인용 검증 후 계산합니다. 겹치는 기간은 합치고, `재직 중`·`현재`는 서버 시계(Asia/Seoul) 기준 월로 계산합니다. 연차가 `requiredMinYears` 미만이면 `BELOW`, `requiredMaxYears` 초과이면 `ABOVE`로 경고 문구를 채웁니다. 기간이나 조건을 알 수 없으면 `UNKNOWN`이고 `warning`은 `null`입니다.
 - **기술 스택**: 세 묶음은 서로 겹치지 않으며 `similar`의 `resume` 값은 이력서에 있는 기술명입니다.

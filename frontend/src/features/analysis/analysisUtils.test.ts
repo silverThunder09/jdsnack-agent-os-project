@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AnalysisHistoryDetail } from '../../types/diagnosis'
-import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
+import type { AnalysisHistoryDetail, MatchPreviewResult } from '../../types/diagnosis'
+import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, buildResultMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
 
 function history(overrides: Partial<NonNullable<AnalysisHistoryDetail['result']>> = {}): AnalysisHistoryDetail {
   return {
@@ -15,6 +15,31 @@ function history(overrides: Partial<NonNullable<AnalysisHistoryDetail['result']>
 }
 
 describe('분석 이력 Markdown 내보내기', () => {
+  it('현재 결과와 이력의 Markdown에 공고 섹션을 같은 순서로 표시한다', () => {
+    const match: MatchPreviewResult = {
+      matchingScore: 79, summary: '요약', strengths: ['강점'], gaps: ['보완'], suggestions: ['제안'],
+      matchedKeywords: [], partialKeywords: [], missingKeywords: ['Kubernetes'],
+      jdSections: {
+        responsibilities: ['API 운영'], requirements: ['Java 경험'], preferred: [],
+        techStack: ['PostgreSQL'], source: 'MIXED',
+        basics: { employmentType: '정규직', experience: { text: '5년 이상', minYears: 5, maxYears: null }, location: '서울', deadline: null },
+      },
+    }
+    for (const markdown of [buildResultMarkdown(match, undefined), buildAnalysisHistoryMarkdown(history({ match }))]) {
+      expect(markdown).toContain([
+        '### 주요업무', '- API 운영', '',
+        '### 자격요건(필수)', '- Java 경험', '',
+        '### 기술 스택', '- PostgreSQL', '',
+        '### 기본 조건', '- 고용형태: 정규직', '- 경력 조건: 5년 이상', '- 근무지: 서울', '- 마감일: 공고에 없음',
+      ].join('\n'))
+      expect(markdown).toContain('### 누락 키워드\n- Kubernetes')
+      expect(markdown).not.toContain('### 우대사항')
+    }
+    const legacy = { ...match, jdSections: undefined }
+    expect(buildResultMarkdown(legacy, undefined)).not.toContain('### 기본 조건')
+    expect(buildAnalysisHistoryMarkdown(history({ match: legacy }))).not.toContain('### 기본 조건')
+  })
+
   it('저장된 diagnosis만 포함하고 없는 match 섹션은 생략한다', () => {
     const markdown = buildAnalysisHistoryMarkdown(history({
       diagnosis: { score: 84, summary: '진단 요약', strengths: ['강점'], improvements: ['개선점'], sourceText: '원문' },
