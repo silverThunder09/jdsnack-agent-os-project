@@ -43,6 +43,7 @@ case "${EXECUTOR_MODE:-ok}" in
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
     echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
+    echo 'codex limits: primary=42,300,1796832000 secondary=71,10080,1797120000'
     echo 'claude self-review: REQUEST_CHANGES 3/5'
     echo 'claude self-review: PASS 4/5'
     echo 'claude self-review result: PASS'
@@ -108,6 +109,7 @@ EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
 status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
+status_of 100 | grep -Fq -- '- Codex 한도: 5시간 42% 사용 (12-10 01:00 KST 초기화), 주간 71% 사용 (12-13 09:00 KST 초기화)' || fail 'final status must report Codex plan limits'
 status_of 100 | grep -Fq -- '- Claude 자체 리뷰: 통과 (REQUEST_CHANGES 3/5 → PASS 4/5)' || fail 'final status must report the Claude self-review'
 status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'

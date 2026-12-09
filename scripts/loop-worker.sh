@@ -337,6 +337,31 @@ codex_usage_details() {
   esac
 }
 
+# Formats the Codex plan limits the executor saw last, so the developer can see
+# how much of the 5-hour and weekly windows the loop left for their own work.
+codex_limit_details() {
+  local line part used window reset label when out=""
+  line="$(grep -a '^codex limits: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^codex limits: //')" || line=""
+  [ -n "$line" ] || return 0
+  for part in $line; do
+    IFS=, read -r used window reset <<< "${part#*=}"
+    [ -n "$used" ] || continue
+    case "$window" in
+      300) label="5시간" ;;
+      10080) label="주간" ;;
+      ''|0) label="${part%%=*}" ;;
+      *) label="${window}분" ;;
+    esac
+    when=""
+    if [ -n "$reset" ] && [ "$reset" != 0 ]; then
+      when="$(TZ=Asia/Seoul date -d "@$reset" '+%m-%d %H:%M' 2>/dev/null)" || when=""
+    fi
+    out="${out:+$out, }$label ${used}% 사용${when:+ (${when} KST 초기화)}"
+  done
+  [ -n "$out" ] && printf -- '- Codex 한도: %s\n' "$out"
+  return 0
+}
+
 # Formats the executor's Claude self-review result for the status comment.
 self_review_details() {
   local result scores
@@ -427,6 +452,7 @@ finish_failed_item() {
   finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
 - 작업: \`$key\`
 $(codex_usage_details "$log_file")
+$(codex_limit_details "$log_file")
 - 남은 작업 사본: \`${retained:-없음}\`
 - 전체 로그(PC): \`$log_file\`
 $( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
@@ -588,7 +614,7 @@ fi
 if [ "$exit_code" -eq 0 ]; then
   details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
-  for usage in "$(codex_usage_details "$log_file")" "$(self_review_details "$log_file")"; do
+  for usage in "$(codex_usage_details "$log_file")" "$(codex_limit_details "$log_file")" "$(self_review_details "$log_file")"; do
     if [ -n "$usage" ]; then
       details="$details
 $usage"
