@@ -322,10 +322,10 @@ grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
 # comes from the Codex binary installed under it.
 profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
 test -n "$profile_fn"
-test "$(PATH=/usr/bin:/bin CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
+test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
   bash -c "$profile_fn"'
 windows_profile_dir')" = /mnt/c/Users/dev
-if PATH=/usr/bin:/bin CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
+if PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
 windows_profile_dir' >/dev/null 2>&1; then
   echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
   exit 1

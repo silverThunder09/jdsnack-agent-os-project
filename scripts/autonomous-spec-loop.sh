@@ -84,7 +84,8 @@ run_codex() {
 # binary installed under it (C:\Users\<name>\AppData\...).
 windows_profile_dir() {
   local cmd_bin profile="" binary
-  for cmd_bin in cmd.exe /mnt/c/Windows/System32/cmd.exe; do
+  # JDSNACK_WINDOWS_CMD lets tests on a WSL host hide the real cmd.exe.
+  for cmd_bin in ${JDSNACK_WINDOWS_CMD:-cmd.exe /mnt/c/Windows/System32/cmd.exe}; do
     command -v "$cmd_bin" >/dev/null 2>&1 || continue
     profile="$(cd / && "$cmd_bin" /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || profile=""
     case "$profile" in
