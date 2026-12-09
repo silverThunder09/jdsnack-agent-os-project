@@ -132,14 +132,55 @@ report_codex_usage() {
   fi
 }
 
-# Runs an implementation Codex call and reports its token usage afterwards.
+# Codex quota and sign-in failures (same words the worker treats as blocked).
+CODEX_LIMIT_PATTERN='usage limit|rate limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token'
+IMPLEMENTATION_BACKEND=codex
+
+# Runs one implementation step. Codex goes first; when Codex stops on its
+# quota or sign-in, Claude continues the same step in the same work tree
+# without waiting for approval (automation-flow step 3). Once Codex hit its
+# limit in this run, later steps of the run go straight to Claude.
 run_implementation_codex() {
-  local codex_cwd="$1" marker exit_code=0
-  marker="$(mktemp)"
-  run_codex exec --cd "$codex_cwd" --sandbox workspace-write --model "$implementation_model" \
-    --config "model_reasoning_effort=\"$implementation_effort\"" "$2" || exit_code=$?
-  report_codex_usage "$codex_cwd" "$marker" || true
-  rm -f "$marker"
+  local codex_cwd="$1" prompt="$2" marker output exit_code=0
+  if [ "$IMPLEMENTATION_BACKEND" = codex ]; then
+    marker="$(mktemp)"
+    output="$(mktemp)"
+    set +e
+    run_codex exec --cd "$codex_cwd" --sandbox workspace-write --model "$implementation_model" \
+      --config "model_reasoning_effort=\"$implementation_effort\"" "$prompt" 2>&1 | tee "$output"
+    exit_code="${PIPESTATUS[0]}"
+    set -e
+    report_codex_usage "$codex_cwd" "$marker" || true
+    rm -f "$marker"
+    if [ "$exit_code" -eq 0 ] || [ "${JDSNACK_CLAUDE_FALLBACK:-1}" = 0 ] ||
+      ! tail -n 60 "$output" | grep -Eiq "$CODEX_LIMIT_PATTERN"; then
+      rm -f "$output"
+      return "$exit_code"
+    fi
+    rm -f "$output"
+    IMPLEMENTATION_BACKEND=claude-fallback
+    printf 'implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit %s)\n' "$exit_code"
+  fi
+  run_claude_implementation "$prompt"
+}
+
+run_claude_implementation() {
+  local prompt="$1" claude_bin model prompt_file exit_code=0
+  if ! claude_bin="$(resolve_claude_bin)"; then
+    printf 'claude fallback: claude CLI not found\n' >&2
+    return 1
+  fi
+  model="$("$JQ_BIN" -r '.workers.claude["implementation-fallback"].model // empty' "$REPO/backends.json" 2>/dev/null)" || model=""
+  prompt_file="$(mktemp)"
+  printf '%s\n\n%s\n' "Codex가 사용 한도나 로그인 문제로 멈춰 Claude가 같은 작업을 이어서 한다. 작업 디렉터리에 Codex가 하던 변경이 남아 있을 수 있으니 git status와 git diff로 확인하고 이어서 완성하라. 저장소의 AGENTS.md와 CLAUDE.md 폴백 규칙을 따르고, git commit·push·브랜치 변경은 하지 마라." "$prompt" > "$prompt_file"
+  printf 'Starting Claude implementation fallback for %s\n' "$branch"
+  (cd "$worktree" && env -u GH_TOKEN -u GITHUB_TOKEN -u JDSNACK_LOOP_FAILURE_FILE \
+    timeout "${JDSNACK_CLAUDE_IMPLEMENTATION_TIMEOUT:-5400}" "$claude_bin" -p \
+      ${model:+--model "$model"} --permission-mode acceptEdits \
+      --allowedTools 'Read,Edit,Write,Glob,Grep,Bash(./gradlew:*),Bash(gradlew.bat:*),Bash(npm:*),Bash(npx:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*)' \
+      --output-format text < "$prompt_file") || exit_code=$?
+  rm -f "$prompt_file"
+  printf 'claude fallback: exit %s\n' "$exit_code"
   return "$exit_code"
 }
 

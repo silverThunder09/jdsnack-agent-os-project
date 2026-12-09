@@ -464,7 +464,30 @@ jobs:
             throw "Review runner identity mismatch: expected $expectedLogin, got $actualLogin"
           }
 
+      - name: Hold Claude fallback PR in the High-risk band
+        id: fallback_hold
+        shell: powershell
+        env:
+          PR_NUMBER: ${{ needs.run_review.outputs.pr_number }}
+        run: |
+          # automation-flow step 8: a PR Claude implemented as the Codex quota
+          # fallback is merged by the developer when its risk band is High-risk.
+          $labels = @(& gh api "repos/${{ github.repository }}/issues/$($env:PR_NUMBER)/labels" --jq '.[].name')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read PR labels.' }
+          $report = Join-Path $env:RUNNER_TEMP "review-artifact/review-$($env:PR_NUMBER).md"
+          $reportText = [System.IO.File]::ReadAllText($report, [System.Text.Encoding]::UTF8)
+          $highRisk = $reportText -match '(?m)^- risk band: High-risk\s*$'
+          if (($labels -contains 'claude-fallback') -and $highRisk) {
+            $body = "Claude 폴백으로 구현한 PR이고 위험도가 High-risk라 자동 머지하지 않습니다. 개발자가 확인한 뒤 직접 머지해 주세요.`n`n---`n_JDSnack 자동 리뷰_"
+            & gh api -X POST "repos/${{ github.repository }}/issues/$($env:PR_NUMBER)/comments" -f "body=$body" | Out-Null
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'Squash auto-merge held: claude-fallback PR in the High-risk band.'
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'hold=true'
+          } else {
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'hold=false'
+          }
+
       - name: Recheck PR contract and review gates before Squash auto-merge
+        if: steps.fallback_hold.outputs.hold != 'true'
         shell: powershell
         env:
           PR_NUMBER: ${{ needs.run_review.outputs.pr_number }}

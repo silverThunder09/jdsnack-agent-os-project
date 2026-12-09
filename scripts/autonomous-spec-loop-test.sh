@@ -172,6 +172,13 @@ cat > "$TEST_ROOT/bin/claude-fixture" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 test "$1" = -p
+case " $* " in
+  *' acceptEdits '*)
+    # Implementation fallback: edits the work tree it was started in.
+    cat > "$CLAUDE_FIXTURE_LOG.impl-prompt"
+    printf 'claude implemented\n' > "$PWD/claude-impl.txt"
+    exit "${CLAUDE_FIXTURE_IMPL_EXIT:-0}" ;;
+esac
 cat > "$CLAUDE_FIXTURE_LOG.prompt"
 printf '%s\n' "$PWD" >> "$CLAUDE_FIXTURE_LOG"
 calls="$(wc -l < "$CLAUDE_FIXTURE_LOG")"
@@ -216,6 +223,10 @@ if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
   exit 0
 fi
 case "$CODEX_FIXTURE_CHANGE" in
+  quota)
+    printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
+    echo "ERROR: You've hit your usage limit. Try again later." >&2
+    exit 1 ;;
   dirty)
     fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
     mkdir -p "$(dirname "$fixture_path")"
@@ -360,6 +371,29 @@ grep -Fq 'P1 fix.txt가 없다' "$TEST_ROOT/codex-exec.log.prompt"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'fix(review): Claude 자체 리뷰 지적 반영'
 test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
+
+# Codex stopping on its quota hands the same step to Claude without approval;
+# Claude continues on Codex's partial work, and the run publishes.
+reset_ticket_branch
+TICKET_EVENT_KEY=ticket:fallback CODEX_FIXTURE_CHANGE=quota run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"
+grep -Fq 'T1 티켓을 구현하라' "$CLAUDE_FIXTURE_LOG.impl-prompt"
+grep -Fq 'Codex가 하던 변경이 남아 있을 수 있으니' "$CLAUDE_FIXTURE_LOG.impl-prompt"
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:claude-impl.txt")" = 'claude implemented'
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:codex-partial.txt")" = 'partial codex work'
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+
+# A failure that is not a quota or sign-in problem does not switch to Claude.
+reset_ticket_branch
+rm -f "$CLAUDE_FIXTURE_LOG.impl-prompt"
+TICKET_EVENT_KEY=ticket:nofallback run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
+if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then
+  echo 'a plain Codex failure must not start the Claude fallback' >&2
+  exit 1
+fi
+find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+git -C "$runner_repo" push -q origin "refs/remotes/origin/main:refs/heads/$ticket_branch" 2>/dev/null || true
 
 # Without a structured result the review is skipped and publishing goes on.
 reset_ticket_branch

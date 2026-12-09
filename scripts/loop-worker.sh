@@ -395,6 +395,9 @@ open_pull_request() {
     body="$(printf '> Codex가 PR 본문을 남기지 않았습니다. 리뷰 전에 아래 템플릿을 채워 주세요.\n\n%s' \
       "$(cat "$REPO/.github/pull_request_template.md" 2>/dev/null || true)")"
   fi
+  if [ -s "$body_file.marker" ]; then
+    body="$(printf '%s\n\n%s' "$body" "$(cat "$body_file.marker")")"
+  fi
   if [ "$kind" = issue ] && ! printf '%s' "$body" | grep -q "Closes #${number}"; then
     body="$(printf '%s\n\nCloses #%s' "$body" "$number")"
   fi
@@ -596,7 +599,22 @@ $usage"
 - 브랜치: \`$published\`"
     pr_url=""
     if [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; then
+      if grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+        # The PR body carries the backend marker the merge rule reads (automation-flow step 3/8).
+        if [ -s "$pr_body_file" ]; then
+          printf '\n\nbackend: claude-fallback\n' >> "$pr_body_file"
+        else
+          printf 'backend: claude-fallback\n' > "$pr_body_file.marker"
+        fi
+      fi
       pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
+      rm -f "$pr_body_file.marker"
+      if [ -n "$pr_url" ] && grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+        loop_gh api -X POST "repos/$(loop_repo)/issues/${pr_url##*/}/labels" -f "labels[]=$LOOP_LABEL_CLAUDE_FALLBACK" \
+          >/dev/null 2>>"$log_file" || true
+        details="$details
+- 구현: Codex 한도·로그인 문제로 Claude가 이어서 구현 (\`$LOOP_LABEL_CLAUDE_FALLBACK\` 라벨, 위험도 High-risk면 개발자가 직접 머지)"
+      fi
     fi
     if [ -n "$pr_url" ]; then
       details="$details
