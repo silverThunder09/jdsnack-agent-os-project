@@ -345,12 +345,15 @@ finish_item() {
 
 finish_failed_item() {
   local number="$1" kind="$2" key="$3" exit_code="$4" log_file="$5" elapsed="$6"
-  local failure_reason outcome=failed headline retained tail_text
+  local failure_reason outcome=failed headline retained tail_text no_action_reason
   failure_reason="$(cat "$LOCK/executor-failure" 2>/dev/null || true)"
   case "$failure_reason" in
     staged_diff_check_failed) headline="실패: 커밋 전 공백 검사 (종료 코드 $exit_code)" ;;
     main_merge_conflict) headline="main 변경과 충돌 (종료 코드 $exit_code)" ;;
     main_validation_failed) headline="main 반영 후 테스트 실패 (종료 코드 $exit_code)" ;;
+    no_branch_published)
+      no_action_reason="$(grep -o '"status":"no_action","reason":"[^"]*"' "$log_file" | tail -n 1 | sed 's/.*"reason":"//; s/"$//' || true)"
+      headline="실패: 브랜치를 게시하지 못함 (실행기 결과: ${no_action_reason:-알 수 없음})" ;;
     *)
       outcome="$(classify_failure "$log_file")"
       headline="실패 (종료 코드 $exit_code)"
@@ -490,6 +493,10 @@ if [ -n "$retained_clone" ]; then
   JDSNACK_LOOP_FAILURE_FILE="$failure_file" publish_retained_clone "$retained_clone" "$branch_hint" \
     </dev/null >"$log_file" 2>&1 || exit_code=$?
 else
+  # The executor lock is only taken under this worker's own lock. A lock left
+  # behind by a run that was killed (PC shut down) would make every later run
+  # return no_action, so clear it before starting the executor.
+  rm -rf "$STATE_DIR/executor/.autonomous-loop.lock"
   JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
   JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
   JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
@@ -504,8 +511,16 @@ wait "$HEARTBEAT_PID" 2>/dev/null || true
 HEARTBEAT_PID=""
 
 elapsed=$(( ($(date -u +%s) - started) / 60 ))
+published="$(grep -o 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
+if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ]; }; then
+  # A ticket or bug run that ends without publishing a branch did not finish
+  # the work (for example the executor answered no_action). Marking it done
+  # would close the item and let the dispatcher queue the same work again.
+  printf '%s\n' no_branch_published > "$failure_file"
+  finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
+  exit 0
+fi
 if [ "$exit_code" -eq 0 ]; then
-  published="$(grep -o 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
   details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
   if [ -n "$published" ]; then
