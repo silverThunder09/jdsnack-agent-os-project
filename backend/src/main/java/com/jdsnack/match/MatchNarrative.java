@@ -20,8 +20,11 @@ final class MatchNarrative {
     private static final Pattern RATE_VALUE = Pattern.compile("(?iu)" + RATE + VALUE_SEPARATOR + PERCENTAGE);
     private static final Pattern FORECAST_RATE_PREFIX = Pattern.compile(
             "(?:예상(?:되는)?|추정(?:되는)?|향후|앞으로)\\s*(?:서류\\s*)?$");
-    private static final Pattern EXPECTATION = Pattern.compile(
-            "(?:예상|전망|예측|추정)(?=되|됩|될|됐|하|합|할|했|이[다라]|입|으|[^가-힣]|$)");
+    // Link the rate to the forecast verb directly or through its reported predicate.
+    private static final Pattern RATE_EXPECTATION = Pattern.compile(
+            "\\s*(?:정도\\s*)?(?:(?:으?로|이?라고)|(?:더\\s+)?[가-힣]+"
+                    + "(?:다고|라고|\\s+(?:것|거|듯)\\s*(?:으로|이?라고)?))?\\s*"
+                    + "(?:예상|전망|예측|추정)(?=되|됩|될|됐|하|합|할|했|이[다라]|입|으|[^가-힣]|$)");
     private static final String RATE_PARTICLE = "\\s*(?:로|가|까지|를)?\\s*";
     private static final Pattern FORECAST_RATE_SUFFIX = Pattern.compile(
             RATE_PARTICLE + "[가-힣]*(?:겠|\\s*(?:가능성|확률))");
@@ -53,7 +56,7 @@ final class MatchNarrative {
         while (rate.find()) {
             String prefix = clause.substring(previousRateEnd, rate.start());
             String suffix = clause.substring(rate.end());
-            if (FORECAST_RATE_PREFIX.matcher(prefix).find() || EXPECTATION.matcher(suffix).find()
+            if (FORECAST_RATE_PREFIX.matcher(prefix).find() || RATE_EXPECTATION.matcher(suffix).lookingAt()
                     || FORECAST_RATE_SUFFIX.matcher(suffix).lookingAt() || hasFutureRateModifier(suffix)) {
                 return true;
             }
