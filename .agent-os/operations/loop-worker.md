@@ -33,6 +33,8 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 - 티켓·버그를 게시하기 전에 최신 `origin/main`을 가져옵니다. `main`이 앞서면 작업 브랜치에 merge하고 브랜치 diff 공백 검사와 변경 경로에 해당하는 검증을 다시 실행합니다. 백엔드는 `gradlew test`, 프론트는 `npm ci` 후 `npm run test`, 자동화·문서는 `bash scripts/docs-harness.sh`를 사용합니다. 워커처럼 WSL에서 실행되어 `powershell.exe`와 `wslpath`가 있으면 백엔드·프론트 검증은 Codex가 쓴 것과 같은 Windows 도구(`gradlew.bat`, Windows `npm`)로 실행합니다. WSL에는 Java·Node가 없기 때문입니다. 검증 중 `main`이 또 전진하면 최대 세 번까지 반영과 검증을 반복합니다. 통과한 커밋을 create-only로 게시하고 원격 SHA를 확인합니다.
 - 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
+- 티켓·버그 항목이 종료 코드 0으로 끝나도 게시된 브랜치가 없으면(실행기가 `no_action`을 낸 경우 등) 완료로 보지 않고 `loop:failed` + `needs-human`으로 남깁니다. 상태 댓글 첫 줄에 실행기 결과 사유를 적습니다. 완료로 닫으면 디스패처가 같은 티켓을 계속 새로 배정하기 때문입니다.
+- 실행기를 시작하기 전에 `state\executor\.autonomous-loop.lock`을 지웁니다. 이 잠금은 워커 잠금 안에서만 잡히므로, 남아 있다면 PC 종료 등으로 죽은 실행이 남긴 것입니다.
 - 성공: `loop:done`, `[Loop]` 이슈는 닫고, 게시된 브랜치의 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사 실패, `main`과의 충돌, `main` 반영 후 테스트 실패는 상태 댓글의 첫 표시 줄에 표시합니다. 충돌 시 merge를 중단해 원래 커밋을 보존하고, 테스트 실패 시 merge한 커밋을 보존합니다.
 - Codex 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.

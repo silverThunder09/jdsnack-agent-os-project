@@ -49,6 +49,12 @@ case "${EXECUTOR_MODE:-ok}" in
     echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2
     exit 2 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
+  no_action) echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0 ;;
+  lock_check)
+    if [ -d "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock" ]; then
+      echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0
+    fi
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   quota_in_code)
     echo 'private val quotaExceeded = "daily quota"'
     for line in $(seq 1 80); do echo "test output line $line"; done
@@ -109,6 +115,20 @@ EXECUTOR_MODE=staged_diff run_worker
 [ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2)' ] || fail 'status headline must give the Git check failure'
 [ "$(labels_of 111)" = '["loop:failed","needs-human"]' ] || fail 'Git check failure must not block the queue'
 status_of 111 | grep -Fq 'sample.txt:1: trailing whitespace.' || fail 'failure status must include the Git diagnostic'
+
+# 3c. A ticket run that exits 0 without publishing is a failure, not done:
+#     closing it would let the dispatcher queue the same ticket again.
+set_state "{\"issues\":[$(ticket_issue 112 '["loop:queued"]')]}"
+EXECUTOR_MODE=no_action run_worker
+[ "$(labels_of 112)" = '["loop:failed","needs-human"]' ] || fail "no-publish labels: $(labels_of 112)"
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'no-publish item must stay open'
+[ "$(status_of 112 | sed -n '2p')" = '**자율 루프 워커** · 실패: 브랜치를 게시하지 못함 (실행기 결과: another_loop_is_running)' ] || fail 'no-publish headline'
+
+# 3d. An executor lock left by a killed run (PC shut down) does not block new runs.
+mkdir -p "$JDSNACK_LOOP_HOME/state/executor/.autonomous-loop.lock"
+set_state "{\"issues\":[$(ticket_issue 113 '["loop:queued"]')]}"
+EXECUTOR_MODE=lock_check run_worker
+[ "$(labels_of 113)" = '["loop:done"]' ] || fail "stale executor lock must be cleared: $(labels_of 113)"
 
 # 4. Quota: blocked, and the queue stops until the label is removed.
 set_state "{\"issues\":[$(ticket_issue 102 '["loop:queued"]'),$(ticket_issue 103 '["loop:queued"]')]}"
