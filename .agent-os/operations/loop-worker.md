@@ -12,7 +12,7 @@
 
 - 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 디스패처가 만든 `[Loop] ...` 이슈를 씁니다.
 - 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
-- 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패와 중단에는 `needs-human`도 붙습니다.
+- 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패에는 `needs-human`도 붙습니다(한도 중단은 자동 재개라 붙지 않음).
 - 한 번에 한 항목만 진행합니다. `loop:queued`·`loop:running`·`loop:blocked` 항목이 열려 있으면 디스패처는 새 항목을 만들지 않습니다.
 
 ## 디스패처 결정 순서
@@ -30,7 +30,7 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 
 - 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 워커 코드가 바뀌면 `Stop-ScheduledTask`·`Start-ScheduledTask`로 재시작만 하면 새 코드로 돕니다(수동 `git pull` 불필요).
 - 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기는 스테이징한 변경을 `git diff --cached --check`로 검증하고, 티켓은 `feat(<spec>): <티켓> 구현`으로 커밋해 게시합니다.
-- 티켓·버그를 게시하기 전에 최신 `origin/main`을 가져옵니다. `main`이 앞서면 작업 브랜치에 merge하고 브랜치 diff 공백 검사와 변경 경로에 해당하는 검증을 다시 실행합니다. 백엔드는 `gradlew test`, 프론트는 `npm ci` 후 `npm run test`, 자동화·문서는 `bash scripts/docs-harness.sh`를 사용합니다. 워커처럼 WSL에서 실행되어 `powershell.exe`와 `wslpath`가 있으면 백엔드·프론트 검증은 Codex가 쓴 것과 같은 Windows 도구(`gradlew.bat`, Windows `npm`)로 실행합니다. WSL에는 Java·Node가 없기 때문입니다. 검증 중 `main`이 또 전진하면 최대 세 번까지 반영과 검증을 반복합니다. 통과한 커밋을 create-only로 게시하고 원격 SHA를 확인합니다.
+- 티켓·버그를 게시하기 전에 최신 `origin/main`을 가져옵니다. `main`이 앞서면 작업 브랜치에 merge하고 브랜치 diff 공백 검사와 변경 경로에 해당하는 검증을 다시 실행합니다. 백엔드는 `gradlew test`, 프론트는 `npm ci` 후 `npm run test`, 자동화·문서는 `bash scripts/docs-harness.sh`를 사용합니다. 단 문서·하네스 검증 실패는 경고만 남기고 게시를 막지 않습니다(PC 환경 차이로 기능 코드와 무관하게 실패할 수 있고, PR CI의 문서·Workflow 검증이 머지를 막습니다). 워커처럼 WSL에서 실행되어 `powershell.exe`와 `wslpath`가 있으면 백엔드·프론트 검증은 Codex가 쓴 것과 같은 Windows 도구(`gradlew.bat`, Windows `npm`)로 실행합니다. WSL에는 Java·Node가 없기 때문입니다. 검증 중 `main`이 또 전진하면 최대 세 번까지 반영과 검증을 반복합니다. 통과한 커밋을 create-only로 게시하고 원격 SHA를 확인합니다.
 - 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다.
 - 티켓·버그 항목이 종료 코드 0으로 끝나도 게시된 브랜치가 없으면(실행기가 `no_action`을 낸 경우 등) 완료로 보지 않고 `loop:failed` + `needs-human`으로 남깁니다. 상태 댓글 첫 줄에 실행기 결과 사유를 적습니다. 완료로 닫으면 디스패처가 같은 티켓을 계속 새로 배정하기 때문입니다.
@@ -41,7 +41,7 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 - Codex 한도: 같은 세션 기록의 마지막 `rate_limits`(플랜 전체 기준)에서 5시간·주간 창의 사용 비율과 초기화 시각을 `codex limits: primary=사용%,창(분),초기화epoch secondary=…`로 남기고, 워커는 상태 댓글에 "Codex 한도: 5시간 N% 사용 (MM-DD HH:MM KST 초기화), 주간 N% 사용 (…)"으로 옮깁니다. 루프가 개발자 몫을 얼마나 남겼는지 매 항목에서 볼 수 있습니다. 기록에 한도 정보가 없으면 줄을 생략합니다.
 - 테스트 범위(#350): 구현 프롬프트는 구현 중엔 관련 테스트만, 전체 검증(백엔드 test, 프론트 lint·test, 해당 시 e2e)은 마지막에 한 번만 돌리고 출력은 요약과 실패 부분만 보라고 지시합니다. 전체 검증을 생략하거나 실패를 숨기라는 뜻은 아닙니다.
 - Claude 자체 리뷰([자동화 목표 흐름](automation-flow.md) 4단계): 티켓·버그·반려 수정 커밋을 게시하기 직전에 실행기가 Claude CLI로 읽기 전용 리뷰를 합니다. CLI는 `CLAUDE_BIN` → PATH의 `claude`/`claude.exe` → `%USERPROFILE%\.local\bin\claude.exe` → Claude 데스크톱 앱의 `claude-code\<버전>\claude.exe` 순으로 찾습니다. 미통과면 Codex 수정 1회 후 재리뷰하고, 결과와 관계없이 게시합니다. 상태 댓글에 "Claude 자체 리뷰: 통과/미통과/건너뜀"과 점수가 남습니다. `JDSNACK_CLAUDE_SELF_REVIEW=0`이면 끕니다. 시간 제한은 `JDSNACK_CLAUDE_REVIEW_TIMEOUT`(기본 1200초).
-- Codex 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked` + `needs-human`. 라벨을 지울 때까지 워커와 디스패처 모두 새 항목을 진행하지 않습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
+- Codex·Claude 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked`. 워커는 한도 응답의 재시도 시각(Codex `try again at …`, Claude `|<epoch>`, 읽지 못하면 60분 뒤)을 `state/blocked-<번호>.resume`에 적고 그 시각이 지나면 `loop:queued`로 되돌려 남은 작업 사본으로 이어갑니다. 그동안 워커와 디스패처는 새 항목을 진행하지 않습니다. 개발자가 직접 붙인 `loop:blocked`는 재개 파일이 없어 라벨을 지울 때까지 멈춰 있습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
 - 디스패처는 같은 티켓 키의 열린 작업 항목(실패해 개발자를 기다리는 항목 포함)이 있으면 새 항목을 만들지 않습니다(`ticket_work_item_already_open`). 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 디스패처가 새 항목을 만들게 합니다.
 - 재배정된 티켓·버그에는 같은 작업의 깨끗한 사본에 남은 커밋을 재사용합니다. 새 티켓 이슈로 배정되어도 이전 이슈의 신뢰된 표식과 티켓 키·브랜치가 일치하면 그 사본을 찾습니다. 워커가 중간에 멈춘 항목도 다음 주기에 같은 방식으로 복구합니다. 보존 커밋은 최신 `main` 기준으로 재검증한 뒤 게시합니다. 중단된 항목에 복구할 커밋이 없으면 다시 대기열에 넣으며, 실행이 세 번 중단되면 `loop:failed`로 기록합니다.
 - 작업 사본 정리: 매 주기 시작 시 `[Loop]` 이슈가 닫혔거나 `loop:done`인 항목의 `worktrees\item-<번호>`를 지웁니다. 지우기 전에 그 사본 경로를 명령줄에 가진 Windows 프로세스(Gradle 데몬, Vite 등)를 종료해 파일 잠금을 풉니다. 실패·차단 항목의 사본은 복구용으로 이슈가 닫힐 때까지 남깁니다. 티켓 브랜치는 사본 안에만 있으므로 사본과 함께 사라지고, 원격 브랜치는 GitHub 저장소 설정 "Automatically delete head branches"로 머지 시 삭제합니다.

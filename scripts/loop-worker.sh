@@ -325,11 +325,51 @@ classify_failure() {
   # Codex quota and sign-in failures block the queue until the owner clears them.
   # Only the end of the log counts: earlier lines hold source code and diffs
   # that may mention words like "quota".
-  if tail -n 60 "$1" | grep -Eiq 'usage limit|rate limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token'; then
+  if tail -n 60 "$1" | grep -Eiq 'usage limit|rate limit|limit reached|hit your limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token'; then
     printf 'blocked\n'
   else
     printf 'failed\n'
   fi
+}
+
+# When a model limit stopped the item, the queue resumes by itself at the time
+# the limit reply names ("try again at Dec 12th, 2026 10:30 AM", Claude's
+# "|<epoch>"), or after JDSNACK_LOOP_LIMIT_RETRY_MINUTES (60) when none can be
+# read. A loop:blocked label the developer adds by hand has no resume file and
+# keeps the queue stopped until they remove it.
+blocked_resume_file() { printf '%s/blocked-%s.resume\n' "$STATE_DIR" "$1"; }
+
+limit_resume_epoch() {
+  local log_tail="$1" when epoch now
+  now="$(date -u +%s)"
+  when="$(printf '%s\n' "$log_tail" | grep -aoE 'try again at [^.]*[0-9](AM|PM|am|pm)?' | tail -n 1 | sed 's/^try again at //; s/\([0-9]\)\(st\|nd\|rd\|th\)/\1/g')" || when=""
+  if [ -n "$when" ] && epoch="$(TZ="${JDSNACK_LOOP_LIMIT_TZ:-Asia/Seoul}" date -d "$when" +%s 2>/dev/null)" && [ "$epoch" -gt "$now" ]; then
+    printf '%s\n' "$epoch"; return 0
+  fi
+  epoch="$(printf '%s\n' "$log_tail" | grep -aoE 'limit reached\|[0-9]{10}' | tail -n 1 | sed 's/.*|//')" || epoch=""
+  if [ -n "$epoch" ] && [ "$epoch" -gt "$now" ]; then
+    printf '%s\n' "$epoch"; return 0
+  fi
+  printf '%s\n' $(( now + ${JDSNACK_LOOP_LIMIT_RETRY_MINUTES:-60} * 60 ))
+}
+
+# Requeues limit-blocked items whose resume time has passed. Prints nothing;
+# returns 0 when the queue may run.
+resume_limit_blocked_items() {
+  local number file until
+  for file in "$STATE_DIR"/blocked-*.resume; do
+    [ -f "$file" ] || continue
+    number="${file##*/blocked-}"; number="${number%.resume}"
+    until="$(cat "$file" 2>/dev/null || printf 0)"
+    if ! loop_issue_labels "$number" 2>/dev/null | grep -qx "$LOOP_LABEL_BLOCKED"; then
+      rm -f "$file"; continue
+    fi
+    [ "$(date -u +%s)" -ge "${until:-0}" ] || continue
+    log "limit wait for #$number is over; re-queueing it"
+    update_status "$number" "한도 대기가 끝나 다시 대기열에 넣었습니다" "- 남은 작업 사본으로 이어서 진행합니다." || true
+    set_labels "$number" "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_BLOCKED"
+    rm -f "$file"
+  done
 }
 
 # Formats the executor's last "codex usage:" line for the status comment (#350).
@@ -406,7 +446,6 @@ finish_item() {
       ;;
     blocked)
       set_labels "$number" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
-      loop_add_label "$number" "$LOOP_LABEL_NEEDS_HUMAN"
       ;;
   esac
   wake_dispatcher
@@ -444,7 +483,7 @@ open_pull_request() {
 
 finish_failed_item() {
   local number="$1" kind="$2" key="$3" exit_code="$4" log_file="$5" elapsed="$6"
-  local failure_reason outcome=failed headline retained tail_text no_action_reason
+  local failure_reason outcome=failed headline retained tail_text no_action_reason resume_note resume_at
   failure_reason="$(cat "$LOCK/executor-failure" 2>/dev/null || true)"
   case "$failure_reason" in
     staged_diff_check_failed) headline="실패: 커밋 전 공백 검사 (종료 코드 $exit_code)" ;;
@@ -461,13 +500,19 @@ finish_failed_item() {
   esac
   retained="$(sed -n 's/^Retained failed Codex worktree: //p' "$log_file" | tail -n 1)"
   tail_text="$(tail -n 40 "$log_file" | sed -e 's/```/` ` `/g')"
+  resume_note=""
+  if [ "$outcome" = blocked ]; then
+    resume_at="$(limit_resume_epoch "$(tail -n 60 "$log_file")")"
+    printf '%s\n' "$resume_at" > "$(blocked_resume_file "$number")"
+    resume_note="- Codex와 Claude가 모두 한도라 멈췄습니다. $(TZ=Asia/Seoul date -d "@$resume_at" '+%m-%d %H:%M') KST에 남은 작업 사본으로 자동 재개합니다. 바로 재개하려면 \`loop:blocked\` 라벨을 지우세요."
+  fi
   finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
 - 작업: \`$key\`
 $(codex_usage_details "$log_file")
 $(codex_limit_details "$log_file")
 - 남은 작업 사본: \`${retained:-없음}\`
 - 전체 로그(PC): \`$log_file\`
-$( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
+${resume_note}
 
 <details><summary>로그 마지막 40줄</summary>
 
@@ -515,6 +560,7 @@ recover_running_item() {
 }
 
 cleanup_item_clones
+resume_limit_blocked_items
 
 blocked="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_BLOCKED" | head -n 1)"
 if [ -n "$blocked" ]; then

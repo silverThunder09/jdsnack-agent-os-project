@@ -44,8 +44,8 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 
 ## 폴백 전환 조건 (outage 판정)
 
-1. 실행기(`scripts/autonomous-spec-loop.sh`)의 구현 단계에서 Codex가 0이 아닌 코드로 끝나고 출력 마지막 60줄이 사용 한도·인증 오류 문구(워커의 `loop:blocked` 판정과 같은 문구)와 맞으면 outage로 판정합니다. 그 밖의 실패는 폴백하지 않고 기존처럼 실패로 남깁니다.
-2. outage 판정 시 **승인 대기 없이** Claude(`workers.claude.implementation-fallback`)가 같은 작업 사본에서 같은 프롬프트로 이어서 구현합니다(2026-12-09 개발자 결정). Claude는 `acceptEdits` 권한과 읽기·편집·빌드/테스트 명령(`./gradlew`, `npm`, `npx`, `git status/diff/log`)만 허용되며, 커밋·푸시는 실행기가 합니다. 같은 실행의 이후 단계(자체 리뷰 수정 등)도 Claude가 맡습니다.
+1. 실행기(`scripts/autonomous-spec-loop.sh`)의 구현 단계에서 Codex가 0이 아닌 코드로 끝나고 출력 마지막 60줄이 사용 한도·인증 오류 문구(워커의 `loop:blocked` 판정과 같은 문구)와 맞으면 outage로 판정합니다. 그 밖의 실패는 폴백하지 않고 기존처럼 실패로 남깁니다. 한도 응답은 이미 풀린 한도를 가리킬 수 있어(2026-12-09 T3: 한도 초기화 뒤에도 폴백), 실행기는 `JDSNACK_CODEX_LIMIT_RECHECK_SECONDS`(기본 30초) 뒤 Codex를 한 번 더 시도하고 그래도 한도일 때만 폴백합니다. 한도에 걸린 Codex는 작업 전에 바로 거절하므로 재시도는 토큰을 쓰지 않습니다.
+2. outage 판정 시 **승인 대기 없이** Claude(`workers.claude.implementation-fallback`)가 같은 작업 사본에서 같은 프롬프트로 이어서 구현합니다(2026-12-09 개발자 결정). Claude는 `acceptEdits` 권한과 읽기·편집·빌드/테스트 명령(`./gradlew`, `npm`, `npx`, `git status/diff/log`)만 허용되며, 커밋·푸시는 실행기가 합니다. 같은 실행의 이후 단계도 먼저 Codex를 다시 시도하고, 여전히 한도일 때만 Claude가 맡습니다. Claude도 한도면 항목은 `loop:blocked`로 멈추고, 워커가 한도 응답에 적힌 재시도 시각(없으면 60분 뒤)에 남은 작업 사본으로 자동 재개합니다.
 3. 워커는 PR 본문 끝에 `backend: claude-fallback`을 붙이고 PR에 `claude-fallback` 라벨을 달며, 상태 댓글에 전환 사실을 남깁니다. 알림 채널 연결은 [자동화 목표 흐름](automation-flow.md) 3단계에서 합니다. `JDSNACK_CLAUDE_FALLBACK=0`이면 폴백하지 않고 기존처럼 `loop:blocked`로 멈춥니다.
 
 ## 폴백 중 가드레일
