@@ -65,6 +65,16 @@ class JdSectionParserTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {": ", "：", " | "})
+    void separatesSingleInlineHeadingAfterIntro(String delimiter) {
+        JdSections result = JdSectionParser.fromHeadings(
+                "백엔드 엔지니어를 모집합니다. 주요업무" + delimiter + "API 설계");
+
+        assertThat(result).isEqualTo(new JdSections(List.of("API 설계"), List.of(), List.of(), List.of(),
+                new JdSections.Basics(null, null, null, null), JdSections.Source.HEADING));
+    }
+
+    @ParameterizedTest
     @CsvSource(value = {"3~5년|3|5", "5년 이상|5|", "신입|0|0", "경력무관||", "신입/경력 5년 이하||5"}, delimiter = '|')
     void parsesExperienceAndKeepsRawText(String condition, Integer min, Integer max) {
         JdSections result = JdSectionParser.fromHeadings("경력: " + condition + "\n마감일\n2026-12-31");

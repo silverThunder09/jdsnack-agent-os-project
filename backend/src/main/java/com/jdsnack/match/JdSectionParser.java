@@ -55,9 +55,10 @@ final class JdSectionParser {
     private static final Pattern HEADING = Pattern.compile(
             "^(?:[\\[【(]\\s*)?(" + headings(true) + ")(?:\\s*[\\]】)])?(?:\\s*[:：|]\\s*|$)");
     private static final Pattern INLINE_SECTION = Pattern.compile(
-            "(?<!\\S)(?:[\\[【]\\s*(" + headings(true) + ")\\s*[\\]】]|"
-                    + "(" + headings(false) + ")(?=\\s|[:：]|$)|(" + basicHeadings() + ")(?=\\s*[:：|])|"
-                    + "(" + Field.EMPLOYMENT.heading + "|" + Field.LOCATION.heading + "|"
+            "(?<!\\S)(?:(?<bracketed>[\\[【]\\s*(?:" + headings(true) + ")\\s*[\\]】])|"
+                    + "(?<delimited>" + headings(true) + ")(?=\\s*[:：|])|"
+                    + "(?:" + headings(false) + ")(?=\\s|$)|"
+                    + "(?:" + Field.EMPLOYMENT.heading + "|" + Field.LOCATION.heading + "|"
                     + Field.DEADLINE.heading + "|경력\\s*조건)(?=\\s|$))");
 
     private JdSectionParser() {
@@ -140,7 +141,7 @@ final class JdSectionParser {
             boolean explicit = false;
             while (inline.find()) {
                 starts.add(inline.start());
-                explicit |= inline.group(1) != null || inline.group(3) != null;
+                explicit |= inline.group("bracketed") != null || inline.group("delimited") != null;
             }
             if (starts.isEmpty() || (starts.size() == 1 && starts.get(0) != 0 && !explicit)) {
                 lines.add(text);
@@ -168,11 +169,6 @@ final class JdSectionParser {
                 .filter(field -> includeBasicFields || !field.isBasicValue())
                 .map(field -> field.heading)
                 .collect(Collectors.joining("|"));
-    }
-
-    private static String basicHeadings() {
-        return Arrays.stream(Field.values()).filter(Field::isBasicValue)
-                .map(field -> field.heading).collect(Collectors.joining("|"));
     }
 
     private static Field fieldFor(String heading) {
