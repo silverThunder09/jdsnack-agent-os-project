@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AnalysisHistoryDetail } from '../../types/diagnosis'
-import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
+import type { AnalysisHistoryDetail, MatchPreviewResult } from '../../types/diagnosis'
+import { analysisHistoryExportFileName, buildAnalysisHistoryMarkdown, buildResultMarkdown, getAnalysisReadiness, inferJdSourceMetadata } from './analysisUtils'
 
 function history(overrides: Partial<NonNullable<AnalysisHistoryDetail['result']>> = {}): AnalysisHistoryDetail {
   return {
@@ -15,6 +15,64 @@ function history(overrides: Partial<NonNullable<AnalysisHistoryDetail['result']>
 }
 
 describe('분석 이력 Markdown 내보내기', () => {
+  it('현재 결과와 이력에 서버 한 줄 판정, 항목 판정, 인용, 조언을 같은 순서로 내보낸다', () => {
+    const match: MatchPreviewResult = {
+      matchingScore: 79, summary: '요약', strengths: [], gaps: [], suggestions: [],
+      matchedKeywords: [], partialKeywords: [], missingKeywords: [],
+      headline: '주요업무 3개 중 1개는 해 본 일이에요',
+      responsibilities: [
+        { item: 'API 운영', verdict: 'DONE', evidence: ['API를\n운영했습니다.'], advice: '운영 기간을 적어 보세요.' },
+        { item: '배포 자동화', verdict: 'SIMILAR', evidence: ['빌드를 자동화했습니다.'], advice: '배포 범위를 적어 보세요.' },
+        { item: '보안 점검', verdict: 'NO_EVIDENCE', evidence: [], advice: '점검 경험이 있다면 적어 보세요.' },
+      ],
+      preferred: [
+        { item: 'Java', verdict: 'MET', evidence: ['Java를 사용했습니다.'] },
+        { item: 'CI/CD', verdict: 'PARTIAL', evidence: ['빌드를 자동화했습니다.'] },
+        { item: 'Kafka', verdict: 'NOT_MET', evidence: [] },
+      ],
+    }
+    for (const markdown of [buildResultMarkdown(match, undefined), buildAnalysisHistoryMarkdown(history({ match }))]) {
+      expect(markdown).toContain('## JD 적합도 점수: 79점')
+      expect(markdown).not.toMatch(/합격 가능성|%/)
+      expect(markdown).toContain([
+        match.headline, '', '### 주요업무', '- API 운영 (해 봤음)', '  > API를 운영했습니다.', '  - 운영 기간을 적어 보세요.',
+        '- 배포 자동화 (비슷함)', '  > 빌드를 자동화했습니다.', '  - 배포 범위를 적어 보세요.',
+        '- 보안 점검 (근거 없음)', '  - 점검 경험이 있다면 적어 보세요.', '', '### 우대사항',
+        '- Java (있음)', '  > Java를 사용했습니다.', '- CI/CD (일부)', '  > 빌드를 자동화했습니다.', '- Kafka (없음)',
+      ].join('\n'))
+    }
+
+    const noItems = buildResultMarkdown({ ...match, headline: '공고에서 확인할 수 있는 주요업무가 없어요.', responsibilities: [], preferred: [] }, undefined)
+    expect(noItems).toContain('공고에서 확인할 수 있는 주요업무가 없어요.')
+    expect(noItems).not.toContain('### 주요업무')
+    expect(noItems).not.toContain('### 우대사항')
+  })
+
+  it('현재 결과와 이력의 Markdown에 공고 섹션을 같은 순서로 표시한다', () => {
+    const match: MatchPreviewResult = {
+      matchingScore: 79, summary: '요약', strengths: ['강점'], gaps: ['보완'], suggestions: ['제안'],
+      matchedKeywords: [], partialKeywords: [], missingKeywords: ['Kubernetes'],
+      jdSections: {
+        responsibilities: ['API 운영'], requirements: ['Java 경험'], preferred: [],
+        techStack: ['PostgreSQL'], source: 'MIXED',
+        basics: { employmentType: '정규직', experience: { text: '5년 이상', minYears: 5, maxYears: null }, location: '서울', deadline: null },
+      },
+    }
+    for (const markdown of [buildResultMarkdown(match, undefined), buildAnalysisHistoryMarkdown(history({ match }))]) {
+      expect(markdown).toContain([
+        '### 주요업무', '- API 운영', '',
+        '### 자격요건(필수)', '- Java 경험', '',
+        '### 기술 스택', '- PostgreSQL', '',
+        '### 기본 조건', '- 고용형태: 정규직', '- 경력 조건: 5년 이상', '- 근무지: 서울', '- 마감일: 공고에 없음',
+      ].join('\n'))
+      expect(markdown).toContain('### 누락 키워드\n- Kubernetes')
+      expect(markdown).not.toContain('### 우대사항')
+    }
+    const legacy = { ...match, jdSections: undefined }
+    expect(buildResultMarkdown(legacy, undefined)).not.toContain('### 기본 조건')
+    expect(buildAnalysisHistoryMarkdown(history({ match: legacy }))).not.toContain('### 기본 조건')
+  })
+
   it('저장된 diagnosis만 포함하고 없는 match 섹션은 생략한다', () => {
     const markdown = buildAnalysisHistoryMarkdown(history({
       diagnosis: { score: 84, summary: '진단 요약', strengths: ['강점'], improvements: ['개선점'], sourceText: '원문' },

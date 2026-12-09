@@ -33,6 +33,9 @@ def issue_view(issue):
     view = dict(issue)
     view["labels"] = label_objects(issue.get("labels", []))
     view["user"] = {"login": issue.get("author", ACTOR)}
+    view["author_association"] = issue.get(
+        "association", "OWNER" if view["user"]["login"] == "silverThunder09" else "NONE"
+    )
     return view
 
 
@@ -171,6 +174,38 @@ def main(argv):
                 for branch in state.get("branches", [])
                 if branch.startswith(prefix)
             ]
+        elif rest == ["pulls"] and method == "GET":
+            head = query.get("head", [""])[0]
+            branch = head.split(":", 1)[-1]
+            wanted_state = query.get("state", ["open"])[0]
+            result = [
+                pull for pull in state.get("pulls", [])
+                if wanted_state in ("all", pull.get("state", "open")) and (not head or pull["head"] == branch)
+            ]
+        elif len(rest) == 2 and rest[0] == "pulls" and rest[1].isdigit() and method == "GET":
+            pull = next((item for item in state.get("pulls", []) if item["number"] == int(rest[1])), None)
+            if pull is None:
+                status = 1
+            else:
+                result = dict(pull, head={"ref": pull["head"]})
+        elif rest == ["pulls"] and method == "POST":
+            pulls = state.setdefault("pulls", [])
+            number = state.get("next_pull_number", 900)
+            state["next_pull_number"] = number + 1
+            pull = {
+                "number": number,
+                "title": fields.get("title", ""),
+                "head": fields.get("head", ""),
+                "base": fields.get("base", ""),
+                "body": fields.get("body", ""),
+                "state": "open",
+                "html_url": f"https://github.com/fixture/repo/pull/{number}",
+            }
+            pulls.append(pull)
+            result = pull
+        elif len(rest) >= 2 and rest[0] == "compare":
+            branch = "/".join(rest[1:]).split("...", 1)[-1]
+            result = {"commits": state.get("branch_commits", {}).get(branch, [])}
         elif rest[:2] == ["actions", "workflows"] and rest[-1] == "dispatches":
             state.setdefault("dispatches", []).append(rest[2])
             result = None

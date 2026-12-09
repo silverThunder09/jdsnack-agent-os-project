@@ -5,7 +5,7 @@ JDSnack(이력서↔JD AI 매칭) 작업 규칙·계약·탐색정책·Git 규�
 
 ## Claude의 역할 (Codex와 분업)
 
-자동 Spec 계획·기능 구현·테스트와 PR 기본 reviewer는 Codex가 담당합니다. Claude는 명시적으로 선택된 리뷰 backend 또는 사용자 승인 폴백에서만 사용하며, 기능 구현과 기능 테스트는 하지 않습니다.
+자동 Spec 계획·기능 구현·테스트와 PR 기본 reviewer는 Codex가 담당합니다. Claude는 루프의 게시 전 자체 리뷰([자동화 목표 흐름](.agent-os/operations/automation-flow.md) 4단계), 명시적으로 선택된 리뷰 backend, Codex 한도 시 자동 폴백에서만 사용하며, 그 밖에는 기능 구현과 기능 테스트를 하지 않습니다.
 
 - ✅ 문서 계획·작성 → Codex 자동 Spec planner. 모델 배정은 [backends.json](backends.json)을 따른다. `.agent-os/` 하네스 규칙(`doc-lifecycle.md`·`definition-of-done.md` 등)에 맞춘다.
 - ✅ 게이트 검증 → 빌드/lint/test/e2e(아래 명령)로 Codex 산출물을 확인한다.
@@ -18,7 +18,7 @@ JDSnack(이력서↔JD AI 매칭) 작업 규칙·계약·탐색정책·Git 규�
 
 ### 폴백: Codex 토큰 부재 시 Claude 직접 구현
 
-전환·복귀·가드레일의 정본은 `.agent-os/operations/worker-backends.md`의 폴백 규칙이다. 요지: Codex 인증·쿼터 장애 판정 시 사용자 승인(outage당 1회, 기존 "네가 구현해" 지시) 후 Claude가 활성 spec(`requirements`·`acceptance-criteria`·`test-scenarios`·`api-spec`·`ui-spec`)을 읽고 그대로 구현·테스트한다. 이 동안 만든 PR은 자동 머지에서 제외되고 사용자 머지로 강등된다(자기 구현·자기 검수 차단). Codex 가용성이 확인되면 다음 티켓부터 자동 복귀한다.
+전환·복귀·가드레일의 정본은 `.agent-os/operations/worker-backends.md`의 폴백 규칙이다. 요지: 루프 실행기가 Codex 인증·쿼터 장애를 감지하면 승인 대기 없이 Claude가 활성 spec(`requirements`·`acceptance-criteria`·`test-scenarios`·`api-spec`·`ui-spec`)을 읽고 그대로 구현·테스트한다. 이 동안 만든 PR(`backend: claude-fallback`)은 위험도 `High-risk` 구간이면 자동 머지에서 제외되고 사용자 머지로 강등되며, 그 외 구간은 PASS 4점 이상과 필수 게이트 통과 시 자동 머지한다. 표식은 워커가 붙이는 `claude-fallback` 라벨이며 `codex-branch-review.yml`이 검사한다. Codex 가용성이 확인되면 다음 티켓부터 자동 복귀한다.
 
 ### 컨텍스트 관리: 무거운 작업은 서브에이전트로
 
@@ -37,4 +37,5 @@ docker compose up --build               # 전체 기동 backend:8080 / frontend:
 
 - 규칙·계약·탐색정책·Git 규약은 모두 `AGENTS.md` → `.agent-os/` 참조 (여기서 재서술하지 않음)
 - 비밀 키는 서버에서만 처리(프론트 입력·저장 금지)
+- 자동화 목표 흐름과 현재 차이·정비 순서는 [automation-flow.md](.agent-os/operations/automation-flow.md)를 따른다.
 - 역할별 모델 배정은 [backends.json](backends.json)과 [Worker 모델 배정](.agent-os/operations/worker-backends.md)을 따른다.

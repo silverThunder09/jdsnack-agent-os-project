@@ -1765,6 +1765,8 @@ button:disabled {
 .preview-panel { padding: 1.1rem; }
 .preview-panel__header span { font-size: 0.72rem; letter-spacing: 0.04em; }
 .match-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.match-detail__headline { grid-column: 1 / -1; }
+.match-detail__quote { display: block; }
 .match-detail__suggestions { grid-column: 1 / -1; order: 1; border-color: rgba(79, 70, 229, 0.2); background: #f8faff; }
 .match-detail__suggestions ul { padding-left: 1.25rem; }
 .detail-card, .sentence-edit-card { min-width: 0; border-radius: 8px; overflow-wrap: anywhere; }
@@ -2388,6 +2390,10 @@ button.analysis-stepper__target:focus-visible { outline: 3px solid rgba(79, 70, 
   .analysis-stepper__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .step-nav .cta-button { flex: 1; min-width: 0; }
 }
+.jd-conditions { margin: 0; }
+.jd-conditions div { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 0.5rem; }
+.jd-conditions dd { margin: 0; overflow-wrap: anywhere; }
+
 @media print {
   .saas-shell:has(.result-page) {
     display: block;
@@ -2404,3 +2410,17 @@ button.analysis-stepper__target:focus-visible { outline: 3px solid rgba(79, 70, 
     padding: 0;
   }
 }
+
+/* 자기소개서 초안 (#310) */
+.cover-letter { margin-top: 1.5rem; }
+.cover-letter fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.75rem; min-width: 0; }
+.cover-letter__row { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; gap: 0.75rem; align-items: end; }
+.cover-letter__question, .cover-letter__limit { display: grid; gap: 0.35rem; font-weight: 600; }
+.cover-letter__question textarea { resize: vertical; }
+.cover-letter__actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem; }
+.cover-letter__answers { display: grid; gap: 1rem; margin-top: 1rem; }
+.cover-letter__answer h4 { margin: 0.75rem 0 0.35rem; font-size: 0.9rem; }
+.cover-letter__draft { white-space: pre-wrap; line-height: 1.7; }
+.cover-letter__count { color: #64748b; font-size: 0.85rem; text-align: right; }
+.cover-letter__notice { padding: 0.75rem 1rem; border-radius: 8px; background: #fff7ed; color: #9a3412; }
+@media (max-width: 720px) { .cover-letter__row { grid-template-columns: 1fr; } }

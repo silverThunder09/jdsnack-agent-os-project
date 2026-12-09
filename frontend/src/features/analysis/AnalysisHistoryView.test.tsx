@@ -104,6 +104,30 @@ describe('AnalysisHistoryView 내보내기', () => {
 describe('이전 분석 이력', () => {
   afterEach(() => cleanup())
 
+  it('판정이 있는 이력은 한 줄 판정과 항목별 인용·조언을 표시한다', () => {
+    const history: AnalysisHistoryDetail = {
+      ...detail('SUCCEEDED'),
+      result: {
+        diagnosis: null,
+        match: {
+          matchingScore: 79, summary: '요약', strengths: [], gaps: [], suggestions: [],
+          matchedKeywords: [], partialKeywords: [], missingKeywords: [],
+          headline: '주요업무 1개 중 0개는 해 본 일이에요',
+          responsibilities: [{ item: 'API 운영', verdict: 'SIMILAR', evidence: ['API를 설계했습니다.'], advice: '운영 사례도 적어 보세요.' }],
+          preferred: [{ item: '테스트 자동화', verdict: 'NOT_MET', evidence: [] }],
+        },
+      },
+    }
+    renderView(history)
+
+    expect(screen.getByText('주요업무 1개 중 0개는 해 본 일이에요')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 4, name: '주요업무' })).toBeInTheDocument()
+    expect(screen.getByText('(비슷함)')).toBeInTheDocument()
+    expect(screen.getByText('API를 설계했습니다.')).toBeInTheDocument()
+    expect(screen.getByText('운영 사례도 적어 보세요.')).toBeInTheDocument()
+    expect(screen.getByText('(없음)')).toBeInTheDocument()
+  })
+
   it.each([false, true])('이전 전용 필드 유무(%s)에 관계없이 지원하는 결과를 표시하고 내보낸다', (legacyFields) => {
     const history = {
       ...detail('SUCCEEDED'),
@@ -121,6 +145,7 @@ describe('이전 분석 이력', () => {
 
     expect(screen.getByRole('heading', { name: '이력서 진단' })).toBeInTheDocument()
     expect(screen.getByText('79점')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '기본 조건' })).not.toBeInTheDocument()
     expect(screen.queryByText(/ATS|이전 키워드 분석|72점/)).not.toBeInTheDocument()
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()

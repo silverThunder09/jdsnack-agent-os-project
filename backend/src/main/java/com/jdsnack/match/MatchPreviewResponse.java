@@ -1,5 +1,7 @@
 package com.jdsnack.match;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 public record MatchPreviewResponse(
@@ -10,6 +12,10 @@ public record MatchPreviewResponse(
         List<String> suggestions,
         List<String> matchedKeywords,
         List<String> partialKeywords,
-        List<String> missingKeywords
+        List<String> missingKeywords,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JdSections jdSections,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String headline,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Responsibility> responsibilities,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Preferred> preferred
 ) {
 }

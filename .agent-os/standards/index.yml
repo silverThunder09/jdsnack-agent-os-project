@@ -32,6 +32,8 @@ documents:
     - .agent-os/standards/backend.md
     - .agent-os/standards/frontend.md
     - .agent-os/standards/api.md
+    - .agent-os/standards/personas/backend-implementer.md
+    - .agent-os/standards/personas/frontend-implementer.md
   architecture:
     - docs/ARCHITECTURE.md
     - docs/architecture/system-overview.md
@@ -42,6 +44,7 @@ documents:
     - .agent-os/operations/release-checklist.md
     - .agent-os/operations/pr-automation-loop.md
     - .agent-os/operations/loop-worker.md
+    - .agent-os/operations/automation-flow.md
     - .agent-os/operations/ci-checklist.md
     - .agent-os/operations/cd-checklist.md
     - .agent-os/operations/container-workflow.md
@@ -110,7 +113,7 @@ documents:
     - scripts/install-loop-worker.ps1
     - .github/workflows/autonomous-loop.yml
 active_specs:
-  - .agent-os/specs/2026-12-07-issue-304
+  - .agent-os/specs/2026-12-08-issue-329
 # 상세 pending Spec을 미리 만들지 않는다. 후보는 제품 백로그에만 둔다.
 pending_specs: []
 candidate_backlog: .agent-os/product/spec-backlog.md

@@ -2,6 +2,7 @@ import type {
   AnalysisHistoryDetail,
   AnalysisHistorySummary,
 } from '../../types/diagnosis'
+import { JdSectionDetails } from './JdSectionDetails'
 
 interface AnalysisHistoryViewProps {
   histories: AnalysisHistorySummary[]
@@ -121,6 +122,7 @@ export function AnalysisHistoryView({ histories, selectedHistory, isLoading, err
                   <h3>JD 적합도</h3>
                   <strong>{selectedHistory.result.match.matchingScore}점</strong>
                   <p>{selectedHistory.result.match.summary}</p>
+                  <JdSectionDetails match={selectedHistory.result.match} heading="h4" />
                 </div>
               ) : null}
               {selectedHistory.feedback ? (

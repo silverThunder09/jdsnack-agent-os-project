@@ -36,7 +36,7 @@ class GeminiMatchPreviewProviderCallLogTest {
 
         assertThat(result).isNotNull();
         assertThat(repository.rows).hasSize(1);
-        GeminiCallLogFixture.assertSuccessRow(repository.rows.get(0), AiCallFeature.MATCH, "match-v1");
+        GeminiCallLogFixture.assertSuccessRow(repository.rows.get(0), AiCallFeature.MATCH, "match-v2");
     }
 
     @Test

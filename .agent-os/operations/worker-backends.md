@@ -33,7 +33,7 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 - Claude가 유효한 리뷰 결과를 냈을 때는 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달을 Codex fallback으로 바꾸지 않습니다.
 - Codex는 read-only sandbox에서 diff와 해당 acceptance/test 기준만 읽고 `decision`, `score`, `risk`, `findings`를 반환합니다. 위험도 score와 Security·Performance·Test Coverage·Architecture 라벨은 trusted base의 결정론 계산기가 정하고 Codex가 임의로 바꾸지 않습니다.
 - Codex가 실행되지 않거나 출력 형식이 깨지거나 score가 4점 미만이면 `needs-human`입니다.
-- valid `PASS`와 score 4점 이상, 최신 SHA와 모든 필수 게이트가 통과하면 위험도 라벨과 구현/reviewer backend 동일 여부에 관계없이 Squash auto-merge를 큐에 넣습니다.
+- valid `PASS`와 score 4점 이상, 최신 SHA와 모든 필수 게이트가 통과하면 위험도 라벨과 무관하게 Squash auto-merge를 큐에 넣습니다. 예외: 구현 backend가 `claude-fallback`이고 위험도가 `High-risk` 구간이면 자동 머지하지 않고 개발자가 직접 머지합니다. `codex-branch-review.yml`의 `queue_squash`가 PR의 `claude-fallback` 라벨과 리뷰 리포트의 `risk band: High-risk`를 함께 확인해 자동 머지를 멈추고 PR에 안내 댓글을 남깁니다.
 
 ## 리뷰 산식과 병합 조건
 
@@ -44,9 +44,9 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 
 ## 폴백 전환 조건 (outage 판정)
 
-1. Codex 호출이 **인증·쿼터·토큰 오류**로 실패하면 outage 후보입니다. 일시 네트워크 오류와 구분하기 위해 1회 재시도 후 판정합니다.
-2. outage 판정 시 오케스트레이터는 티켓을 진행하지 않고 **사용자에게 폴백 승인을 요청**합니다. 기존의 "네가 구현해" 지시가 이 승인에 해당합니다. 승인 요청 시 [needs-human 알림](needs-human-alerts.md)을 함께 보냅니다(`--source worker-fallback`).
-3. 승인은 **outage 1건당 1회**입니다. 같은 outage가 이어지는 동안의 후속 티켓에는 재승인 없이 적용되며, `run-state`에 승인 사실을 기록합니다. 복귀 후 새 outage가 발생하면 다시 승인을 받습니다.
+1. 실행기(`scripts/autonomous-spec-loop.sh`)의 구현 단계에서 Codex가 0이 아닌 코드로 끝나고 출력 마지막 60줄이 사용 한도·인증 오류 문구(워커의 `loop:blocked` 판정과 같은 문구)와 맞으면 outage로 판정합니다. 그 밖의 실패는 폴백하지 않고 기존처럼 실패로 남깁니다.
+2. outage 판정 시 **승인 대기 없이** Claude(`workers.claude.implementation-fallback`)가 같은 작업 사본에서 같은 프롬프트로 이어서 구현합니다(2026-12-09 개발자 결정). Claude는 `acceptEdits` 권한과 읽기·편집·빌드/테스트 명령(`./gradlew`, `npm`, `npx`, `git status/diff/log`)만 허용되며, 커밋·푸시는 실행기가 합니다. 같은 실행의 이후 단계(자체 리뷰 수정 등)도 Claude가 맡습니다.
+3. 워커는 PR 본문 끝에 `backend: claude-fallback`을 붙이고 PR에 `claude-fallback` 라벨을 달며, 상태 댓글에 전환 사실을 남깁니다. 알림 채널 연결은 [자동화 목표 흐름](automation-flow.md) 3단계에서 합니다. `JDSNACK_CLAUDE_FALLBACK=0`이면 폴백하지 않고 기존처럼 `loop:blocked`로 멈춥니다.
 
 ## 폴백 중 가드레일
 
@@ -57,7 +57,7 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 
 ## 폴백 복귀 조건
 
-- 다음 티켓을 claim하기 전에 Codex 가용성을 가벼운 호출 1회로 확인합니다. 성공하면 **자동으로 primary 복귀**하며 별도 승인은 필요 없습니다.
+- 실행마다 Codex를 먼저 시도하므로 Codex가 돌아오면 다음 실행부터 **자동으로 primary 복귀**합니다. 별도 승인은 필요 없습니다.
 - 진행 중 티켓은 폴백 백엔드로 완주한 뒤, 다음 티켓부터 복귀합니다.
 
 ## 폴백 상태의 run-state 기록

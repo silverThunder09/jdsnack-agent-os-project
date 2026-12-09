@@ -6,5 +6,6 @@ public enum AiCallFeature {
     MATCH,
     SENTENCE,
     INTERVIEW,
-    JD_OCR
+    JD_OCR,
+    COVER_LETTER
 }

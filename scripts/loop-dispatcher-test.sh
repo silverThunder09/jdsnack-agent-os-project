@@ -60,6 +60,30 @@ marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
 [ "$(jq -r '.decision.status' <<<"$marker")" = dispatch_issue ] || fail 'bug marker decision'
 [ "$(jq -r '.decision.issue_number' <<<"$marker")" = 20 ] || fail 'bug marker issue number'
 
+# 2b. A trusted review rejection issue for an existing branch is queued before bugs.
+set_state '{"branches":["codex/current-T1"],"issues":[
+  {"number":20,"title":"[Bug] crash","body":"","labels":["codex-auto"],"state":"open","author":"silverThunder09"},
+  {"number":24,"title":"리뷰 반려: codex/gone-T9","body":"","labels":[],"state":"open","author":"silverThunder09"},
+  {"number":25,"title":"리뷰 반려: codex/current-T1","body":"","labels":[],"state":"open","author":"outsider"},
+  {"number":26,"title":"리뷰 반려: codex/current-T1","body":"","labels":["needs-human"],"state":"open","author":"silverThunder09"},
+  {"number":27,"title":"리뷰 반려: codex/current-T1","body":"fix","labels":[],"state":"open","author":"silverThunder09"}
+]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'repair enqueue exit code'
+jq -e '.issues[] | select(.number == 27) | .labels | index("loop:queued")' "$FAKE_GH_STATE" >/dev/null || fail 'repair issue must be queued'
+[ "$(jq '[.issues[] | select(.labels | index("loop:queued"))] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'only the trusted repair issue is queued'
+marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
+[ "$(jq -r '.kind + " " + .key' <<<"$marker")" = 'repair repair:27' ] || fail 'repair marker kind and key'
+[ "$(jq -r '.decision.status + " " + .decision.branch' <<<"$marker")" = 'dispatch_repair codex/current-T1' ] || fail 'repair marker decision'
+
+# 2c. A ticket already merged (branch deleted, plan.md not updated) is not queued again.
+set_state '{"issues":[],"pulls":[{"number":400,"head":"codex/current-T1","state":"closed","merged_at":"2026-12-09T07:49:00Z"}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'merged ticket exit code'
+grep -q '"reason":"ticket_already_merged"' "$TEST_ROOT/out" || fail 'merged ticket must not be queued'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'merged ticket created an item'
+set_state '{"issues":[],"pulls":[{"number":398,"head":"codex/current-T1","state":"closed","merged_at":null}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'closed unmerged ticket exit code'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'a closed but unmerged ticket PR must not block the ticket'
+
 # 3. A bug with a published branch is skipped; the active Spec ticket is queued as a new item issue.
 set_state '{"branches":["codex/issue-20"],"issues":[
   {"number":20,"title":"[Bug] crash","body":"","labels":["codex-auto"],"state":"open","author":"silverThunder09"}
@@ -78,6 +102,20 @@ set_state '{"branches":["codex/current-T1"],"issues":[]}'
 [ "$(dispatch --apply)" = 0 ] || fail 'published branch exit code'
 grep -q 'ticket_branch_already_published' "$TEST_ROOT/out" || fail 'published ticket must not be queued'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'published ticket created an item'
+
+# 4b. An open failed item for the same ticket waits for the owner instead of
+#     creating a new item on every dispatch (#353, #355-#357).
+failed_body="$(printf -- '- 키: `ticket:current:T1`')"
+set_state "$(jq -n --arg body "$failed_body" '{"issues":[
+  {"number":50,"title":"[Loop] current T1 구현","body":$body,"labels":["loop:failed","needs-human"],"state":"open","author":"github-actions[bot]"}]}')"
+[ "$(dispatch --apply)" = 0 ] || fail 'open failed ticket exit code'
+grep -Fq '"reason":"ticket_work_item_already_open"' "$TEST_ROOT/out" || fail 'open failed ticket item must block a duplicate'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'open failed ticket created a duplicate item'
+
+# A closed failed item lets the ticket be dispatched again.
+set_state "$(jq '(.issues[0]).state = "closed"' "$FAKE_GH_STATE")"
+[ "$(dispatch --apply)" = 0 ] || fail 'closed failed ticket exit code'
+grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'closed failed ticket must allow a new item'
 
 # 5. A codex-auto Feature issue is promoted when no Spec is active, even on an unrelated event.
 make_repo none

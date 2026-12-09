@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export JDSNACK_BUILD_TOOLS=native  # stay on fixture tools inside WSL
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-worker-test.XXXXXX")"
@@ -38,8 +39,15 @@ printf 'issue_title=%s\n' "${JDSNACK_ISSUE_TITLE:-}"
 # Like codex exec, wait for stdin EOF. An open stdin must not hang the run.
 timeout 3 cat >/dev/null || { echo 'executor stdin was left open' >&2; exit 99; }
 case "${EXECUTOR_MODE:-ok}" in
-  ok) sleep "${EXECUTOR_SLEEP:-0}"; echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
-  fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
+  ok)
+    sleep "${EXECUTOR_SLEEP:-0}"
+    if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
+    echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
+    echo 'claude self-review: REQUEST_CHANGES 3/5'
+    echo 'claude self-review: PASS 4/5'
+    echo 'claude self-review result: PASS'
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
+  fail) echo 'codex usage: unavailable (no session for this run)'; echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
   staged_diff)
     echo 'sample.txt:1: trailing whitespace.'
     echo '+You have hit your usage limit. '
@@ -49,6 +57,20 @@ case "${EXECUTOR_MODE:-ok}" in
     echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2
     exit 2 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
+  no_action) echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0 ;;
+  fallback)
+    echo "implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit 1)"
+    if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
+  binary_log)
+    # Windows tools print console code-page bytes that are not UTF-8.
+    printf 'Docker \xb5\xa5\xc0\xcc\xc5\xcd \xff\x00 error\n'
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
+  lock_check)
+    if [ -d "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock" ]; then
+      echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0
+    fi
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   quota_in_code)
     echo 'private val quotaExceeded = "daily quota"'
     for line in $(seq 1 80); do echo "test output line $line"; done
@@ -64,9 +86,9 @@ ticket_payload='{"version":1,"kind":"ticket","key":"ticket:current:T1","decision
 issue_payload='{"version":1,"kind":"issue","key":"issue:20","decision":{"status":"dispatch_issue","issue_number":"20"}}'
 
 ticket_issue() {
-  # $1 number, $2 labels JSON, $3 author
+  # $1 number, $2 labels JSON, $3 author, $4 payload
   jq -cn --argjson n "$1" --argjson labels "$2" --arg author "${3:-github-actions[bot]}" \
-    --arg body "item $(marker "$ticket_payload")" \
+    --arg body "item $(marker "${4:-$ticket_payload}")" \
     '{number:$n, title:"[Loop] current T1 구현", body:$body, labels:$labels, state:"open", author:$author}'
 }
 
@@ -76,17 +98,32 @@ status_of() { jq -r --argjson n "$1" '[.comments[] | select(.issue == $n and (.b
 # Like the scheduled task, keep the worker's stdin open for the whole run.
 run_worker() { bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60); }
 
-# 1. Success: claim, heartbeat, done label, close, wake the dispatcher.
-set_state "{\"issues\":[$(ticket_issue 100 '["loop:queued"]')]}"
-EXECUTOR_SLEEP=3 run_worker
+branch_commits='"branch_commits":{"codex/current-T1":[{"parents":[{}],"commit":{"message":"feat(current): T1 구현\n\nbody"}},{"parents":[{},{}],"commit":{"message":"Merge main"}}]}'
+
+# 1. Success: claim, heartbeat, done label, close, open the PR, wake the dispatcher.
+set_state "{\"issues\":[$(ticket_issue 100 '["loop:queued"]')],$branch_commits}"
+EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
+- 본문' run_worker
 [ "$(labels_of 100)" = '["loop:done"]' ] || fail "success labels: $(labels_of 100)"
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
-status_of 100 | grep -q 'compare/main...codex/current-T1' || fail 'final status must link the branch'
+status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
+status_of 100 | grep -Fq -- '- Claude 자체 리뷰: 통과 (REQUEST_CHANGES 3/5 → PASS 4/5)' || fail 'final status must report the Claude self-review'
+status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
+[ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'
+[ "$(jq -r '.pulls[0].head + " " + .pulls[0].base' "$FAKE_GH_STATE")" = 'codex/current-T1 main' ] || fail 'PR head and base'
+jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -q '^## 배경 · 문제 (Why)' || fail 'PR body must come from Codex'
+[ ! -e "$JDSNACK_LOOP_HOME/state/item-100-pr-body.md" ] || fail 'PR body file must be removed after use'
 [ "$(jq '[.comments[] | select(.issue == 100)] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'status must be one edited comment'
 [ "$(grep -c 'issues/comments/' "$FAKE_GH_LOG")" -ge 2 ] || fail 'heartbeat must edit the status comment'
 [ "$(jq -r '.dispatches[0]' "$FAKE_GH_STATE")" = autonomous-loop.yml ] || fail 'worker must wake the dispatcher'
 grep -q '"spec_slug":"current"' "$JDSNACK_LOOP_HOME"/logs/item-100-*.log || fail 'executor must receive the decision'
+
+# 1b. An open PR for the branch is reused; without a Codex body the template is used.
+set_state "{\"issues\":[$(ticket_issue 120 '["loop:queued"]')],$branch_commits,\"pulls\":[{\"number\":7,\"head\":\"codex/current-T1\",\"state\":\"open\",\"html_url\":\"https://github.com/fixture/repo/pull/7\"}]}"
+run_worker
+[ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'an open PR must not be duplicated'
+status_of 120 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'status must link the existing PR'
 
 # 2. Bug issue item: title is passed, the user issue stays open.
 set_state "{\"issues\":[{\"number\":20,\"title\":\"[Bug] crash\",\"body\":\"steps\",\"labels\":[\"codex-auto\",\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
@@ -96,12 +133,41 @@ run_worker
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'bug issue must stay open for its PR'
 grep -q 'issue_title=\[Bug\] crash' "$JDSNACK_LOOP_HOME"/logs/item-20-*.log || fail 'bug title must reach executor'
 
+# 2b. Review rejection repair: the existing PR is linked, the rejection issue closes.
+repair_payload='{"version":1,"kind":"repair","key":"repair:30","decision":{"status":"dispatch_repair","issue_number":"30","branch":"codex/current-T1"}}'
+set_state "{\"issues\":[{\"number\":30,\"title\":\"리뷰 반려: codex/current-T1\",\"body\":\"fix it\",\"labels\":[\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
+ \"comments\":[{\"id\":1,\"issue\":30,\"body\":\"$(marker "$repair_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}],
+ \"pulls\":[{\"number\":7,\"head\":\"codex/current-T1\",\"state\":\"open\",\"html_url\":\"https://github.com/fixture/repo/pull/7\"}]}"
+run_worker
+[ "$(labels_of 30)" = '["loop:done"]' ] || fail "repair labels: $(labels_of 30)"
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'repair issue must close after the fix is pushed'
+[ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'repair must not open a second PR'
+status_of 30 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'repair status must link the PR'
+grep -q 'issue_title=리뷰 반려: codex/current-T1' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair title must reach executor'
+grep -q '"status":"dispatch_repair"' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair decision must reach executor'
+
+# 2c. A log with non-UTF-8 bytes still finds the published branch.
+set_state "{\"issues\":[$(ticket_issue 130 '["loop:queued"]')],$branch_commits}"
+EXECUTOR_MODE=binary_log run_worker
+[ "$(labels_of 130)" = '["loop:done"]' ] || fail "binary log labels: $(labels_of 130)"
+status_of 130 | grep -q '브랜치: `codex/current-T1`' || fail 'binary log must still report the published branch'
+
+# 2d. A Claude fallback run marks the PR body and labels the PR for the merge rule.
+set_state "{\"issues\":[$(ticket_issue 140 '["loop:queued"]'),{\"number\":900,\"title\":\"pr\",\"body\":\"\",\"labels\":[],\"state\":\"open\"}],$branch_commits}"
+EXECUTOR_MODE=fallback EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
+- 본문' run_worker
+[ "$(labels_of 140)" = '["loop:done"]' ] || fail "fallback labels: $(labels_of 140)"
+jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -qx 'backend: claude-fallback' || fail 'fallback PR body must carry the backend marker'
+[ "$(labels_of 900)" = '["claude-fallback"]' ] || fail "fallback PR label: $(labels_of 900)"
+status_of 140 | grep -q 'Claude가 이어서 구현' || fail 'status must say Claude continued the work'
+
 # 3. Failure: failed + needs-human, retained clone reported.
 set_state "{\"issues\":[$(ticket_issue 101 '["loop:queued"]')]}"
 EXECUTOR_MODE=fail run_worker
 [ "$(labels_of 101)" = '["loop:failed","needs-human"]' ] || fail "failure labels: $(labels_of 101)"
 status_of 101 | grep -q '/work/clone' || fail 'failure status must name the retained clone'
 status_of 101 | grep -q '종료 코드 42' || fail 'failure status must give the exit code'
+status_of 101 | grep -Fq -- '- Codex 사용량: 확인 못함 (no session for this run)' || fail 'failure status must say why usage is missing'
 
 # 3b. The first visible line explains the Git check failure, even if the diff mentions a quota.
 set_state "{\"issues\":[$(ticket_issue 111 '["loop:queued"]')]}"
@@ -109,6 +175,20 @@ EXECUTOR_MODE=staged_diff run_worker
 [ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2)' ] || fail 'status headline must give the Git check failure'
 [ "$(labels_of 111)" = '["loop:failed","needs-human"]' ] || fail 'Git check failure must not block the queue'
 status_of 111 | grep -Fq 'sample.txt:1: trailing whitespace.' || fail 'failure status must include the Git diagnostic'
+
+# 3c. A ticket run that exits 0 without publishing is a failure, not done:
+#     closing it would let the dispatcher queue the same ticket again.
+set_state "{\"issues\":[$(ticket_issue 112 '["loop:queued"]')]}"
+EXECUTOR_MODE=no_action run_worker
+[ "$(labels_of 112)" = '["loop:failed","needs-human"]' ] || fail "no-publish labels: $(labels_of 112)"
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'no-publish item must stay open'
+[ "$(status_of 112 | sed -n '2p')" = '**자율 루프 워커** · 실패: 브랜치를 게시하지 못함 (실행기 결과: another_loop_is_running)' ] || fail 'no-publish headline'
+
+# 3d. An executor lock left by a killed run (PC shut down) does not block new runs.
+mkdir -p "$JDSNACK_LOOP_HOME/state/executor/.autonomous-loop.lock"
+set_state "{\"issues\":[$(ticket_issue 113 '["loop:queued"]')]}"
+EXECUTOR_MODE=lock_check run_worker
+[ "$(labels_of 113)" = '["loop:done"]' ] || fail "stale executor lock must be cleared: $(labels_of 113)"
 
 # 4. Quota: blocked, and the queue stops until the label is removed.
 set_state "{\"issues\":[$(ticket_issue 102 '["loop:queued"]'),$(ticket_issue 103 '["loop:queued"]')]}"
@@ -144,6 +224,7 @@ seed="$TEST_ROOT/seed"
 git init -q -b main "$seed"
 git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qm base --allow-empty
 git -C "$seed" push -q "$remote" main
+git -C "$REPO" remote add origin "$remote"
 clone="$JDSNACK_LOOP_HOME/worktrees/item-107/jdsnack-ticket.abc"
 git clone -q -b main "$remote" "$clone"
 git -C "$clone" switch -qc codex/current-T1
@@ -154,6 +235,61 @@ CODEX_PUSH_ATTEMPTS=1 run_worker
 [ "$(labels_of 107)" = '["loop:done"]' ] || fail "recovered labels: $(labels_of 107)"
 [ "$(git -C "$remote" rev-parse codex/current-T1)" = "$(git -C "$clone" rev-parse HEAD)" ] || fail 'recovered work must be published'
 status_of 107 | grep -q '복구' || fail 'recovery must be reported'
+
+# 7b. Reassignment under a different item number reuses the same ticket's
+#     commits, revalidates the merged main, and never calls the executor.
+retry_payload="${ticket_payload//current/retry}"
+retry_clone="$JDSNACK_LOOP_HOME/worktrees/item-130/jdsnack-ticket.retained"
+git clone -q -b main "$remote" "$retry_clone"
+git -C "$retry_clone" switch -qc codex/retry-T1
+mkdir -p "$retry_clone/backend"
+cat > "$retry_clone/backend/gradlew" <<'SH'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+test -f ../main.txt
+test "${VALIDATION_MODE:-pass}" = pass
+SH
+git -C "$retry_clone" add backend/gradlew
+git -C "$retry_clone" -c user.name=t -c user.email=t@example.com commit -qm 'retained ticket commit'
+retry_sha="$(git -C "$retry_clone" rev-parse HEAD)"
+printf 'main update\n' > "$seed/main.txt"
+git -C "$seed" add main.txt
+git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qm 'advance main'
+git -C "$seed" push -q "$remote" main
+set_state "{\"issues\":[$(ticket_issue 130 '["loop:failed","needs-human"]' '' "$retry_payload"),$(ticket_issue 131 '["loop:queued"]' '' "$retry_payload")]}"
+VALIDATION_MODE=fail EXECUTOR_MODE=fail CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 131)" = '["loop:failed","needs-human"]' ] || fail 'validation failure labels'
+status_of 131 | sed -n '2p' | grep -Fq 'main 반영 후 테스트 실패' || fail 'validation failure must be visible in the first line'
+status_of 131 | grep -Fq "$retry_clone" || fail 'failed validation must report the retained clone'
+[ -d "$retry_clone" ] || fail 'failed validation must preserve the clone'
+test -z "$(git -C "$seed" ls-remote "$remote" refs/heads/codex/retry-T1)"
+jq '.issues[1].labels = ["loop:queued"]' "$FAKE_GH_STATE" > "$TEST_ROOT/requeued.json"
+mv "$TEST_ROOT/requeued.json" "$FAKE_GH_STATE"
+EXECUTOR_MODE=fail CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 131)" = '["loop:done"]' ] || fail 'reassigned work with passing tests must publish without running the executor'
+git -C "$remote" merge-base --is-ancestor "$retry_sha" codex/retry-T1
+status_of 131 | grep -Fq '보존된 작업 사본의 커밋을 게시했습니다' || fail 'retained commit reuse must be reported'
+
+# 7c. An interrupted run with a conflicting main update must preserve its
+#     original commit and show the conflict in the status headline.
+conflict_payload="${ticket_payload//current/conflict}"
+conflict_clone="$JDSNACK_LOOP_HOME/worktrees/item-132/jdsnack-ticket.retained"
+git clone -q -b main "$remote" "$conflict_clone"
+git -C "$conflict_clone" switch -qc codex/conflict-T1
+printf 'ticket edit\n' > "$conflict_clone/main.txt"
+git -C "$conflict_clone" -c user.name=t -c user.email=t@example.com commit -qam 'conflicting ticket'
+conflict_sha="$(git -C "$conflict_clone" rev-parse HEAD)"
+printf 'conflicting main edit\n' > "$seed/main.txt"
+git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qam 'edit main again'
+git -C "$seed" push -q "$remote" main
+set_state "{\"issues\":[$(ticket_issue 132 '["loop:running"]' '' "$conflict_payload")]}"
+EXECUTOR_MODE=fail CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 132)" = '["loop:failed","needs-human"]' ] || fail 'merge conflict labels'
+status_of 132 | sed -n '2p' | grep -Fq 'main 변경과 충돌' || fail 'merge conflict must be visible in the first line'
+[ "$(git -C "$conflict_clone" rev-parse HEAD)" = "$conflict_sha" ] || fail 'merge conflict must preserve the ticket commit'
+test -z "$(git -C "$conflict_clone" status --porcelain)"
+test -z "$(git -C "$seed" ls-remote "$remote" refs/heads/codex/conflict-T1)"
 
 # 8. Closing the launching console sends SIGHUP to the whole session;
 #    the worker and the executor must keep running and finish the item.
@@ -169,7 +305,7 @@ wait "$hup_pid" || true
 #    refreshes the clone from origin/main, and processes a queued item.
 loop_remote="$TEST_ROOT/loop-origin.git"
 git init -q --bare -b main "$loop_remote"
-git -C "$REPO" remote add origin "$loop_remote"
+git -C "$REPO" remote set-url origin "$loop_remote"
 git -C "$REPO" push -q origin main
 # origin/main is ahead of the worker clone: a restart must run the newer script.
 update_clone="$TEST_ROOT/loop-update"

@@ -171,4 +171,111 @@ case "$stale_output" in
         ;;
 esac
 
+# The loop opts in to merging a main update that does not overlap its work.
+git -C "$TEST_ROOT/work" switch -q -c codex/sync-main "$base_sha"
+mkdir -p "$TEST_ROOT/work/backend"
+cat > "$TEST_ROOT/work/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+grep -q 'remote main advanced' ../state.txt
+test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${JDSNACK_LOOP_FAILURE_FILE:-}"
+printf '%s\n' validated >> "$VALIDATION_LOG"
+test "${FAIL_VALIDATION:-0}" -eq 0
+EOF
+git -C "$TEST_ROOT/work" add backend/gradlew
+git -C "$TEST_ROOT/work" commit -qm 'disjoint ticket change'
+ticket_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
+main_sha="$(git -C "$TEST_ROOT/work" rev-parse origin/main)"
+export VALIDATION_LOG="$TEST_ROOT/validation.log"
+# Native build tools unless a case asks for Windows: the loop worker runs
+# these tests inside WSL, where the real powershell.exe is on PATH.
+export JDSNACK_BUILD_TOOLS=native
+sync_output="$(GH_TOKEN=fixture-token GITHUB_TOKEN=fixture-token CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/sync-main --base-sha "$base_sha" --create-only --sync-main 2>&1)" || {
+    printf 'FAIL: clean main update (%s)\n' "$sync_output" >&2
+    exit 1
+}
+assert_eq validated "$(cat "$VALIDATION_LOG")" 'validation ran once against the integrated tree'
+synced_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
+git -C "$TEST_ROOT/work" merge-base --is-ancestor "$ticket_sha" "$synced_sha"
+git -C "$TEST_ROOT/work" merge-base --is-ancestor "$main_sha" "$synced_sha"
+assert_eq "$synced_sha" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/sync-main)" 'integrated HEAD published'
+
+# A failed validation keeps the integrated commit, and a retry must test it
+# again even though origin/main is already an ancestor of that commit.
+git -C "$TEST_ROOT/work" switch -q -c codex/revalidate "$ticket_sha"
+failure_file="$TEST_ROOT/publish-failure"
+validation_code=0
+FAIL_VALIDATION=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main || validation_code=$?
+assert_eq 20 "$validation_code" 'validation failure exit code'
+assert_eq main_validation_failed "$(cat "$failure_file")" 'structured validation failure'
+retained_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
+git -C "$TEST_ROOT/work" merge-base --is-ancestor "$ticket_sha" "$retained_sha"
+git -C "$TEST_ROOT/work" merge-base --is-ancestor "$main_sha" "$retained_sha"
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+validation_code=0
+FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume || validation_code=$?
+assert_eq 20 "$validation_code" 'resume still blocks a failing test'
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
+assert_eq "$retained_sha" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/revalidate)" 'resume publishes the retained SHA'
+assert_eq 4 "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'tests ran on each publish attempt'
+
+# Advance main again after a successful push to model a lost acknowledgement.
+git -C "$TEST_ROOT/work" switch -q main
+printf 'newer main edit\n' > "$TEST_ROOT/work/state.txt"
+git -C "$TEST_ROOT/work" commit -qam 'edit the shared file'
+git -C "$TEST_ROOT/work" push -q origin main
+git -C "$TEST_ROOT/work" switch -q codex/revalidate
+CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
+assert_eq "$retained_sha" "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" 'lost acknowledgement does not merge again'
+
+# A genuine conflict aborts the merge and preserves a clean, retryable clone.
+git -C "$TEST_ROOT/work" switch -q -c codex/conflict "$main_sha"
+printf 'conflicting ticket edit\n' > "$TEST_ROOT/work/state.txt"
+git -C "$TEST_ROOT/work" commit -qam 'edit the same file'
+conflict_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
+conflict_code=0
+JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/conflict --create-only --sync-main || conflict_code=$?
+assert_eq 20 "$conflict_code" 'merge conflict exit code'
+assert_eq main_merge_conflict "$(cat "$failure_file")" 'structured merge conflict'
+assert_eq "$conflict_sha" "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" 'conflicting commit preserved'
+test -z "$(git -C "$TEST_ROOT/work" status --porcelain)"
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/conflict)"
+
+# On the WSL loop worker, Java and Node live on Windows: validation must run
+# the build through Windows PowerShell instead of WSL bash.
+mkdir -p "$TEST_ROOT/win-bin"
+cat > "$TEST_ROOT/win-bin/wslpath" <<'EOF'
+#!/usr/bin/env bash
+test "$1" = -w
+printf 'C:%s\n' "${2##*/work}" | tr '/' '\\'
+EOF
+cat > "$TEST_ROOT/win-bin/powershell.exe" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WINDOWS_BUILD_LOG"
+exit "${FAKE_WINDOWS_BUILD_EXIT:-0}"
+EOF
+chmod +x "$TEST_ROOT/win-bin/wslpath" "$TEST_ROOT/win-bin/powershell.exe"
+export WINDOWS_BUILD_LOG="$TEST_ROOT/windows-build.log"
+validation_runs_before="$(wc -l < "$VALIDATION_LOG" | tr -d ' ')"
+git -C "$TEST_ROOT/work" switch -q -c codex/windows-fail "$ticket_sha"
+windows_code=0
+PATH="$TEST_ROOT/win-bin:$PATH" JDSNACK_BUILD_TOOLS=windows FAKE_WINDOWS_BUILD_EXIT=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows-fail --create-only --sync-main || windows_code=$?
+assert_eq 20 "$windows_code" 'failing Windows build blocks publish'
+assert_eq main_validation_failed "$(cat "$failure_file")" 'structured Windows validation failure'
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/windows-fail)"
+git -C "$TEST_ROOT/work" switch -q -c codex/windows "$ticket_sha"
+PATH="$TEST_ROOT/win-bin:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 \
+    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows --create-only --sync-main
+assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/windows)" 'Windows-validated HEAD published'
+expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat --no-daemon test; exit \$LASTEXITCODE"
+assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
+assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'WSL bash gradlew not used on Windows'
+
 printf 'Codex branch publish tests passed\n'

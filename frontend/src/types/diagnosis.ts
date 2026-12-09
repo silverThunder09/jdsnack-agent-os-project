@@ -24,6 +24,8 @@ export type ApiErrorCode =
   | 'JD_MATCH_PREVIEW_NOT_ENABLED'
   | 'MOCK_INTERVIEW_NOT_ENABLED'
   | 'INTERVIEW_QUESTION_GENERATION_FAILED'
+  | 'COVER_LETTER_NOT_ENABLED'
+  | 'INVALID_COVER_LETTER_INPUT'
   | 'INVALID_ANALYSIS_INPUT'
   | 'ANALYSIS_HISTORY_NOT_FOUND'
   | 'ANALYSIS_NOT_COMPLETED'
@@ -67,6 +69,37 @@ export interface MatchPreviewResult {
   matchedKeywords: string[]
   partialKeywords: string[]
   missingKeywords: string[]
+  jdSections?: MatchJdSections
+  headline?: string
+  responsibilities?: MatchResponsibility[]
+  preferred?: MatchPreferred[]
+}
+
+export interface MatchResponsibility {
+  item: string
+  verdict: 'DONE' | 'SIMILAR' | 'NO_EVIDENCE'
+  evidence: string[]
+  advice: string
+}
+
+export interface MatchPreferred {
+  item: string
+  verdict: 'MET' | 'PARTIAL' | 'NOT_MET'
+  evidence: string[]
+}
+
+export interface MatchJdSections {
+  responsibilities: string[]
+  requirements: string[]
+  preferred: string[]
+  techStack: string[]
+  basics: {
+    employmentType: string | null
+    experience: { text: string; minYears: number | null; maxYears: number | null } | null
+    location: string | null
+    deadline: string | null
+  }
+  source: 'HEADING' | 'AI' | 'MIXED'
 }
 
 export interface AtsFormatCheck {

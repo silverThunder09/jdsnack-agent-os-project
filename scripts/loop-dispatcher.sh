@@ -110,16 +110,21 @@ done
 open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
   --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
 
-spec_work_item_numbers() {
-  local key="$1"
+work_item_numbers() {
+  # $1 key, $2 "with-done" to also match completed items
+  local key="$1" with_done="${2:-}"
   # A recently created issue can be absent from the label-filtered list.
   loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues" --paginate \
     -f state=all -f "creator=$LOOP_TRUSTED_AUTHOR" -f per_page=100 \
     --jq '.[] | select(.pull_request == null)' |
-    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
-      select(.state == "open" or any(.labels[]; .name == $done))
+    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" --arg with_done "$with_done" '
+      select(.state == "open" or ($with_done == "with-done" and any(.labels[]; .name == $done)))
       | select((.body // "" | split("\n") | index($key_line)) != null)
       | .number'
+}
+
+spec_work_item_numbers() {
+  work_item_numbers "$1" with-done
 }
 
 wait_for_spec_work_item() {
@@ -161,6 +166,35 @@ enqueue() {
     fi
   fi
 }
+
+# 2b. Review rejections first: a "리뷰 반려: codex/<branch>" issue from a trusted
+#     author sends the same branch back to Codex on the owner PC. The repair
+#     runs there, not in Actions, because Codex's build and git subprocesses
+#     cannot start under the self-hosted runner service.
+open_repair_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100&sort=created&direction=asc" \
+  --jq '[.[] | select(.pull_request == null) | {number, title, author: .user.login, association: (.author_association // ""), labels: [.labels[].name]}]')"
+repair_issue=""
+repair_branch=""
+while IFS=$'\t' read -r candidate candidate_branch; do
+  [ -n "$candidate" ] || continue
+  branch_exists "$candidate_branch" || continue
+  repair_issue="$candidate"
+  repair_branch="$candidate_branch"
+  break
+done < <(printf '%s' "$open_repair_issues" | "$JQ_BIN" -r \
+  --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
+  --arg needs_human "$LOOP_LABEL_NEEDS_HUMAN" '
+  .[] | select(.title | test("^리뷰 반려: codex/[A-Za-z0-9._/-]+$"))
+      | select(.author == $trusted or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+      | select([.labels[] | select(. == $done or . == $failed or . == $needs_human)] | length == 0)
+      | [.number, (.title | sub("^리뷰 반려: "; ""))] | @tsv')
+
+if [ -n "$repair_issue" ]; then
+  decision="$("$JQ_BIN" -cn --arg issue "$repair_issue" --arg branch "$repair_branch" --arg event "$EVENT_KEY" \
+    '{status:"dispatch_repair", reason:"review_rejected", event:"dispatcher", event_key:$event, issue_number:$issue, branch:$branch}')"
+  enqueue "$repair_issue" repair "repair:$repair_issue" "" "$decision"
+  exit 0
+fi
 
 # 3. Trusted bug issues first, oldest first. Skip ones already finished,
 #    failed (waiting for the owner), or with a published branch.
@@ -227,6 +261,23 @@ case "$status" in
     ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
     if branch_exists "codex/${slug}-${ticket}"; then
       result "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
+      exit 0
+    fi
+    # A merged ticket whose plan.md still says ready (the branch may be
+    # deleted on merge) must not be implemented again; the plan needs updating.
+    merged_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=closed&head=${GITHUB_REPOSITORY%%/*}:codex/${slug}-${ticket}&per_page=10" \
+      --jq '[.[] | select(.merged_at != null)][0].number // empty')" || needs_human ticket_merge_lookup_failed
+    if [ -n "$merged_pull" ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"ticket_already_merged\",\"pull\":$merged_pull,\"ticket\":\"${ticket}\"}"
+      printf '%s\n' "::warning title=JDSnack plan.md not updated::${slug} ${ticket} was merged in PR #${merged_pull} but plan.md still marks it ready. Mark it completed and the next ticket ready."
+      summary "### JDSnack loop dispatcher: plan.md needs update" "" "- \`${slug}\` ${ticket} merged in #${merged_pull} but still \`ready\`"
+      exit 0
+    fi
+    # An open item for the same ticket (failed and waiting for the owner, or
+    # just created) must not be duplicated; the owner re-queues that issue.
+    existing_items="$(work_item_numbers "ticket:${slug}:${ticket}")" || needs_human ticket_work_item_lookup_failed
+    if [ -n "$existing_items" ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_open\",\"issue\":${existing_items%%$'\n'*}}"
       exit 0
     fi
     enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"

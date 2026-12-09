@@ -1,4 +1,4 @@
-export type AiCallFeature = 'DIAGNOSIS' | 'MATCH' | 'SENTENCE' | 'INTERVIEW' | 'JD_OCR'
+export type AiCallFeature = 'DIAGNOSIS' | 'MATCH' | 'SENTENCE' | 'INTERVIEW' | 'JD_OCR' | 'COVER_LETTER'
 export type AiCallStatus = 'SUCCESS' | 'FAILURE'
 
 export type AiUsageFeatureRow = {

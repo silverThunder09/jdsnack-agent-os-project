@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The loop worker runs this inside WSL, where the real powershell.exe is on
+# PATH; keep publish validation on the fixture build tools.
+export JDSNACK_BUILD_TOOLS=native
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
-cleanup() { rm -rf "$TEST_ROOT"; }
+cleanup() { [ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
 mkdir -p "$TEST_ROOT/.agent-os/standards" "$TEST_ROOT/.agent-os/product" "$TEST_ROOT/.agent-os/specs/current"
@@ -158,14 +161,44 @@ git -C "$runner_repo" config user.email test@example.com
 mkdir -p "$runner_repo/.agent-os/standards" "$runner_repo/.agent-os/product" \
   "$runner_repo/.agent-os/specs/current" "$runner_repo/scripts"
 printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/standards/index.yml"
-printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n' > "$runner_repo/.agent-os/specs/current/plan.md"
+printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
+cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
 git -C "$runner_repo" add .
 git -C "$runner_repo" commit -qm fixture
 git -C "$runner_repo" remote add origin "$runner_remote"
 git -C "$runner_repo" push -q -u origin main
+
+# Claude self-review fixture: PASS by default; fail_then_pass fails once.
+cat > "$TEST_ROOT/bin/claude-fixture" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = -p
+case " $* " in
+  *' acceptEdits '*)
+    # Implementation fallback: edits the work tree it was started in.
+    cat > "$CLAUDE_FIXTURE_LOG.impl-prompt"
+    printf 'claude implemented\n' > "$PWD/claude-impl.txt"
+    exit "${CLAUDE_FIXTURE_IMPL_EXIT:-0}" ;;
+esac
+cat > "$CLAUDE_FIXTURE_LOG.prompt"
+printf '%s\n' "$PWD" >> "$CLAUDE_FIXTURE_LOG"
+calls="$(wc -l < "$CLAUDE_FIXTURE_LOG")"
+case "${CLAUDE_FIXTURE_MODE:-pass}" in
+  pass) printf 'looks fine\ndecision: PASS\nscore: 5\nfindings:\n- none\n' ;;
+  fail_then_pass)
+    if [ "$calls" -eq 1 ]; then
+      printf 'decision: REQUEST_CHANGES\nscore: 3\nfindings:\n- P1 fix.txt가 없다\n'
+    else
+      printf 'decision: PASS\nscore: 4\nfindings:\n- none\n'
+    fi ;;
+  garbage) echo 'I cannot review this.' ;;
+esac
+EOF
+chmod +x "$TEST_ROOT/bin/claude-fixture"
+export CLAUDE_BIN="$TEST_ROOT/bin/claude-fixture" CLAUDE_FIXTURE_LOG="$TEST_ROOT/claude.log"
 
 cat > "$TEST_ROOT/bin/codex-fixture" <<'EOF'
 #!/usr/bin/env bash
@@ -177,17 +210,39 @@ printf '%s\n' "$3" >> "$CODEX_EXEC_LOG"
 test "$6" = --model
 test "$8" = --config
 printf '%s %s\n' "$7" "$9" > "$CODEX_EXEC_LOG.args"
+printf '%s\n' "${10}" > "$CODEX_EXEC_LOG.prompt"
+if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
+  session_dir="$JDSNACK_CODEX_SESSIONS_DIR/2026/12/09"
+  mkdir -p "$session_dir"
+  jq -nc --arg cwd "$3" '{type:"session_meta",payload:{cwd:$cwd}}' > "$session_dir/rollout-fixture-$$.jsonl"
+  for total in 100 100 250; do
+    jq -nc --argjson t "$total" '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:($t - 10),cached_input_tokens:($t - 50),output_tokens:10,total_tokens:$t}}}}'
+  done >> "$session_dir/rollout-fixture-$$.jsonl"
+  jq -nc '{type:"event_msg",payload:{type:"token_count",info:null}}' >> "$session_dir/rollout-fixture-$$.jsonl"
+  jq -nc '{type:"session_meta",payload:{cwd:"/somewhere/else"}}' > "$session_dir/rollout-other-$$.jsonl"
+  jq -nc '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:9000,cached_input_tokens:0,output_tokens:1,total_tokens:9001}}}}' >> "$session_dir/rollout-other-$$.jsonl"
+fi
+if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
+  printf 'fixed\n' > "$3/fix.txt"
+  exit 0
+fi
 case "$CODEX_FIXTURE_CHANGE" in
+  quota)
+    printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
+    echo "ERROR: You've hit your usage limit. Try again later." >&2
+    exit 1 ;;
   dirty)
     fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
     mkdir -p "$(dirname "$fixture_path")"
     printf '%s\n' 'draft to recover' > "$fixture_path"
     ;;
-  pdf|trailing-whitespace)
+  pdf|trailing-whitespace|crlf)
     fixture_path="$3/$CODEX_FIXTURE_PATH"
     mkdir -p "$(dirname "$fixture_path")"
     if [ "$CODEX_FIXTURE_CHANGE" = pdf ]; then
       cp "$CODEX_FIXTURE_PDF" "$fixture_path"
+    elif [ "$CODEX_FIXTURE_CHANGE" = crlf ]; then
+      printf 'export const a = 1;\r\nexport const b = 2;\r\n' > "$fixture_path"
     else
       printf 'text with trailing whitespace \n' > "$fixture_path"
     fi
@@ -198,6 +253,12 @@ case "$CODEX_FIXTURE_CHANGE" in
     git -C "$3" -c user.name=test -c user.email=test@example.com commit -qm 'generated work'
     ;;
 esac
+if [ -n "${ADVANCE_MAIN_REPO:-}" ]; then
+  printf 'landed while Codex was running\n' > "$ADVANCE_MAIN_REPO/main-update.txt"
+  git -C "$ADVANCE_MAIN_REPO" add main-update.txt
+  git -C "$ADVANCE_MAIN_REPO" commit -qm 'main advanced during implementation'
+  git -C "$ADVANCE_MAIN_REPO" push -q origin main
+fi
 exit "$CODEX_FIXTURE_EXIT"
 EOF
 chmod +x "$TEST_ROOT/bin/codex-fixture"
@@ -211,6 +272,7 @@ run_ticket() {
     CODEX_BIN="$codex_binary" CODEX_FIXTURE_EXIT="$fixture_exit" CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
     CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-}" CODEX_PUSH_ATTEMPTS=1 \
     JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+    JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/codex-sessions" \
     bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
       --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
       --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
@@ -238,6 +300,23 @@ run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
 expected_model="$(jq -r '.workers.codex.implementation.model' "$ROOT_DIR/backends.json")"
 expected_effort="$(jq -r '.workers.codex.implementation.effort' "$ROOT_DIR/backends.json")"
 test "$(cat "$TEST_ROOT/codex-exec.log.args")" = "$expected_model model_reasoning_effort=\"$expected_effort\""
+# #350: token usage is reported even when Codex fails, only for this run's
+# session, and repeated events for one call count once.
+grep -Fxq 'codex usage: calls=2 input=240 cached=200 output=10 total=250' "$TEST_ROOT/ticket-output"
+grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
+# The scheduled worker may have no cmd.exe on PATH: the Windows profile then
+# comes from the Codex binary installed under it.
+profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
+test -n "$profile_fn"
+test "$(PATH=/usr/bin:/bin CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
+  bash -c "$profile_fn"'
+windows_profile_dir')" = /mnt/c/Users/dev
+if PATH=/usr/bin:/bin CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
+windows_profile_dir' >/dev/null 2>&1; then
+  echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
+  exit 1
+fi
+grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
   exit 1
@@ -285,6 +364,65 @@ TICKET_EVENT_KEY=ticket:uncommitted CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST
 grep -Fq 'Executor committed Codex changes: feat(current): T1 구현' "$TEST_ROOT/ticket-output"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:draft.txt")" = 'draft to recover'
+# The ticket's own section routes the persona: T1 is front-end only.
+grep -q '^먼저 역할 문서 .agent-os/standards/personas/frontend-implementer.md 를 읽고' "$TEST_ROOT/codex-exec.log.prompt"
+if grep -Fq 'backend-implementer.md' "$TEST_ROOT/codex-exec.log.prompt"; then
+  echo 'a front-end ticket must not route the backend persona' >&2
+  exit 1
+fi
+grep -Fxq 'claude self-review: PASS 5/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
+grep -Fq '+draft to recover' "$CLAUDE_FIXTURE_LOG.prompt"
+
+# A failing self-review sends the findings to Codex once, commits the fix on
+# the same branch, reviews again, and still publishes.
+reset_ticket_branch() {
+  git -C "$runner_repo" push -q origin --delete "$ticket_branch"
+  git -C "$runner_repo" branch -D "$ticket_branch" >/dev/null 2>&1 || true
+  git -C "$runner_repo" update-ref -d "refs/remotes/origin/$ticket_branch" 2>/dev/null || true
+  rm -f "$runner_repo/.agent-os/runtime/autonomous-loop-state.json" "$CLAUDE_FIXTURE_LOG"
+  find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+}
+reset_ticket_branch
+CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview CODEX_FIXTURE_CHANGE=dirty \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fxq 'claude self-review: REQUEST_CHANGES 3/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review: PASS 4/5' "$TEST_ROOT/ticket-output"
+grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
+grep -Fq 'P1 fix.txt가 없다' "$TEST_ROOT/codex-exec.log.prompt"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'fix(review): Claude 자체 리뷰 지적 반영'
+test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
+
+# Codex stopping on its quota hands the same step to Claude without approval;
+# Claude continues on Codex's partial work, and the run publishes.
+reset_ticket_branch
+TICKET_EVENT_KEY=ticket:fallback CODEX_FIXTURE_CHANGE=quota run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"
+grep -Fq 'T1 티켓을 구현하라' "$CLAUDE_FIXTURE_LOG.impl-prompt"
+grep -Fq 'Codex가 하던 변경이 남아 있을 수 있으니' "$CLAUDE_FIXTURE_LOG.impl-prompt"
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:claude-impl.txt")" = 'claude implemented'
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:codex-partial.txt")" = 'partial codex work'
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+
+# A failure that is not a quota or sign-in problem does not switch to Claude.
+reset_ticket_branch
+rm -f "$CLAUDE_FIXTURE_LOG.impl-prompt"
+TICKET_EVENT_KEY=ticket:nofallback run_ticket "$TEST_ROOT/bin/codex-fixture" 42 42
+test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
+if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then
+  echo 'a plain Codex failure must not start the Claude fallback' >&2
+  exit 1
+fi
+find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+git -C "$runner_repo" push -q origin "refs/remotes/origin/main:refs/heads/$ticket_branch" 2>/dev/null || true
+
+# Without a structured result the review is skipped and publishing goes on.
+reset_ticket_branch
+CLAUDE_FIXTURE_MODE=garbage TICKET_EVENT_KEY=ticket:selfreview-garbage CODEX_FIXTURE_CHANGE=dirty \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fxq 'claude self-review result: UNAVAILABLE' "$TEST_ROOT/ticket-output"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 
 run_bug() {
   local issue_number="$1" issue_title="$2" changed_file="$3" expected_exit="${4:-0}"
@@ -345,6 +483,15 @@ CODEX_FIXTURE_CHANGE=pdf run_bug 335 '[Bug] PDF 픽스처 추가' "$pdf_fixture"
 git --git-dir="$runner_remote" show "refs/heads/codex/issue-335:$pdf_fixture" > "$TEST_ROOT/published.pdf"
 cmp "$ROOT_DIR/$pdf_fixture" "$TEST_ROOT/published.pdf"
 
+# Windows Codex writes CRLF; the executor commits it as LF instead of failing the whitespace check (#351).
+CODEX_FIXTURE_CHANGE=crlf run_bug 351 '[Bug] CRLF 줄끝 커밋' frontend/src/crlf.tsx
+git --git-dir="$runner_remote" show "refs/heads/codex/issue-351:frontend/src/crlf.tsx" > "$TEST_ROOT/published-crlf.tsx"
+if grep -q $'\r' "$TEST_ROOT/published-crlf.tsx"; then
+  echo 'CRLF text must be stored with LF line endings' >&2
+  exit 1
+fi
+test "$(wc -l < "$TEST_ROOT/published-crlf.tsx")" -eq 2
+
 failure_file="$TEST_ROOT/executor-failure"
 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_FIXTURE_CHANGE=trailing-whitespace \
   run_bug 336 '[Bug] 공백 검사 예제' whitespace.txt 2
@@ -366,6 +513,62 @@ fi
 retained_bug_file="$(find "$runner_worktrees" -path '*/.github/workflows/fix.yml' -print -quit)"
 test -n "$retained_bug_file"
 test "$(git -C "$(dirname "$retained_bug_file")" rev-parse HEAD)" = "$published_sha"
+
+# A review rejection repair fixes the existing PR branch: it starts from the
+# published branch, merges a newer main, and fast-forwards the same branch.
+repair_branch=codex/repair-T1
+repair_seed="$TEST_ROOT/repair-seed"
+git clone -q -b main "$runner_remote" "$repair_seed"
+git -C "$repair_seed" checkout -q -b "$repair_branch"
+printf 'first attempt\n' > "$repair_seed/attempt.txt"
+git -C "$repair_seed" add attempt.txt
+git -C "$repair_seed" -c user.name=test -c user.email=test@example.com commit -qm 'feat(current): T1 구현'
+git -C "$repair_seed" push -q origin "$repair_branch"
+rejected_sha="$(git -C "$repair_seed" rev-parse HEAD)"
+printf 'main moved on\n' > "$runner_repo/main-later.txt"
+git -C "$runner_repo" add main-later.txt
+git -C "$runner_repo" commit -qm 'main advanced after review'
+git -C "$runner_repo" push -q origin main
+jq -n '{status:"dispatch_repair", issue_number:"401", branch:"codex/repair-T1"}' > "$TEST_ROOT/repair-decision.json"
+repair_exit=0
+GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
+  CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT=0 CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
+  CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
+  CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
+  JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
+  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    --decision-file "$TEST_ROOT/repair-decision.json" --event-key repair:401 \
+    --apply > "$TEST_ROOT/repair-output" 2>&1 || repair_exit=$?
+if [ "$repair_exit" -ne 0 ]; then
+  cat "$TEST_ROOT/repair-output" >&2
+  echo "repair dispatch failed with $repair_exit" >&2
+  exit 1
+fi
+grep -Fq "codex push verified:" "$TEST_ROOT/repair-output"
+repaired_ref="refs/heads/$repair_branch"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$repaired_ref")" = 'fix(review): 리뷰 반려 #401 지적 반영'
+git --git-dir="$runner_remote" merge-base --is-ancestor "$rejected_sha" "$repaired_ref"
+git --git-dir="$runner_remote" merge-base --is-ancestor refs/heads/main "$repaired_ref"
+test "$(git --git-dir="$runner_remote" show "$repaired_ref:review-fix.txt")" = 'draft to recover'
+test "$(git --git-dir="$runner_remote" show "$repaired_ref:attempt.txt")" = 'first attempt'
+
+# The executor publishes the result of a real main advance during Codex exec.
+mkdir -p "$runner_repo/backend"
+cat > "$runner_repo/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+test -f ../main-update.txt
+test -f receipt.txt
+echo 'integrated backend tests passed'
+EOF
+git -C "$runner_repo" add backend/gradlew
+git -C "$runner_repo" commit -qm 'add validation fixture'
+git -C "$runner_repo" push -q origin main
+ADVANCE_MAIN_REPO="$runner_repo" run_bug 349 '[Bug] 작업 게시 복구' backend/receipt.txt
+grep -Fq 'integrated backend tests passed' "$TEST_ROOT/bug-output"
+git --git-dir="$runner_remote" merge-base --is-ancestor main codex/issue-349
+test "$(git --git-dir="$runner_remote" show codex/issue-349:backend/receipt.txt)" = 'draft to recover'
 
 # Execute promotion with a local Git remote and pass its actual PR metadata to the CI contract.
 mkdir -p "$runner_repo/.agent-os/archive/specs"

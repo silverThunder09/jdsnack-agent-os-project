@@ -53,7 +53,7 @@ grep -Fq -- 'require_binary "$CODEX_BIN" "codex_unavailable_for_spec_planning"' 
   || { echo 'autonomous loop must use Codex for Spec planning' >&2; exit 1; }
 grep -Fq -- 'run_codex exec --cd "$codex_worktree" --sandbox workspace-write' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must run the Spec planner in the Codex workspace sandbox' >&2; exit 1; }
-grep -Fq -- 'env -u GH_TOKEN -u GITHUB_TOKEN "$CODEX_BIN"' "$AUTONOMOUS_LOOP" \
+grep -Eq -- 'env -u GH_TOKEN -u GITHUB_TOKEN( -u [A-Z_]+)* "\$CODEX_BIN"' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must remove GitHub tokens before invoking Codex' >&2; exit 1; }
 grep -Fq -- '.workers.codex["documentation-planning"].model // empty' "$AUTONOMOUS_LOOP" \
   || { echo 'autonomous loop must read the configured Codex Spec planner model' >&2; exit 1; }
@@ -101,12 +101,17 @@ codex_worktree_path_fixture="$(
 )"
 [ "$codex_worktree_path_fixture" = 'D:/runner/worktree' ] \
   || { echo 'autonomous loop must convert the WSL worktree to a Windows Codex path' >&2; exit 1; }
-if grep -Fq -- 'CLAUDE_BIN' "$AUTONOMOUS_LOOP"; then
+# Claude reviews and backs up implementation (automation-flow steps 3-4), but
+# Spec planning stays on Codex.
+spec_planning_block="$(sed -n '/codex_unavailable_for_spec_planning/,/^fi$/p' "$AUTONOMOUS_LOOP")"
+[ -n "$spec_planning_block" ] || { echo 'Spec planning block not found in the autonomous loop' >&2; exit 1; }
+if printf '%s' "$spec_planning_block" | grep -Eiq 'claude|self_review_before_publish|run_implementation_codex'; then
   echo 'autonomous loop must not require Claude for Spec planning' >&2
   exit 1
 fi
 bash "$ROOT_DIR/scripts/loop-dispatcher-test.sh"
 bash "$ROOT_DIR/scripts/loop-worker-test.sh"
+bash "$ROOT_DIR/scripts/file-review-rejection-test.sh"
 
 ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |file| YAML.load_file(file) }'
 grep -Fq -- 'pull-requests: read' "$PR_CI_ROUTER" \

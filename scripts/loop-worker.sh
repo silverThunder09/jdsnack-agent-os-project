@@ -197,6 +197,67 @@ newest_clone() {
   [ -n "$dir" ] && printf '%s\n' "$dir"
 }
 
+item_branch() {
+  "$JQ_BIN" -r '.decision |
+    if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
+    elif .status == "dispatch_issue" then "codex/issue-\(.issue_number)"
+    elif .status == "dispatch_repair" then .branch
+    else "automation/spec-\(.candidate.slug)-<시각>" end' <<< "$1"
+}
+
+retained_clone_in() {
+  local dir="$1" kind="$2" branch="$3" origin="$4" push_origin="$5" clone changes ahead newest=""
+  for clone in "$dir"/jdsnack-"$kind".*; do
+    [ -d "$clone/.git" ] || continue
+    [ "$(git -C "$clone" symbolic-ref --quiet --short HEAD 2>/dev/null)" = "$branch" ] || continue
+    [ "$(git -C "$clone" remote get-url origin 2>/dev/null)" = "$origin" ] || continue
+    [ "$(git -C "$clone" remote get-url --push origin 2>/dev/null)" = "$push_origin" ] || continue
+    changes="$(git -C "$clone" status --porcelain --untracked-files=normal 2>/dev/null)" || continue
+    [ -z "$changes" ] || continue
+    git -C "$clone" rev-parse --verify -q MERGE_HEAD >/dev/null && continue
+    ahead="$(git -C "$clone" rev-list --count refs/remotes/origin/main..HEAD 2>/dev/null)" || continue
+    [ "$ahead" -gt 0 ] || continue
+    if [ -z "$newest" ] || [ "$clone" -nt "$newest" ]; then
+      newest="$clone"
+    fi
+  done
+  [ -n "$newest" ] && printf '%s\n' "$newest"
+}
+
+find_retained_clone() {
+  local number="$1" kind="$2" key="$3" branch="$4" origin push_origin dir previous clone payload newest=""
+  case "$kind:$branch" in ticket:codex/*|issue:codex/issue-*) ;; *) return 1 ;; esac
+  origin="$(git -C "$REPO" remote get-url origin 2>/dev/null)" || return 1
+  push_origin="$(git -C "$REPO" remote get-url --push origin 2>/dev/null)" || return 1
+  if clone="$(retained_clone_in "$WORKTREE_ROOT/item-$number" "$kind" "$branch" "$origin" "$push_origin")"; then
+    printf '%s\n' "$clone"
+    return 0
+  fi
+  [ "$kind" = ticket ] || return 1
+  for dir in "$WORKTREE_ROOT"/item-*; do
+    previous="${dir##*/item-}"
+    case "$previous" in ''|*[!0-9]*|"$number") continue ;; esac
+    clone="$(retained_clone_in "$dir" "$kind" "$branch" "$origin" "$push_origin")" || continue
+    payload="$(loop_item_payload "$previous")" || continue
+    "$JQ_BIN" -e --arg key "$key" '.kind == "ticket" and .key == $key' <<< "$payload" >/dev/null || continue
+    [ "$(item_branch "$payload")" = "$branch" ] || continue
+    if [ -z "$newest" ] || [ "$clone" -nt "$newest" ]; then
+      newest="$clone"
+    fi
+  done
+  [ -n "$newest" ] && printf '%s\n' "$newest"
+}
+
+publish_retained_clone() {
+  local clone="$1" branch="$2" exit_code=0
+  printf 'Retrying publish from retained Codex worktree: %s\n' "$clone"
+  bash "$REPO/scripts/publish-codex-branch.sh" --worktree "$clone" --branch "$branch" --create-only --resume || exit_code=$?
+  if [ "$exit_code" -ne 0 ]; then
+    printf 'Retained failed Codex worktree: %s (HEAD %s)\n' "$clone" "$(git -C "$clone" rev-parse HEAD)" >&2
+  fi
+  return "$exit_code"
+}
+
 release_clone_processes() {
   # Windows build tools that Codex started (Gradle daemon, Vite, Node) keep
   # files in the clone open after Codex exits, so the clone cannot be deleted.
@@ -259,6 +320,37 @@ classify_failure() {
   fi
 }
 
+# Formats the executor's last "codex usage:" line for the status comment (#350).
+codex_usage_details() {
+  local line
+  line="$(grep -a '^codex usage: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^codex usage: //')" || line=""
+  [ -n "$line" ] || return 0
+  case "$line" in
+    calls=*)
+      printf '%s\n' "$line" | awk '{
+        for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        printf "- Codex 사용량: 호출 %s회, 토큰 %.1fM (입력 %.1fM 중 캐시 %.1fM, 출력 %.2fM)\n",
+          v["calls"], v["total"] / 1e6, v["input"] / 1e6, v["cached"] / 1e6, v["output"] / 1e6
+      }'
+      ;;
+    *) printf -- '- Codex 사용량: 확인 못함 %s\n' "${line#unavailable }" ;;
+  esac
+}
+
+# Formats the executor's Claude self-review result for the status comment.
+self_review_details() {
+  local result scores
+  result="$(grep -a '^claude self-review result: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^claude self-review result: //')" || result=""
+  [ -n "$result" ] || return 0
+  scores="$(grep -aoE '^claude self-review: (PASS|COMMENT|REQUEST_CHANGES) [0-5]/5' "$1" 2>/dev/null |
+    sed 's/^claude self-review: //' | paste -sd ',' - | sed 's/,/ → /g')" || scores=""
+  case "$result" in
+    PASS) printf -- '- Claude 자체 리뷰: 통과 (%s)\n' "$scores" ;;
+    FAIL) printf -- '- Claude 자체 리뷰: 수정 1회 후에도 미통과 (%s), PR 리뷰에서 다시 판정\n' "$scores" ;;
+    *) printf -- '- Claude 자체 리뷰: 건너뜀 (Claude CLI 없음 또는 결과 형식 오류)\n' ;;
+  esac
+}
+
 finish_item() {
   # $1 issue, $2 outcome (done|failed|blocked), $3 headline, $4 details, $5 item kind
   local number="$1" outcome="$2" headline="$3" details="$4" kind="$5"
@@ -283,29 +375,95 @@ finish_item() {
   wake_dispatcher
 }
 
+# Open the pull request for a published ticket or bug branch so CI, the
+# Codex review and auto-merge start without a manual step. Prints the PR URL.
+open_pull_request() {
+  local number="$1" kind="$2" branch="$3" body_file="$4" owner existing title body
+  owner="${GITHUB_REPOSITORY%%/*}"
+  existing="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&head=${owner}:${branch}&per_page=1" --jq '.[0].html_url // empty')" || return 1
+  if [ -n "$existing" ]; then
+    printf '%s\n' "$existing"
+    return 0
+  fi
+  # The executor's own commit carries the contract-checked title; skip merges of main.
+  title="$(loop_gh api "repos/$(loop_repo)/compare/main...${branch}" \
+    --jq '[.commits[] | select((.parents | length) == 1)][0].commit.message // empty' | head -n 1)" || return 1
+  [ -n "$title" ] || return 1
+  if [ -s "$body_file" ]; then
+    body="$(cat "$body_file")"
+  else
+    body="$(printf '> Codex가 PR 본문을 남기지 않았습니다. 리뷰 전에 아래 템플릿을 채워 주세요.\n\n%s' \
+      "$(cat "$REPO/.github/pull_request_template.md" 2>/dev/null || true)")"
+  fi
+  if [ -s "$body_file.marker" ]; then
+    body="$(printf '%s\n\n%s' "$body" "$(cat "$body_file.marker")")"
+  fi
+  if [ "$kind" = issue ] && ! printf '%s' "$body" | grep -q "Closes #${number}"; then
+    body="$(printf '%s\n\nCloses #%s' "$body" "$number")"
+  fi
+  loop_gh api -X POST "repos/$(loop_repo)/pulls" -f title="$title" -f head="$branch" -f base=main \
+    -f body="$body" --jq '.html_url'
+}
+
+finish_failed_item() {
+  local number="$1" kind="$2" key="$3" exit_code="$4" log_file="$5" elapsed="$6"
+  local failure_reason outcome=failed headline retained tail_text no_action_reason
+  failure_reason="$(cat "$LOCK/executor-failure" 2>/dev/null || true)"
+  case "$failure_reason" in
+    staged_diff_check_failed) headline="실패: 커밋 전 공백 검사 (종료 코드 $exit_code)" ;;
+    main_merge_conflict) headline="main 변경과 충돌 (종료 코드 $exit_code)" ;;
+    main_validation_failed) headline="main 반영 후 테스트 실패 (종료 코드 $exit_code)" ;;
+    no_branch_published)
+      no_action_reason="$(grep -ao '"status":"no_action","reason":"[^"]*"' "$log_file" | tail -n 1 | sed 's/.*"reason":"//; s/"$//' || true)"
+      headline="실패: 브랜치를 게시하지 못함 (실행기 결과: ${no_action_reason:-알 수 없음})" ;;
+    *)
+      outcome="$(classify_failure "$log_file")"
+      headline="실패 (종료 코드 $exit_code)"
+      [ "$outcome" = blocked ] && headline="중단: Codex 한도 또는 로그인 문제"
+      ;;
+  esac
+  retained="$(sed -n 's/^Retained failed Codex worktree: //p' "$log_file" | tail -n 1)"
+  tail_text="$(tail -n 40 "$log_file" | sed -e 's/```/` ` `/g')"
+  finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
+- 작업: \`$key\`
+$(codex_usage_details "$log_file")
+- 남은 작업 사본: \`${retained:-없음}\`
+- 전체 로그(PC): \`$log_file\`
+$( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
+
+<details><summary>로그 마지막 40줄</summary>
+
+\`\`\`
+$tail_text
+\`\`\`
+</details>" "$kind"
+}
+
 # Resume an item whose worker stopped mid-run (PC off, crash, reboot).
 recover_running_item() {
-  local number="$1" payload kind branch clone ahead dirty attempts publish_log
+  local number="$1" payload kind key branch clone attempts publish_log exit_code=0 started
   payload="$(loop_item_payload "$number" || true)"
   kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind // empty' 2>/dev/null || true)"
+  key="$("$JQ_BIN" -r '.key // empty' <<< "$payload")"
+  branch="$(item_branch "$payload")"
   attempts="$(item_state_get "$number" '.attempts')"
   attempts="${attempts:-1}"
-  clone="$(newest_clone "$number" || true)"
-  if [ -n "$clone" ] && [ "$kind" != spec ]; then
-    branch="$(git -C "$clone" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-    ahead="$(git -C "$clone" rev-list --count refs/remotes/origin/main..HEAD 2>/dev/null || printf 0)"
-    dirty="$(git -C "$clone" status --porcelain 2>/dev/null || true)"
-    if [ -n "$branch" ] && [ "$ahead" -gt 0 ] && [ -z "$dirty" ]; then
-      publish_log="$LOG_DIR/item-$number-recover-$(date -u +%Y%m%dT%H%M%SZ).log"
-      if bash "$REPO/scripts/publish-codex-branch.sh" --worktree "$clone" --branch "$branch" --create-only >"$publish_log" 2>&1; then
-        finish_item "$number" done "완료 (중단된 실행에서 복구)" \
-          "- 브랜치: \`$branch\`
-- 중단 전에 만든 커밋 ${ahead}개를 게시했습니다.
+  if clone="$(find_retained_clone "$number" "$kind" "$key" "$branch")"; then
+    started="$(date -u +%s)"
+    publish_log="$LOG_DIR/item-$number-recover-$(date -u +%Y%m%dT%H%M%SZ).log"
+    rm -f "$LOCK/executor-failure"
+    JDSNACK_LOOP_FAILURE_FILE="$LOCK/executor-failure" publish_retained_clone "$clone" "$branch" >"$publish_log" 2>&1 || exit_code=$?
+    if [ "$exit_code" -eq 0 ]; then
+      finish_item "$number" done "완료 (중단된 실행에서 복구)" \
+        "- 브랜치: \`$branch\`
+- 중단 전에 만든 커밋을 게시했습니다.
 - PR 만들기: https://github.com/$(loop_repo)/compare/main...$branch" "$kind"
-        return 0
-      fi
+    else
+      finish_failed_item "$number" "$kind" "$key" "$exit_code" "$publish_log" "$(( ($(date -u +%s) - started) / 60 ))"
     fi
+    return 0
   fi
+  clone="$(newest_clone "$number" || true)"
   if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
     finish_item "$number" failed "실패: 재시도 한도 초과" \
       "- 실행이 ${attempts}번 중단되어 더 이상 자동 재시도하지 않습니다.
@@ -364,11 +522,9 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 log_file="$LOG_DIR/item-$number-$stamp.log"
 decision_file="$STATE_DIR/item-$number-decision.json"
 printf '%s' "$payload" | "$JQ_BIN" '.decision' > "$decision_file"
-branch_hint="$(printf '%s' "$payload" | "$JQ_BIN" -r '
-  .decision | if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
-  elif .status == "dispatch_issue" then "codex/issue-\(.issue_number)"
-  else "automation/spec-\(.candidate.slug)-<시각>" end')"
+branch_hint="$(item_branch "$payload")"
 implementation_model="$("$JQ_BIN" -r 'if "'"$kind"'" == "spec" then .workers.codex["documentation-planning"].model else .workers.codex.implementation.model end // "unknown"' "$REPO/backends.json" 2>/dev/null || printf unknown)"
+retained_clone="$(find_retained_clone "$number" "$kind" "$key" "$branch_hint" || true)"
 
 update_status "$number" "실행 시작" "- 작업: \`$key\` (시도 ${attempts}번째)
 - 브랜치: \`$branch_hint\`
@@ -378,7 +534,7 @@ update_status "$number" "실행 시작" "- 작업: \`$key\` (시도 ${attempts}�
 
 issue_title=""
 issue_body=""
-if [ "$kind" = issue ]; then
+if { [ "$kind" = issue ] || [ "$kind" = repair ]; } && [ -z "$retained_clone" ]; then
   issue_title="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.title')"
   issue_body="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.body // ""')"
 fi
@@ -395,52 +551,87 @@ HEARTBEAT_PID=$!
 exit_code=0
 # Keep the executor's failure reason separate from model output and diff lines.
 failure_file="$LOCK/executor-failure"
-JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
-JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
-JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
-JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
-GITHUB_REPOSITORY="$(loop_repo)" \
-  bash "$EXECUTOR_SCRIPT" --repo "$REPO" --decision-file "$decision_file" \
-    --event-key "item:$number:$attempts" --apply </dev/null >"$log_file" 2>&1 || exit_code=$?
+rm -f "$failure_file"
+pr_body_file="$STATE_DIR/item-$number-pr-body.md"
+if [ -n "$retained_clone" ]; then
+  JDSNACK_LOOP_FAILURE_FILE="$failure_file" publish_retained_clone "$retained_clone" "$branch_hint" \
+    </dev/null >"$log_file" 2>&1 || exit_code=$?
+else
+  # The executor lock is only taken under this worker's own lock. A lock left
+  # behind by a run that was killed (PC shut down) would make every later run
+  # return no_action, so clear it before starting the executor.
+  rm -rf "$STATE_DIR/executor/.autonomous-loop.lock"
+  JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
+  JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
+  JDSNACK_PR_BODY_FILE="$pr_body_file" \
+  JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
+  JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
+  GITHUB_REPOSITORY="$(loop_repo)" \
+    bash "$EXECUTOR_SCRIPT" --repo "$REPO" --decision-file "$decision_file" \
+      --event-key "item:$number:$attempts" --apply </dev/null >"$log_file" 2>&1 || exit_code=$?
+fi
 
 kill "$HEARTBEAT_PID" 2>/dev/null || true
 wait "$HEARTBEAT_PID" 2>/dev/null || true
 HEARTBEAT_PID=""
 
 elapsed=$(( ($(date -u +%s) - started) / 60 ))
-tail_text="$(tail -n 40 "$log_file" | sed -e 's/```/` ` `/g')"
+published="$(grep -ao 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
+if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; }; then
+  # A ticket or bug run that ends without publishing a branch did not finish
+  # the work (for example the executor answered no_action). Marking it done
+  # would close the item and let the dispatcher queue the same work again.
+  printf '%s\n' no_branch_published > "$failure_file"
+  finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
+  exit 0
+fi
 if [ "$exit_code" -eq 0 ]; then
-  published="$(grep -o 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
   details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
+  for usage in "$(codex_usage_details "$log_file")" "$(self_review_details "$log_file")"; do
+    if [ -n "$usage" ]; then
+      details="$details
+$usage"
+    fi
+  done
   if [ -n "$published" ]; then
     details="$details
-- 브랜치: \`$published\`
+- 브랜치: \`$published\`"
+    pr_url=""
+    if [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; then
+      if grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+        # The PR body carries the backend marker the merge rule reads (automation-flow step 3/8).
+        if [ -s "$pr_body_file" ]; then
+          printf '\n\nbackend: claude-fallback\n' >> "$pr_body_file"
+        else
+          printf 'backend: claude-fallback\n' > "$pr_body_file.marker"
+        fi
+      fi
+      pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
+      rm -f "$pr_body_file.marker"
+      if [ -n "$pr_url" ] && grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+        loop_gh api -X POST "repos/$(loop_repo)/issues/${pr_url##*/}/labels" -f "labels[]=$LOOP_LABEL_CLAUDE_FALLBACK" \
+          >/dev/null 2>>"$log_file" || true
+        details="$details
+- 구현: Codex 한도·로그인 문제로 Claude가 이어서 구현 (\`$LOOP_LABEL_CLAUDE_FALLBACK\` 라벨, 위험도 High-risk면 개발자가 직접 머지)"
+      fi
+    fi
+    if [ -n "$pr_url" ]; then
+      details="$details
+- PR: $pr_url"
+    else
+      details="$details
 - PR 만들기: https://github.com/$(loop_repo)/compare/main...$published"
+    fi
+    rm -f "$pr_body_file"
+  fi
+  if [ -n "$retained_clone" ]; then
+    details="$details
+- 보존된 작업 사본의 커밋을 게시했습니다."
   fi
   finish_item "$number" done "완료" "$details" "$kind"
   exit 0
 fi
 
-if [ -f "$failure_file" ] && grep -Fxq 'staged_diff_check_failed' "$failure_file"; then
-  outcome=failed
-  headline="실패: 커밋 전 공백 검사 (종료 코드 $exit_code)"
-else
-  outcome="$(classify_failure "$log_file")"
-  headline="실패 (종료 코드 $exit_code)"
-  [ "$outcome" = blocked ] && headline="중단: Codex 한도 또는 로그인 문제"
-fi
-retained="$(grep -o 'Retained failed Codex worktree: .*' "$log_file" | tail -n 1 | sed 's/^Retained failed Codex worktree: //' || true)"
-finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
-- 작업: \`$key\`
-- 남은 작업 사본: \`${retained:-없음}\`
-- 전체 로그(PC): \`$log_file\`
-$( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
-
-<details><summary>로그 마지막 40줄</summary>
-
-\`\`\`
-$tail_text
-\`\`\`
-</details>" "$kind"
+finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
 exit 0
