@@ -158,8 +158,9 @@ git -C "$runner_repo" config user.email test@example.com
 mkdir -p "$runner_repo/.agent-os/standards" "$runner_repo/.agent-os/product" \
   "$runner_repo/.agent-os/specs/current" "$runner_repo/scripts"
 printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/standards/index.yml"
-printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n' > "$runner_repo/.agent-os/specs/current/plan.md"
+printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
+cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
 git -C "$runner_repo" add .
@@ -348,6 +349,12 @@ TICKET_EVENT_KEY=ticket:uncommitted CODEX_FIXTURE_CHANGE=dirty run_ticket "$TEST
 grep -Fq 'Executor committed Codex changes: feat(current): T1 구현' "$TEST_ROOT/ticket-output"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:draft.txt")" = 'draft to recover'
+# The ticket's own section routes the persona: T1 is front-end only.
+grep -q '^먼저 역할 문서 .agent-os/standards/personas/frontend-implementer.md 를 읽고' "$TEST_ROOT/codex-exec.log.prompt"
+if grep -Fq 'backend-implementer.md' "$TEST_ROOT/codex-exec.log.prompt"; then
+  echo 'a front-end ticket must not route the backend persona' >&2
+  exit 1
+fi
 grep -Fxq 'claude self-review: PASS 5/5' "$TEST_ROOT/ticket-output"
 grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
 grep -Fq '+draft to recover' "$CLAUDE_FIXTURE_LOG.prompt"
