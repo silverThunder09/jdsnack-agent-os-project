@@ -85,6 +85,19 @@ run_windows_build() {
         "Set-Location -LiteralPath '$windows_dir' -ErrorAction Stop; $script; exit \$LASTEXITCODE" </dev/null
 }
 
+# Processes left over from the implementation step (a Vite or Playwright web
+# server that outlived a killed e2e run, Gradle, Node) keep files in the work
+# copy open, so npm ci cannot replace node_modules (#418: EPERM unlink on the
+# rolldown binary). Stop only processes whose command line names this work copy.
+release_worktree_processes() {
+    local windows_dir
+    windows_dir="$(wslpath -w "$WORKTREE")" || return 0
+    windows_dir="${windows_dir//\'/\'\'}"
+    powershell.exe -NoProfile -NonInteractive -Command \
+        "\$p = '$windows_dir'; Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne \$PID -and \$_.CommandLine -and \$_.CommandLine.Contains(\$p) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" \
+        </dev/null >/dev/null 2>&1 || true
+}
+
 run_backend_tests() {
     if use_windows_build_tools; then
         run_windows_build "$WORKTREE/backend" '& .\gradlew.bat --no-daemon test'
@@ -105,6 +118,9 @@ validate_integrated_head() (
     unset GH_TOKEN GITHUB_TOKEN JDSNACK_LOOP_FAILURE_FILE
     cd "$WORKTREE" || return 1
     git diff --check "$main_sha" "$local_sha" || return 1
+    if use_windows_build_tools; then
+        release_worktree_processes
+    fi
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- backend/; then
         run_backend_tests || return 1
     fi
