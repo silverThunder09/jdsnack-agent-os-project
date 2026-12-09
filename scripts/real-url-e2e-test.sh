@@ -45,9 +45,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
-        if self.path == "/internal/test-auth/session":
+        session_path = "/internal/test-auth/session"
+        if self.path.endswith(session_path):
+            mode = self.path[:-len(session_path)].strip("/")
             self.send_response(204)
             self.send_header("Set-Cookie", "JSESSIONID=e2e; Path=/")
+            if mode != "no-mode":
+                self.send_header("X-JDSnack-Diagnosis-Mode", mode.upper() or "AI_LOCAL")
             self.end_headers()
             return
         if "JSESSIONID=e2e" not in (self.headers.get("Cookie") or ""):
@@ -110,7 +114,7 @@ cat >"$TMP_DIR/pass.json" <<'JSON'
   {"id": "ocr", "url": "https://example.test/ocr", "sourceSite": "jobkorea", "fetchModes": ["image-ocr"]}
 ]
 JSON
-bash "$SCRIPT" --base-url "$BASE_URL" --cases "$TMP_DIR/pass.json" --report "$TMP_DIR/pass.md" >"$TMP_DIR/pass.out" 2>&1 \
+bash "$SCRIPT" --base-url "$BASE_URL/no-mode" --cases "$TMP_DIR/pass.json" --report "$TMP_DIR/pass.md" >"$TMP_DIR/pass.out" 2>&1 \
     || { cat "$TMP_DIR/pass.out" >&2; fail "passing cases must exit 0"; }
 grep -Fq '| ok | PASS |' "$TMP_DIR/pass.md" || fail "report must list passing case"
 grep -Fq '0 of 2 cases failed.' "$TMP_DIR/pass.md" || fail "report must count failures"
@@ -137,14 +141,17 @@ cat >"$TMP_DIR/analysis.json" <<'JSON'
 [
   {"id":"ok","url":"https://example.test/ok","sourceSite":"wanted"},
   {"id":"saramin","url":"https://example.test/saramin","sourceSite":"saramin"},
-  {"id":"ocr","url":"https://example.test/ocr","sourceSite":"jobkorea"}
+  {"id":"ocr","url":"https://example.test/ocr","sourceSite":"jobkorea"},
+  {"id":"later","url":"https://example.test/unknown","sourceSite":"wanted"}
 ]
 JSON
 bash "$SCRIPT" --analysis --base-url "$BASE_URL" --cases "$TMP_DIR/analysis.json" --report "$TMP_DIR/analysis.md" \
     >"$TMP_DIR/analysis.out" 2>&1 || { tail -n 20 "$TMP_DIR/analysis.out" >&2; fail "five valid analyses must pass"; }
 [ "$(grep -Ec '^\| [1-5] \| .* \| [0-9.]+ \| PASS \|$' "$TMP_DIR/analysis.md")" -eq 5 ] \
     || fail "report must include five successful analyses and timings"
-grep -Fq '| 3 | ocr | jobkorea |' "$TMP_DIR/analysis.md" || fail "analysis must include JobKorea"
+expected_order=$'ok wanted\nsaramin saramin\nocr jobkorea\nok wanted\nsaramin saramin'
+actual_order="$(awk -F ' [|] ' '/^\| [1-5] \|/ { print $2, $3 }' "$TMP_DIR/analysis.md")"
+[ "$actual_order" = "$expected_order" ] || fail "analysis must repeat the first posting per site in order"
 if grep -Fq 'Java와 Spring Boot로 REST API' "$TMP_DIR/analysis.out" "$TMP_DIR/analysis.md"; then
     fail "analysis report must omit resume content and evidence"
 fi
@@ -163,6 +170,18 @@ done
 grep -Fq 'FAIL (missing or unverified evidence)' "$TMP_DIR/bad-evidence.md" || fail "must reject invented evidence"
 grep -Fq 'GEMINI_API_REQUEST_FAILED' "$TMP_DIR/timeout.md" || fail "must reject match errors even with a sentence result"
 
+for mode in fixture stub no-mode; do
+    set +e
+    bash "$SCRIPT" --analysis --base-url "$BASE_URL/$mode" --cases "$TMP_DIR/analysis.json" \
+        --report "$TMP_DIR/$mode.md" >"$TMP_DIR/$mode.out" 2>&1
+    code=$?
+    set -e
+    [ "$code" -eq 2 ] || fail "$mode must exit 2, got $code"
+    grep -Fq -- '--analysis requires the backend to report ai-local mode' "$TMP_DIR/$mode.out" \
+        || fail "$mode must report the mode requirement"
+    [ ! -e "$TMP_DIR/$mode.md" ] || fail "$mode must not produce an analysis report"
+done
+
 # Posting text must never be printed; only metadata is reported.
 if grep -Fq 'API 개발' "$TMP_DIR/pass.out" "$TMP_DIR/pass.md"; then
     fail "posting text must not be printed"
@@ -172,7 +191,7 @@ fi
 mkdir -p "$TMP_DIR/head/backend"
 printf 'GEMINI_MODEL=gemini-2.5-flash\n' >"$TMP_DIR/no-key.env"
 set +e
-bash "$SCRIPT" --worktree "$TMP_DIR/head" --env-file "$TMP_DIR/no-key.env" --cases "$TMP_DIR/pass.json" >"$TMP_DIR/nokey.out" 2>&1
+GEMINI_API_KEY= bash "$SCRIPT" --worktree "$TMP_DIR/head" --env-file "$TMP_DIR/no-key.env" --cases "$TMP_DIR/pass.json" >"$TMP_DIR/nokey.out" 2>&1
 code=$?
 set -e
 [ "$code" -eq 2 ] || fail "missing GEMINI_API_KEY must exit 2, got $code"

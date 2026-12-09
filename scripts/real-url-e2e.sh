@@ -92,7 +92,7 @@ start_backend() {
     fi
 
     printf 'Building backend jar from %s\n' "$WORKTREE"
-    (cd "$WORKTREE/backend" && ./gradlew --no-daemon -q bootJar) || setup_error "backend build failed"
+    (cd "$WORKTREE/backend" && ./gradlew --no-daemon -q bootJar -x test) || setup_error "backend build failed"
     local jar
     jar="$(find "$WORKTREE/backend/build/libs" -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' | head -n 1)"
     [ -n "$jar" ] || setup_error "backend jar not found"
@@ -136,9 +136,15 @@ BASE_URL="${BASE_URL%/}"
 
 # /api/jd/fetch requires a session. Use the smoke session endpoint when the backend enables it.
 COOKIE_JAR="$WORK_DIR/cookies.txt"
+SESSION_HEADERS="$WORK_DIR/session-headers.txt"
 : >"$COOKIE_JAR"
 login_status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -c "$COOKIE_JAR" \
-    -X POST "$BASE_URL/internal/test-auth/session" 2>/dev/null)" || login_status="000"
+    -D "$SESSION_HEADERS" -X POST "$BASE_URL/internal/test-auth/session" 2>/dev/null)" || login_status="000"
+if [ "$ANALYSIS" = true ]; then
+    [ "$login_status" = "204" ] || setup_error "--analysis requires an enabled smoke session endpoint"
+    grep -Eiq '^X-JDSnack-Diagnosis-Mode:[[:blank:]]*AI_LOCAL[[:space:]]*$' "$SESSION_HEADERS" \
+        || setup_error "--analysis requires the backend to report ai-local mode"
+fi
 if [ "$login_status" != "204" ]; then
     printf 'Smoke session unavailable (http %s); calling /api/jd/fetch without a session.\n' "$login_status" >&2
 fi

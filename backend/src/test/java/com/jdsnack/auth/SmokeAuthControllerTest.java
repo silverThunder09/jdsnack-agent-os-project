@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,6 +25,7 @@ class SmokeAuthControllerTest {
     void smokeSessionEndpointCreatesAnAuthenticatedSession() throws Exception {
         MvcResult result = mockMvc.perform(post("/internal/test-auth/session"))
                 .andExpect(status().isNoContent())
+                .andExpect(header().string("X-JDSnack-Diagnosis-Mode", "STUB"))
                 .andReturn();
 
         MockHttpSession session = (MockHttpSession) result.getRequest().getSession(false);

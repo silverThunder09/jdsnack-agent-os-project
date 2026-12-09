@@ -59,8 +59,10 @@ public record MatchExperience(
                     "이력서에서 확인한 경력이 공고의 최소 경력 " + min + "년에 미달합니다.");
         }
         if (max != null && resumeMonths > max * 12) {
-            return new MatchExperience(resumeMonths, min, max, Status.ABOVE,
-                    "이력서에서 확인한 경력이 공고의 최대 경력 " + max + "년을 초과합니다.");
+            String warning = min != null && min == 0 && max == 0
+                    ? "신입 대상 공고이며, 이력서에서 경력이 확인됩니다."
+                    : "이력서에서 확인한 경력이 공고의 최대 경력 " + max + "년을 초과합니다.";
+            return new MatchExperience(resumeMonths, min, max, Status.ABOVE, warning);
         }
         return new MatchExperience(resumeMonths, min, max, Status.WITHIN, null);
     }

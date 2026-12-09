@@ -44,7 +44,11 @@ class MatchExperienceTest {
         if (expected == MatchExperience.Status.BELOW) {
             assertThat(result.warning()).contains("3년", "미달");
         } else if (expected == MatchExperience.Status.ABOVE) {
-            assertThat(result.warning()).contains(max + "년", "초과");
+            if (max == 0) {
+                assertThat(result.warning()).isEqualTo("신입 대상 공고이며, 이력서에서 경력이 확인됩니다.");
+            } else {
+                assertThat(result.warning()).contains(max + "년", "초과");
+            }
         } else {
             assertThat(result.warning()).isNull();
         }
