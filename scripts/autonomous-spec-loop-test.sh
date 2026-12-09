@@ -228,6 +228,15 @@ if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
   exit 0
 fi
 case "$CODEX_FIXTURE_CHANGE" in
+  quota-once)
+    if [ ! -e "$CODEX_EXEC_LOG.quota-seen" ]; then
+      : > "$CODEX_EXEC_LOG.quota-seen"
+      printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
+      echo "ERROR: You've hit your usage limit. Try again later." >&2
+      exit 1
+    fi
+    printf '%s\n' 'codex finished after recheck' > "$3/codex-recheck.txt"
+    ;;
   quota)
     printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
     echo "ERROR: You've hit your usage limit. Try again later." >&2
@@ -274,6 +283,7 @@ run_ticket() {
     CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-}" CODEX_PUSH_ATTEMPTS=1 \
     JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
     JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/codex-sessions" \
+    JDSNACK_CODEX_LIMIT_RECHECK_SECONDS=0 \
     bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
       --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
       --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
@@ -312,10 +322,10 @@ grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
 # comes from the Codex binary installed under it.
 profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
 test -n "$profile_fn"
-test "$(PATH=/usr/bin:/bin CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
+test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
   bash -c "$profile_fn"'
 windows_profile_dir')" = /mnt/c/Users/dev
-if PATH=/usr/bin:/bin CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
+if PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
 windows_profile_dir' >/dev/null 2>&1; then
   echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
   exit 1
@@ -408,6 +418,19 @@ grep -Fq 'Codex가 하던 변경이 남아 있을 수 있으니' "$CLAUDE_FIXTUR
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:claude-impl.txt")" = 'claude implemented'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:codex-partial.txt")" = 'partial codex work'
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+
+# A stale limit reply: the second Codex attempt works, so Claude is not used.
+reset_ticket_branch
+rm -f "$CLAUDE_FIXTURE_LOG.impl-prompt" "$TEST_ROOT/codex-exec.log.quota-seen"
+TICKET_EVENT_KEY=ticket:recheck CODEX_FIXTURE_CHANGE=quota-once run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fq 'asking Codex again in 0s before any fallback' "$TEST_ROOT/ticket-output"
+test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
+if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then
+  echo 'a Codex that recovers on recheck must keep the work' >&2
+  exit 1
+fi
+test "$(git --git-dir="$runner_remote" show "$ticket_branch:codex-recheck.txt")" = 'codex finished after recheck'
+grep -Fq '이어서 끝내라' "$TEST_ROOT/codex-exec.log.prompt"
 
 # A failure that is not a quota or sign-in problem does not switch to Claude.
 reset_ticket_branch
