@@ -218,6 +218,7 @@ if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
   for total in 100 100 250; do
     jq -nc --argjson t "$total" '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:($t - 10),cached_input_tokens:($t - 50),output_tokens:10,total_tokens:$t}}}}'
   done >> "$session_dir/rollout-fixture-$$.jsonl"
+  jq -nc '{timestamp:"2026-12-09T10:00:00.123Z",type:"event_msg",payload:{type:"token_count",info:null,rate_limits:{primary:{used_percent:12.5,window_minutes:300,resets_in_seconds:600},secondary:{used_percent:40,window_minutes:10080,resets_at:1797120000}}}}' >> "$session_dir/rollout-fixture-$$.jsonl"
   jq -nc '{type:"event_msg",payload:{type:"token_count",info:null}}' >> "$session_dir/rollout-fixture-$$.jsonl"
   jq -nc '{type:"session_meta",payload:{cwd:"/somewhere/else"}}' > "$session_dir/rollout-other-$$.jsonl"
   jq -nc '{type:"event_msg",payload:{type:"token_count",info:{total_token_usage:{input_tokens:9000,cached_input_tokens:0,output_tokens:1,total_tokens:9001}}}}' >> "$session_dir/rollout-other-$$.jsonl"
@@ -303,6 +304,9 @@ test "$(cat "$TEST_ROOT/codex-exec.log.args")" = "$expected_model model_reasonin
 # #350: token usage is reported even when Codex fails, only for this run's
 # session, and repeated events for one call count once.
 grep -Fxq 'codex usage: calls=2 input=240 cached=200 output=10 total=250' "$TEST_ROOT/ticket-output"
+# Plan limits come from the newest rate_limits snapshot; an older Codex that
+# only writes resets_in_seconds is turned into an epoch from the event time.
+grep -Fxq 'codex limits: primary=12,300,1796811000 secondary=40,10080,1797120000' "$TEST_ROOT/ticket-output"
 grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
 # The scheduled worker may have no cmd.exe on PATH: the Windows profile then
 # comes from the Codex binary installed under it.

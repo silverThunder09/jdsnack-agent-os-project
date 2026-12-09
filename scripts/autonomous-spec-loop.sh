@@ -156,6 +156,28 @@ report_codex_usage() {
   else
     printf 'codex usage: unavailable (unreadable session)\n'
   fi
+  report_codex_limits "${matched[@]}"
+}
+
+# Prints one "codex limits:" line from the newest rate_limits snapshot that
+# Codex wrote in the given sessions: the account's 5-hour (primary) and weekly
+# (secondary) windows, each as used percent, window minutes and reset epoch.
+# These are plan-wide, so the developer sees how much the loop left them.
+report_codex_limits() {
+  local limits
+  limits="$(cat "$@" 2>/dev/null | "$JQ_BIN" -r '
+      select(.type == "event_msg" and .payload.type == "token_count" and (.payload.rate_limits | type) == "object")
+      | (.timestamp // "" | sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null) as $at
+      | .payload.rate_limits
+      | [.primary, .secondary]
+      | map(if type == "object" then
+          [(.used_percent // 0 | floor), (.window_minutes // 0),
+           (.resets_at // (if $at != null and .resets_in_seconds != null then $at + .resets_in_seconds else 0 end) | floor)]
+          | map(tostring) | join(",")
+        else "" end)
+      | "primary=\(.[0]) secondary=\(.[1])"' 2>/dev/null | tail -n 1)" || limits=""
+  [ -n "$limits" ] && printf 'codex limits: %s\n' "$limits"
+  return 0
 }
 
 # Codex quota and sign-in failures (same words the worker treats as blocked).
