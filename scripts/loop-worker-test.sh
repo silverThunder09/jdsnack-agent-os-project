@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export JDSNACK_BUILD_TOOLS=native  # stay on fixture tools inside WSL
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-worker-test.XXXXXX")"

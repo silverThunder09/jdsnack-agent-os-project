@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The loop worker runs this inside WSL, where the real powershell.exe is on
+# PATH; keep publish validation on the fixture build tools.
+export JDSNACK_BUILD_TOOLS=native
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
