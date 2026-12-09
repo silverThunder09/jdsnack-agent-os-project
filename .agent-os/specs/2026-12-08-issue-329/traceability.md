@@ -41,6 +41,9 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 - #413의 TC-05·TC-06 회귀는 미지원 문자열·숫자·판정 누락 세 경우 모두에서 주요업무와 우대사항의 원문 인용이 남는 문제를 재현했습니다. 수정 후 두 항목의 기본 판정과 빈 인용 목록을 확인했습니다. `GeminiMatchPreviewProviderTest`, `MatchPreviewAiLocalModeControllerTest`, `AnalysisControllerTest` 34개가 통과해 한 줄 판정(TC-07), 구 포맷 호환(TC-03), 무저장(TC-04)도 다시 확인했습니다.
 - #413 최종 검증에서 백엔드 `test bootJar`는 311개가 통과했고 PostgreSQL 환경에서만 실행되는 마이그레이션 테스트 1개는 실행 조건을 충족하지 않았습니다. 프런트 lint와 빌드는 통과했고 Vitest 전체 실행에서 통과한 89개에 이어 시간 초과로 실패한 `App.test.tsx` 6개도 해당 케이스만 다시 실행해 통과했습니다.
 - #413의 Playwright는 Vite를 직접 띄운 뒤 재시도했으나 테스트 워커를 시작할 때 Windows `spawn EPERM`이 발생했습니다. Compose는 Docker 엔진에 연결하지 못했고 `scripts/smoke-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. 직접 실행한 fixture 서버와 Vite에서 양쪽 헬스 체크, 프록시 인증, `/api/match/preview`의 기본 판정·빈 인용·한 줄 판정을 확인했습니다.
+- #415의 TC-07 회귀 테스트 4개에서 `채용될 확률은 80%` 등 예측 문구가 필터를 통과하는 문제를 재현했습니다. 수정 후 예측 문구 제거, 요약·조언의 기본 문구, 성과 백분율과 `matchingScore` 보존을 확인했습니다. `GeminiMatchPreviewProviderTest`, `MatchPreviewAiLocalModeControllerTest`, `AnalysisControllerTest` 38개가 모두 통과했습니다.
+- #415의 백엔드 `test bootJar`는 315개가 통과했고 PostgreSQL 전용 마이그레이션 테스트 1개는 실행 조건을 충족하지 않았습니다. Docker 엔진에 연결하지 못해 Compose 검증을 완료하지 못했고 Git Bash의 Win32 오류 5로 `scripts/smoke-test.sh`도 시작하지 못했습니다. 직접 실행한 fixture JAR와 Vite에서 양쪽 헬스 체크, 로그인, 프록시를 거친 `/api/match/preview`의 점수·기본 판정·빈 인용·한 줄 판정을 확인했습니다. Playwright는 Windows `spawn EPERM`으로 테스트 워커를 시작하지 못했습니다.
+- #415의 프런트 lint·빌드와 AI-readiness 검사 통과. Vitest 전체 실행에서 95개 중 87개가 통과했고 `App.test.tsx`의 8개가 시간 초과됐습니다. 시간 제한을 15초로 지정해 실패한 파일을 단독 실행한 결과 33개가 모두 통과했습니다. Vitest와 빌드 실행 시 Vite의 선택적 `net use` 조회 권한 오류는 실행 프로세스에서 처리했습니다.
 
 ## T3 검증 결과
 

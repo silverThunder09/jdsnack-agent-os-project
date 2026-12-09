@@ -113,6 +113,30 @@ class GeminiMatchPreviewProviderTest {
         assertThat(result.responsibilities()).allSatisfy(item -> assertThat(item.advice()).isNotBlank());
     }
 
+    // TC-07: 채용 예측이 들어간 생성 문구만 제거하고 성과 수치와 점수는 유지한다.
+    @ParameterizedTest
+    @ValueSource(strings = {"채용될 확률은 80%", "채용될 가능성 80％", "채용되는 확률은 80퍼센트", "합격하는 확률은 80%"})
+    void filtersHiringForecastsFromGeneratedNarrative(String forecast) throws Exception {
+        String payload = """
+                {"matchingScore":82,"summary":"%1$s",
+                 "strengths":["%1$s","채용 절차 처리 시간이 40%% 줄었습니다."],"gaps":["b"],"suggestions":["c"],
+                 "matchedKeywords":["%1$s","API"],
+                 "responsibilities":[{"item":"API 개발","verdict":"DONE","evidence":["API를 개발했습니다."],"advice":"%1$s"}]}
+                """.formatted(forecast);
+
+        var result = provider.parseResponse(geminiEnvelope(payload), "주요업무\n- API 개발", "API를 개발했습니다.");
+
+        assertSoftly(softly -> {
+            softly.assertThat(result.summary()).isEqualTo("주요업무와 우대사항의 항목별 판정을 확인해 보세요.");
+            softly.assertThat(result.responsibilities()).singleElement().satisfies(item ->
+                    softly.assertThat(item.advice()).isEqualTo("해당 경험에서 맡은 역할과 성과를 함께 적어 보세요."));
+            softly.assertThat(result.strengths()).containsExactly("채용 절차 처리 시간이 40% 줄었습니다.");
+            softly.assertThat(result.matchedKeywords()).containsExactly("API");
+            softly.assertThat(result.matchingScore()).isEqualTo(82);
+            softly.assertThat(result.headline()).isEqualTo("주요업무 1개 중 1개는 해 본 일이에요");
+        });
+    }
+
     @Test
     void validatesPreferredVerdictsForAiSectionItems() throws Exception {
         String jd = "테스트 자동화, 배포 경험, Kafka 경험, 문서화, 팀 협업 및 클라우드 경험을 우대합니다.";
