@@ -29,6 +29,7 @@ public class GeminiMatchPreviewProvider {
 
     private static final String DEFAULT_MODEL = "gemini-2.5-flash";
     private static final String PROMPT_VERSION = "match-v2";
+    private static final long DEFAULT_REQUEST_TIMEOUT_SECONDS = 90;
     private static final int MAX_KEYWORDS = 8;
 
     private final HttpClient httpClient;
@@ -45,7 +46,7 @@ public class GeminiMatchPreviewProvider {
             @Value("${GEMINI_API_KEY:}") String apiKey,
             @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
             @Value("${jdsnack.gemini.connect-timeout-seconds:10}") long connectTimeoutSeconds,
-            @Value("${jdsnack.gemini.request-timeout-seconds:30}") long requestTimeoutSeconds
+            @Value("${jdsnack.gemini.match-request-timeout-seconds:" + DEFAULT_REQUEST_TIMEOUT_SECONDS + "}") long requestTimeoutSeconds
     ) {
         this(
                 objectMapper,
@@ -59,7 +60,8 @@ public class GeminiMatchPreviewProvider {
     }
 
     public GeminiMatchPreviewProvider(ObjectMapper objectMapper, String apiKey, String model) {
-        this(objectMapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(), apiKey, model, Duration.ofSeconds(30));
+        this(objectMapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
+                apiKey, model, Duration.ofSeconds(DEFAULT_REQUEST_TIMEOUT_SECONDS));
     }
 
     GeminiMatchPreviewProvider(
@@ -140,7 +142,10 @@ public class GeminiMatchPreviewProvider {
     private String requestBody(MatchPreviewRequest request) throws IOException {
         JdSections headings = JdSectionParser.fromHeadings(request.jdText());
         String headingItems = objectMapper.writeValueAsString(Map.of(
-                "responsibilities", headings.responsibilities(), "preferred", headings.preferred()));
+                "responsibilities", headings.responsibilities(),
+                "requirements", headings.requirements(),
+                "preferred", headings.preferred(),
+                "techStack", headings.techStack()));
         return objectMapper.writeValueAsString(new GeminiRequest(List.of(
                 new Content(List.of(new Part(prompt(request, headingItems))))
         )));
@@ -164,6 +169,10 @@ public class GeminiMatchPreviewProvider {
                     "evidence":["verbatim resume excerpt"], "advice":"one Korean sentence"}],
                   "preferred": [{"item":"preferred JD qualification", "verdict":"MET|PARTIAL|NOT_MET",
                     "evidence":["verbatim resume excerpt"]}],
+                  "requirements": [{"item":"mandatory JD requirement", "status":"MET|NOT_MET|UNKNOWN",
+                    "evidence":["verbatim resume excerpt"]}],
+                  "experiencePeriods": [{"evidence":"verbatim resume excerpt with one employment date range"}],
+                  "techStack": {"similar": [{"jd":"JD technology", "resume":"alternative technology named in the resume"}]},
                   "jdSections": {
                     "responsibilities": ["JD responsibility"],
                     "requirements": ["mandatory JD requirement"],
@@ -186,8 +195,14 @@ public class GeminiMatchPreviewProvider {
                 - focus on concrete resume evidence, missing keywords, and next resume improvements
                 - keyword arrays must be mutually exclusive and contain at most 8 concise items each
                 - for jdSections, copy short verbatim excerpts from JD Text only, at most 10 items per array
-                - assess every item in each non-empty JD Heading Items list, in order, copying its exact item text
-                - for an empty heading list, assess items from the corresponding jdSections list instead
+                - for each responsibilities, requirements and preferred list, assess the JD Heading Items in order
+                - if that heading list is empty, assess the corresponding jdSections list instead. Copy item text exactly
+                - use UNKNOWN if a mandatory requirement cannot be verified. Cite evidence for MET
+                - return at most 10 assessments per list, 10 experience periods and 10 similar technology pairs
+                - for experiencePeriods, quote only employment date ranges with explicit start and end months
+                  (or 현재 / 재직 중 for ongoing work). Exclude project, education and training dates. Do not infer dates
+                - for techStack.similar, use JD Heading Items techStack (or jdSections.techStack when empty)
+                  and list only genuinely substitutable technologies explicitly named in the resume; omit direct matches
                 - cite at most 2 exact Resume Text excerpts per item, each at most 200 characters. Use [] without evidence
                 - judge related experience as SIMILAR or PARTIAL, and use NO_EVIDENCE or NOT_MET without supporting excerpts
                 - use [] for absent lists and null for absent basic conditions, including experience
@@ -262,7 +277,11 @@ public class GeminiMatchPreviewProvider {
                 matchedKeywords,
                 partialKeywords,
                 missingKeywords,
-                sections, assessments.headline(), assessments.responsibilities(), assessments.preferred()
+                sections, assessments.headline(), assessments.responsibilities(), assessments.preferred(),
+                assessments.requirements(),
+                MatchExperience.fromAi(sections.basics().experience(), payload.path("experiencePeriods"),
+                        resumeText, MatchExperience.SEOUL_CLOCK),
+                MatchTechStack.compare(sections.techStack(), payload.path("techStack").path("similar"), resumeText)
         );
     }
 

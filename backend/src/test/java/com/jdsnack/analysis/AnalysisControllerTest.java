@@ -31,7 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +45,7 @@ import static com.jdsnack.diagnose.ResumeExtractionService.MAX_FILE_SIZE_BYTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -106,16 +109,18 @@ class AnalysisControllerTest {
         verifyDefaultAnalysis();
     }
 
-    @Test
+    @Test // AC-11 / TC-04: T3 response fields also stay out of persistence.
     void expandedMatchWritesOnlyCallMetadataAndDailyCount() throws Exception {
         String quote = "테스트 자동화를 구축했습니다.";
-        String resume = RESUME_TEXT + "\n" + quote;
+        String resume = RESUME_TEXT + "\n" + quote + "\nA사 2022.01 ~ 2022.12 Java, MyBatis 사용";
         String payload = """
                 {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
                  "jdSections":{"preferred":["테스트 자동화 경험"]},
                  "responsibilities":[{"item":"REST API 개발 및 운영","verdict":"SIMILAR","evidence":["%s"],"advice":"개발 범위를 추가해 보세요."}],
-                 "preferred":[{"item":"테스트 자동화 경험","verdict":"MET","evidence":["%s"]}]}
-                """.formatted(quote, quote);
+                 "preferred":[{"item":"테스트 자동화 경험","verdict":"MET","evidence":["%s"]}],
+                 "requirements":[{"item":"테스트 자동화","status":"MET","evidence":["%s"]}],
+                 "experiencePeriods":[{"evidence":"A사 2022.01 ~ 2022.12"}]}
+                """.formatted(quote, quote, quote);
         var httpClient = mock(HttpClient.class);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(
                 GeminiCallLogFixture.response(200, GeminiCallLogFixture.geminiBody(objectMapper.writeValueAsString(payload))));
@@ -124,7 +129,14 @@ class AnalysisControllerTest {
         ReflectionTestUtils.invokeMethod(provider, "setCallLogRecorder", callLogRecorder);
         doAnswer(call -> provider.preview(call.getArgument(0))).when(matchService).preview(any());
         when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
-        String jd = "테스트 자동화 경험을 우대하는 백엔드 채용 공고입니다.\n주요업무\n- REST API 개발 및 운영";
+        String jd = """
+                테스트 자동화 경험을 우대하는 백엔드 채용 공고입니다.
+                주요업무
+                - REST API 개발 및 운영
+                자격요건: 테스트 자동화
+                기술 스택: Java, JPA, Pulsar
+                경력 조건: 2년 이상
+                """;
 
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("resumeText", resume, "jdText", jd))))
@@ -136,6 +148,14 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.match.result.responsibilities[0].evidence[0]").value(quote))
                 .andExpect(jsonPath("$.data.match.result.preferred[0].verdict").value("MET"))
                 .andExpect(jsonPath("$.data.match.result.preferred[0].evidence[0]").value(quote))
+                .andExpect(jsonPath("$.data.match.result.requirements[0].status").value("MET"))
+                .andExpect(jsonPath("$.data.match.result.requirements[0].evidence[0]").value(quote))
+                .andExpect(jsonPath("$.data.match.result.experience.resumeMonths").value(12))
+                .andExpect(jsonPath("$.data.match.result.experience.status").value("BELOW"))
+                .andExpect(jsonPath("$.data.match.result.experience.warning").isString())
+                .andExpect(jsonPath("$.data.match.result.techStack.matched[0]").value("Java"))
+                .andExpect(jsonPath("$.data.match.result.techStack.similar[0].resume").value("MyBatis"))
+                .andExpect(jsonPath("$.data.match.result.techStack.missing[0]").value("Pulsar"))
                 .andExpect(jsonPath("$.data.match.result.headline").value("주요업무 1개 중 0개는 해 본 일이에요"));
 
         verifyDefaultAnalysis();
@@ -148,6 +168,32 @@ class AnalysisControllerTest {
             assertThat(row).containsEntry("feature", "MATCH").containsEntry("prompt_version", "match-v2")
                     .containsEntry("status", "SUCCESS");
         });
+    }
+
+    @Test // AC-08 / TC-11
+    void matchHttpTimeoutReturnsSentenceResultAndRecordsTimeout() throws Exception {
+        var httpClient = mock(HttpClient.class);
+        when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenThrow(new HttpTimeoutException("timeout"));
+        var provider = new GeminiMatchPreviewProvider(objectMapper, "test-key", "test-model", 10, 72);
+        ReflectionTestUtils.setField(provider, "httpClient", httpClient);
+        ReflectionTestUtils.invokeMethod(provider, "setCallLogRecorder", callLogRecorder);
+        doAnswer(invocation -> provider.preview(invocation.getArgument(0))).when(matchService).preview(any());
+        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
+
+        mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(textInput(RESUME_TEXT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.match.result").isEmpty())
+                .andExpect(jsonPath("$.data.match.error.code").value("GEMINI_API_REQUEST_FAILED"))
+                .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
+                .andExpect(jsonPath("$.data.sentence.error").isEmpty());
+
+        verify(httpClient).send(argThat(request -> request.timeout().orElseThrow().equals(Duration.ofSeconds(72))),
+                any(HttpResponse.BodyHandler.class));
+        assertThat(jdbc.queryForObject("SELECT failure_code FROM ai_call_log WHERE user_id = ?",
+                String.class, userId)).isEqualTo("TIMEOUT");
+        verifyDefaultAnalysis();
     }
 
     @ParameterizedTest
@@ -336,6 +382,9 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.result.match.headline").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.responsibilities").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.preferred").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.requirements").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.experience").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.techStack").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.diagnosis.ats").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.keyword").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.analysisQuality").doesNotHaveJsonPath());

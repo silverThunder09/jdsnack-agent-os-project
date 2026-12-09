@@ -16,6 +16,14 @@
 
 서버는 `채용될 확률은 80%`처럼 합격·채용을 백분율로 예측하는 JD 적합도 생성 문구를 제거합니다. `프로젝트로 서류 합격률을 25% 높였습니다`처럼 이미 측정한 실적을 설명하는 백분율과 JD 적합도 요약 점수(`matchingScore`)는 유지합니다.
 
+`requirements`는 필수 요건에 대한 충족·미충족·판단 불가와 검증된 인용을 반환합니다. 근거 없는 충족 판정은 판단 불가로 처리합니다. `experience`는 검증된 고용 기간에서 겹치는 월을 한 번만 계산하고, 공고 경력 조건에 미달·초과할 때 경고를 반환합니다. `techStack`은 공고 기술을 일치·비슷함·없음으로 한 번씩 분류하고, 비슷한 항목에는 이력서의 대체 기술을 함께 반환합니다. 세 필드도 현재 결과와 `/api/match/preview`에서 사용하며 구 포맷 이력에서는 생략합니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
+
+## JD 적합도 요청 제한 시간
+
+서버의 `JDSNACK_GEMINI_MATCH_REQUEST_TIMEOUT_SECONDS`는 JD 적합도 Gemini 요청에만 적용되며 기본값은 90초입니다. 진단의 기본값 30초, 문장 첨삭의 30초, 모의 면접의 기본값 60초와 JD OCR 설정은 기존 값을 사용합니다. JD 적합도 요청이 시간 초과되면 `match.error`로 전달하고 완료된 `sentence.result`는 함께 반환합니다.
+
+[프론트 Vercel rewrite 설정](../../frontend/vercel.json)은 Railway 백엔드로 연결됩니다. Vercel 외부 rewrite는 응답을 최대 120초 기다리며, Railway의 공개 HTTP 요청은 전송이 없으면 5분 후 닫힙니다. 서버 기본값 90초는 두 제한보다 짧습니다. Vercel의 120초에는 분석 요청의 업로드·입력 검증·처리 시간도 포함되므로 환경 변수로 늘릴 때 이 시간을 함께 고려합니다. [Vercel 외부 프록시 제한](https://vercel.com/docs/limits#proxied-request-timeout) · [Railway 공개 네트워크 제한](https://docs.railway.com/networking/public-networking/specs-and-limits)
+
 ## 업로드 파일 확인
 
 로그인한 사용자는 `POST /api/analysis/resume-file-check`로 `resumeFile` 파트만 보내 분석 전에 파일을 확인할 수 있습니다. 분석 제출과 같은 추출기와 검증기로 최대 10MiB의 PDF·DOCX에서 본문을 추출하고, 양끝 공백을 제거한 뒤 길이를 확인합니다. HTTP 200 응답의 `data.status`는 50~10,000자인 경우 `READY`, 본문이 비었거나 50자 미만이면 `LOW_EXTRACTABLE_TEXT`입니다. 파일 누락·형식·크기·읽기·최대 길이 오류는 기존 오류 코드로 반환합니다.

@@ -15,6 +15,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -251,15 +252,61 @@ class GeminiMatchPreviewProviderTest {
         verify(httpClient).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
 
-    @Test
+    @Test // AC-08 / TC-11
     void reportsTheResolvedModelAndMatchPromptVersion() {
         assertThat(provider.executionVersion())
                 .isEqualTo(new AnalysisExecutionVersion("test-model", "match-v2"));
         assertThat(provider.connectTimeout()).isEqualTo(Duration.ofSeconds(10));
-        assertThat(provider.requestTimeout()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(provider.requestTimeout()).isEqualTo(Duration.ofSeconds(90));
         GeminiMatchPreviewProvider configuredProvider = new GeminiMatchPreviewProvider(objectMapper, "test-key", "test-model", 3, 7);
         assertThat(configuredProvider.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
         assertThat(configuredProvider.requestTimeout()).isEqualTo(Duration.ofSeconds(7));
+    }
+
+    @Test // AC-06 / TC-09
+    void verifiesMandatoryRequirementsInJdOrder() throws Exception {
+        String jd = "자격요건\n- Java\n- 이직 가능\n- 개발 경력\n- 배포 경험\n- 정보처리기사";
+        String resume = "Java로\n서비스를 운영했습니다. 현재 이직이 어렵습니다.";
+        String payload = """
+                {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
+                 "requirements":[
+                   {"item":"이직 가능","status":"NOT_MET","evidence":["현재 이직이 어렵습니다."]},
+                   {"item":"Java","status":"MET","evidence":["Java로 서비스를 운영했습니다.","창작"]},
+                   {"item":"개발 경력","status":"MET","evidence":["창작"]},
+                   {"item":"배포 경험","status":123,"evidence":["Java로 서비스를 운영했습니다."]},
+                   {"item":"정보처리기사","status":"UNKNOWN","evidence":[]},
+                   {"item":"공고에 없는 요건","status":"MET","evidence":["Java로 서비스를 운영했습니다."]}]}
+                """;
+
+        var result = provider.parseResponse(geminiEnvelope(payload), jd, resume);
+
+        assertThat(result.requirements()).containsExactly(
+                new MatchAssessments.Requirement("Java", MatchAssessments.RequirementStatus.MET, List.of("Java로\n서비스를 운영했습니다.")),
+                new MatchAssessments.Requirement("이직 가능", MatchAssessments.RequirementStatus.NOT_MET, List.of("현재 이직이 어렵습니다.")),
+                new MatchAssessments.Requirement("개발 경력", MatchAssessments.RequirementStatus.UNKNOWN, List.of()),
+                new MatchAssessments.Requirement("배포 경험", MatchAssessments.RequirementStatus.UNKNOWN, List.of()),
+                new MatchAssessments.Requirement("정보처리기사", MatchAssessments.RequirementStatus.UNKNOWN, List.of()));
+    }
+
+    @Test // AC-07 / TC-10
+    void classifiesOnlyJdTechnologiesOnceAndRequiresAlternativeNamesInResume() throws Exception {
+        String jd = "기술 스택: Java, java, JPA, Kafka, PostgreSQL, Docker, Kubernetes, Go";
+        String resume = "Java, MyBatis를 사용했습니다. MariaDB, Docker, JavaScript, Django 경험";
+        String payload = """
+                {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
+                 "techStack":{"matched":["JPA","Kafka","Java"],"missing":["Java","JPA"],
+                   "similar":[{"jd":"Java","resume":"JavaScript"},{"jd":"JPA","resume":"Hibernate"},
+                              {"jd":"jpa","resume":"mybatis"},{"jd":"Kafka","resume":"Pulsar"},
+                              {"jd":"PostgreSQL","resume":"MariaDB"},{"jd":"PostgreSQL","resume":"MyBatis"},
+                              {"jd":"Spring Boot","resume":"Java"}]}}
+                """;
+
+        var result = provider.parseResponse(geminiEnvelope(payload), jd, resume);
+
+        assertThat(result.techStack().matched()).containsExactly("Java", "Docker");
+        assertThat(result.techStack().similar()).containsExactly(
+                new MatchTechStack.Similar("JPA", "MyBatis"), new MatchTechStack.Similar("PostgreSQL", "MariaDB"));
+        assertThat(result.techStack().missing()).containsExactly("Kafka", "Kubernetes", "Go");
     }
 
     @Test
