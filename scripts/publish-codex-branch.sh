@@ -64,7 +64,13 @@ refresh_main() {
 # On the Windows loop worker this script runs in WSL, but Java and Node are
 # installed on Windows (the same tools Codex used for the ticket). Run the
 # build tools through Windows PowerShell there; elsewhere run them directly.
+# JDSNACK_BUILD_TOOLS=windows|native overrides the detection (tests use it so
+# they behave the same on the Windows worker's WSL as on Linux CI).
 use_windows_build_tools() {
+    case "${JDSNACK_BUILD_TOOLS:-auto}" in
+        windows) return 0 ;;
+        native) return 1 ;;
+    esac
     command -v powershell.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1
 }
 
