@@ -64,6 +64,12 @@ jobs:
               - 'scripts/install-git-hooks.sh'
               - 'scripts/install-git-hooks-test.sh'
               - 'scripts/approve-trusted-hook-bootstrap.sh'
+              # Loop runner scripts are tested only by workflow-ci-test.sh.
+              - 'scripts/autonomous-spec-loop*.sh'
+              - 'scripts/loop-*.sh'
+              - 'scripts/publish-codex-branch*.sh'
+              - 'scripts/file-review-rejection*.sh'
+              - 'scripts/test-fixtures/fake-gh/**'
 
   pr_contract:
     name: Validate PR contract

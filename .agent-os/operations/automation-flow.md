@@ -23,11 +23,11 @@
 | 단계 | 현재 상태 (근거) | 정비 단계 |
 |---|---|---|
 | 1 Spec 기획 | Codex 자동 승격만 자동화되어 있음(`scripts/autonomous-spec-loop.sh` Spec 승격). Claude `doc-planner`는 수동 호출용 | 유지 |
-| 2 구현 페르소나 | 구현 페르소나 없음. 실행기 인라인 한 줄 프롬프트만 사용. `.codex/agents`·`.claude/agents`는 `code-reviewer`·`doc-planner` 미러이며 자동화가 읽지 않음 | 6 |
-| 3 한도 폴백 | `loop:blocked` + `needs-human`으로 멈춤만 함. Claude 호출 코드 없음 | 5 |
-| 4 자체 리뷰 | Claude 리뷰 없음. pre-push 훅은 Codex 리뷰이며 워커 clone에 설치하는 코드 없음 | 4 |
+| 2 구현 페르소나 | 6단계 적용: 역할 문서 [백엔드](../standards/personas/backend-implementer.md)·[프론트](../standards/personas/frontend-implementer.md)를 두고, 실행기가 티켓 절(`plan.md`의 `### T<n>.`)·버그 이슈 글·반려 브랜치의 변경 경로로 골라 프롬프트 첫 줄에 "먼저 역할 문서 X를 읽어라"를 넣습니다. 둘 다 해당하거나 판단할 수 없으면 둘 다 넣습니다. Claude 폴백도 같은 프롬프트를 받습니다 | 6 (완료) |
+| 3 한도 폴백 | 5단계 적용: 실행기가 Codex 한도·인증 오류를 감지하면 승인 없이 Claude CLI가 같은 작업 사본에서 이어서 구현합니다. 워커가 PR 본문에 `backend: claude-fallback`, PR에 `claude-fallback` 라벨을 붙입니다. 알림은 3단계 | 5 (완료), 3 |
+| 4 자체 리뷰 | 4단계 적용: 실행기가 게시 직전 Claude CLI(`workers.claude.review` 모델, 읽기 전용 `--permission-mode plan`)로 `base..HEAD` diff를 5점 척도로 리뷰합니다. PASS 4점 이상이면 게시, 미달이면 지적을 Codex에 한 번 넘겨 같은 브랜치에 `fix(review): Claude 자체 리뷰 지적 반영` 커밋을 만들고 다시 리뷰한 뒤 게시합니다(병합 판정은 Codex PR 리뷰). Claude CLI가 없거나 결과 형식이 깨지면 건너뛰고 게시합니다. 결과는 워커 상태 댓글에 남습니다 | 4 (완료) |
 | 5 PR 생성 | 1단계 적용: 워커가 게시 후 PR을 엽니다(본문은 Codex 작성, 없으면 템플릿) | 1 (완료) |
-| 6~8 CI·리뷰·머지 | 목표와 같음. `codex/*` 브랜치만 대상. `backend: claude-fallback` 표식 검사 없음 | 5 |
+| 6~8 CI·리뷰·머지 | 목표와 같음. `codex/*` 브랜치만 대상. 5단계 적용: `queue_squash`가 `claude-fallback` 라벨 + `risk band: High-risk`인 PR은 자동 머지하지 않고 안내 댓글을 남깁니다. 실행기·워커 스크립트 변경도 `Workflow CI`(루프 테스트)를 돌립니다 | 5 (완료) |
 | 9 반려·보고 | 2단계 적용: 리뷰 미통과 시 `codex-branch-review.yml`이 `리뷰 반려: <branch>` 이슈를 만들고(리뷰 원문 포함), 디스패처가 이를 `repair` 항목으로 큐에 넣어 워커가 같은 브랜치를 고쳐 다시 푸시합니다. 닫힌 반려 이슈가 3개면 다음 이슈는 `needs-human`으로 만들어 루프가 멈춥니다. 알림은 아직 없음: Discord 알림은 macOS Keychain에서만 webhook을 읽어 Windows에서 동작하지 않고, 리뷰 워크플로는 알림을 호출하지 않음 | 2 (완료), 3 |
 
 ## 정비 순서

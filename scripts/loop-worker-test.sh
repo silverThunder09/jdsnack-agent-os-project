@@ -41,8 +41,12 @@ case "${EXECUTOR_MODE:-ok}" in
   ok)
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
+    echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
+    echo 'claude self-review: REQUEST_CHANGES 3/5'
+    echo 'claude self-review: PASS 4/5'
+    echo 'claude self-review result: PASS'
     echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
-  fail) echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
+  fail) echo 'codex usage: unavailable (no session for this run)'; echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2; exit 42 ;;
   staged_diff)
     echo 'sample.txt:1: trailing whitespace.'
     echo '+You have hit your usage limit. '
@@ -53,6 +57,10 @@ case "${EXECUTOR_MODE:-ok}" in
     exit 2 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
   no_action) echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0 ;;
+  fallback)
+    echo "implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit 1)"
+    if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   binary_log)
     # Windows tools print console code-page bytes that are not UTF-8.
     printf 'Docker \xb5\xa5\xc0\xcc\xc5\xcd \xff\x00 error\n'
@@ -98,6 +106,8 @@ EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(labels_of 100)" = '["loop:done"]' ] || fail "success labels: $(labels_of 100)"
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
+status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
+status_of 100 | grep -Fq -- '- Claude 자체 리뷰: 통과 (REQUEST_CHANGES 3/5 → PASS 4/5)' || fail 'final status must report the Claude self-review'
 status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'
 [ "$(jq -r '.pulls[0].head + " " + .pulls[0].base' "$FAKE_GH_STATE")" = 'codex/current-T1 main' ] || fail 'PR head and base'
@@ -141,12 +151,22 @@ EXECUTOR_MODE=binary_log run_worker
 [ "$(labels_of 130)" = '["loop:done"]' ] || fail "binary log labels: $(labels_of 130)"
 status_of 130 | grep -q '브랜치: `codex/current-T1`' || fail 'binary log must still report the published branch'
 
+# 2d. A Claude fallback run marks the PR body and labels the PR for the merge rule.
+set_state "{\"issues\":[$(ticket_issue 140 '["loop:queued"]'),{\"number\":900,\"title\":\"pr\",\"body\":\"\",\"labels\":[],\"state\":\"open\"}],$branch_commits}"
+EXECUTOR_MODE=fallback EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
+- 본문' run_worker
+[ "$(labels_of 140)" = '["loop:done"]' ] || fail "fallback labels: $(labels_of 140)"
+jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -qx 'backend: claude-fallback' || fail 'fallback PR body must carry the backend marker'
+[ "$(labels_of 900)" = '["claude-fallback"]' ] || fail "fallback PR label: $(labels_of 900)"
+status_of 140 | grep -q 'Claude가 이어서 구현' || fail 'status must say Claude continued the work'
+
 # 3. Failure: failed + needs-human, retained clone reported.
 set_state "{\"issues\":[$(ticket_issue 101 '["loop:queued"]')]}"
 EXECUTOR_MODE=fail run_worker
 [ "$(labels_of 101)" = '["loop:failed","needs-human"]' ] || fail "failure labels: $(labels_of 101)"
 status_of 101 | grep -q '/work/clone' || fail 'failure status must name the retained clone'
 status_of 101 | grep -q '종료 코드 42' || fail 'failure status must give the exit code'
+status_of 101 | grep -Fq -- '- Codex 사용량: 확인 못함 (no session for this run)' || fail 'failure status must say why usage is missing'
 
 # 3b. The first visible line explains the Git check failure, even if the diff mentions a quota.
 set_state "{\"issues\":[$(ticket_issue 111 '["loop:queued"]')]}"

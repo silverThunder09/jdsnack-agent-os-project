@@ -1,5 +1,10 @@
+# Normalize text to LF in the repository. Codex on the Windows loop worker
+# writes CRLF, which the executor's `git diff --cached --check` rejects (#351).
+* text=auto eol=lf
 *.sh text eol=lf
 scripts/trusted-hooks/pre-commit text eol=lf
 scripts/trusted-hooks/pre-push text eol=lf
 scripts/test-fixtures/pr-feedback-detector/gh text eol=lf
+# Windows batch files are stored with CRLF; leave them untouched.
+*.bat -text
 *.pdf binary

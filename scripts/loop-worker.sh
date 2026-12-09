@@ -320,6 +320,37 @@ classify_failure() {
   fi
 }
 
+# Formats the executor's last "codex usage:" line for the status comment (#350).
+codex_usage_details() {
+  local line
+  line="$(grep -a '^codex usage: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^codex usage: //')" || line=""
+  [ -n "$line" ] || return 0
+  case "$line" in
+    calls=*)
+      printf '%s\n' "$line" | awk '{
+        for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+        printf "- Codex 사용량: 호출 %s회, 토큰 %.1fM (입력 %.1fM 중 캐시 %.1fM, 출력 %.2fM)\n",
+          v["calls"], v["total"] / 1e6, v["input"] / 1e6, v["cached"] / 1e6, v["output"] / 1e6
+      }'
+      ;;
+    *) printf -- '- Codex 사용량: 확인 못함 %s\n' "${line#unavailable }" ;;
+  esac
+}
+
+# Formats the executor's Claude self-review result for the status comment.
+self_review_details() {
+  local result scores
+  result="$(grep -a '^claude self-review result: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^claude self-review result: //')" || result=""
+  [ -n "$result" ] || return 0
+  scores="$(grep -aoE '^claude self-review: (PASS|COMMENT|REQUEST_CHANGES) [0-5]/5' "$1" 2>/dev/null |
+    sed 's/^claude self-review: //' | paste -sd ',' - | sed 's/,/ → /g')" || scores=""
+  case "$result" in
+    PASS) printf -- '- Claude 자체 리뷰: 통과 (%s)\n' "$scores" ;;
+    FAIL) printf -- '- Claude 자체 리뷰: 수정 1회 후에도 미통과 (%s), PR 리뷰에서 다시 판정\n' "$scores" ;;
+    *) printf -- '- Claude 자체 리뷰: 건너뜀 (Claude CLI 없음 또는 결과 형식 오류)\n' ;;
+  esac
+}
+
 finish_item() {
   # $1 issue, $2 outcome (done|failed|blocked), $3 headline, $4 details, $5 item kind
   local number="$1" outcome="$2" headline="$3" details="$4" kind="$5"
@@ -364,6 +395,9 @@ open_pull_request() {
     body="$(printf '> Codex가 PR 본문을 남기지 않았습니다. 리뷰 전에 아래 템플릿을 채워 주세요.\n\n%s' \
       "$(cat "$REPO/.github/pull_request_template.md" 2>/dev/null || true)")"
   fi
+  if [ -s "$body_file.marker" ]; then
+    body="$(printf '%s\n\n%s' "$body" "$(cat "$body_file.marker")")"
+  fi
   if [ "$kind" = issue ] && ! printf '%s' "$body" | grep -q "Closes #${number}"; then
     body="$(printf '%s\n\nCloses #%s' "$body" "$number")"
   fi
@@ -392,6 +426,7 @@ finish_failed_item() {
   tail_text="$(tail -n 40 "$log_file" | sed -e 's/```/` ` `/g')"
   finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
 - 작업: \`$key\`
+$(codex_usage_details "$log_file")
 - 남은 작업 사본: \`${retained:-없음}\`
 - 전체 로그(PC): \`$log_file\`
 $( [ "$outcome" = blocked ] && printf '%s' '- Codex 로그인과 사용 한도를 확인한 뒤 `loop:blocked` 라벨을 지우면 다시 진행합니다.' )
@@ -553,12 +588,33 @@ fi
 if [ "$exit_code" -eq 0 ]; then
   details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
+  for usage in "$(codex_usage_details "$log_file")" "$(self_review_details "$log_file")"; do
+    if [ -n "$usage" ]; then
+      details="$details
+$usage"
+    fi
+  done
   if [ -n "$published" ]; then
     details="$details
 - 브랜치: \`$published\`"
     pr_url=""
     if [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; then
+      if grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+        # The PR body carries the backend marker the merge rule reads (automation-flow step 3/8).
+        if [ -s "$pr_body_file" ]; then
+          printf '\n\nbackend: claude-fallback\n' >> "$pr_body_file"
+        else
+          printf 'backend: claude-fallback\n' > "$pr_body_file.marker"
+        fi
+      fi
       pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
+      rm -f "$pr_body_file.marker"
+      if [ -n "$pr_url" ] && grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+        loop_gh api -X POST "repos/$(loop_repo)/issues/${pr_url##*/}/labels" -f "labels[]=$LOOP_LABEL_CLAUDE_FALLBACK" \
+          >/dev/null 2>>"$log_file" || true
+        details="$details
+- 구현: Codex 한도·로그인 문제로 Claude가 이어서 구현 (\`$LOOP_LABEL_CLAUDE_FALLBACK\` 라벨, 위험도 High-risk면 개발자가 직접 머지)"
+      fi
     fi
     if [ -n "$pr_url" ]; then
       details="$details
