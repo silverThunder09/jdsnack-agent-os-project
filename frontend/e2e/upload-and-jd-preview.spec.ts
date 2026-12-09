@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
-import type { MatchJdSections } from '../src/types/diagnosis'
+import type { MatchJdSections, MatchPreviewResult } from '../src/types/diagnosis'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const fixturePdf = path.resolve(currentDir, 'fixtures/resume-fixture.pdf')
@@ -24,6 +24,19 @@ const jdSections: MatchJdSections = {
   basics: { employmentType: '정규직', experience: { text: '3~5년', minYears: 3, maxYears: 5 }, location: null, deadline: '상시채용' },
   source: 'HEADING',
 }
+const assessments = {
+  headline: '주요업무 3개 중 1개는 해 본 일이에요',
+  responsibilities: [
+    { item: 'API 운영', verdict: 'DONE', evidence: ['REST API를 운영했습니다.'], advice: '운영 기간을 적어 보세요.' },
+    { item: '배포 자동화', verdict: 'SIMILAR', evidence: ['CI를 적용했습니다.'], advice: '배포 범위를 적어 보세요.' },
+    { item: '보안 점검', verdict: 'NO_EVIDENCE', evidence: [], advice: '점검 경험이 있다면 적어 보세요.' },
+  ],
+  preferred: [
+    { item: '테스트 자동화', verdict: 'MET', evidence: ['테스트를 자동화했습니다.'] },
+    { item: '문서화', verdict: 'PARTIAL', evidence: ['API 사용법을 작성했습니다.'] },
+    { item: 'Kafka', verdict: 'NOT_MET', evidence: [] },
+  ],
+} satisfies Pick<MatchPreviewResult, 'headline' | 'responsibilities' | 'preferred'>
 
 type Page = import('@playwright/test').Page
 
@@ -38,7 +51,7 @@ async function pasteJdAndUpload(page: Page, file = fixturePdf, text = jdText) {
   await page.locator('#resume-file').setInputFiles(file)
 }
 
-async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], sections?: MatchJdSections) {
+async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], match?: Partial<MatchPreviewResult>) {
   await page.route('**/api/auth/session', async (route) => {
     await route.fulfill({
       status: 200,
@@ -75,7 +88,7 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], sec
             matchedKeywords: ['Spring Boot', 'REST API'],
             partialKeywords: [],
             missingKeywords,
-            jdSections: sections,
+            ...match,
           } },
           sentence: { result: { edits: [{
             original: 'Spring Boot 기반 API를 개발했습니다.',
@@ -252,7 +265,7 @@ test('모바일 분석 입력과 결과는 가로 넘침 없이 표시된다', a
 for (const missingKeywords of [['Kubernetes'], []]) {
   test(`결과·Markdown·인쇄에 누락 키워드를 한 곳에 표시한다 (${missingKeywords.length}건)`, async ({ page }) => {
     const hasSections = missingKeywords.length > 0
-    await mockFixtureFlow(page, missingKeywords, hasSections ? jdSections : undefined)
+    await mockFixtureFlow(page, missingKeywords, hasSections ? { jdSections } : undefined)
     await page.goto('/')
     await pasteJdAndUpload(page)
     await page.getByRole('button', { name: '분석 시작하기 →' }).click()
@@ -300,6 +313,63 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await expect(result).not.toContainText(qualityText)
     await expect(progress).toBeHidden()
     if (hasSections) await expect(result.getByText('운영 지표 개선', { exact: true })).toBeVisible()
+  })
+}
+
+for (const historyResult of [false, true]) {
+  test(`항목 판정과 검증된 인용을 화면·Markdown·인쇄에 표시한다 (${historyResult ? '이력' : '현재 결과'})`, async ({ page }) => {
+    const jdWithAssessments = {
+      ...jdSections,
+      responsibilities: assessments.responsibilities.map(({ item }) => item),
+      preferred: assessments.preferred.map(({ item }) => item),
+    }
+    const match = { ...assessments, jdSections: jdWithAssessments }
+    await mockFixtureFlow(page, undefined, match)
+    const history = { id: 'history-match', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z', jdLabel: '판정이 있는 공고' }
+    if (historyResult) {
+      await page.route('**/api/analysis-histories', (route) => route.fulfill({ json: { success: true, data: [history] } }))
+      await page.route('**/api/analysis-histories/history-match', (route) => route.fulfill({
+        json: { success: true, data: {
+          ...history,
+          input: { jdInputType: 'TEXT', jdText },
+          result: { match: { matchingScore: 76, summary: '저장된 분석 요약', ...match } },
+        } },
+      }))
+    }
+
+    await page.goto('/')
+    if (historyResult) {
+      await page.getByRole('button', { name: '분석 내역' }).click()
+      await page.getByRole('button', { name: /판정이 있는 공고/ }).click()
+    } else {
+      await pasteJdAndUpload(page)
+      await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+    }
+
+    const result = page.getByRole('region', { name: historyResult ? '분석 이력 상세' : '분석 결과' })
+    await expect(result.getByText('76점')).toBeVisible()
+    await expect(result.getByText(assessments.headline)).toBeVisible()
+    await expect(result.getByRole('heading', { name: '주요업무' })).toHaveCount(1)
+    for (const label of ['해 봤음', '비슷함', '근거 없음', '있음', '일부', '없음']) {
+      await expect(result.getByText(`(${label})`, { exact: true })).toBeVisible()
+    }
+    await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
+    await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
+    await expect(result).not.toContainText(/합격 가능성/)
+
+    const downloadEvent = page.waitForEvent('download')
+    await result.getByRole('button', { name: '내보내기' }).click()
+    const markdown = await readFile(await (await downloadEvent).path(), 'utf8')
+    expect(markdown).toContain(assessments.headline)
+    expect(markdown).toContain('- API 운영 (해 봤음)\n  > REST API를 운영했습니다.\n  - 운영 기간을 적어 보세요.')
+    expect(markdown).toContain('### 우대사항\n- 테스트 자동화 (있음)\n  > 테스트를 자동화했습니다.')
+    expect(markdown).not.toMatch(/합격 가능성|%/)
+
+    await page.emulateMedia({ media: 'print' })
+    await expect(result.getByText(assessments.headline)).toBeVisible()
+    await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
+    await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
+    await expect(result.getByText('(일부)', { exact: true })).toBeVisible()
   })
 }
 

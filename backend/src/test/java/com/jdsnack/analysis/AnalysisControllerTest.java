@@ -98,6 +98,9 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.match.result.missingKeywords").isArray())
                 .andExpect(jsonPath("$.data.match.result.jdSections.source").value("HEADING"))
                 .andExpect(jsonPath("$.data.match.result.jdSections.responsibilities").isEmpty())
+                .andExpect(jsonPath("$.data.match.result.headline").value("공고에서 확인할 수 있는 주요업무가 없어요."))
+                .andExpect(jsonPath("$.data.match.result.responsibilities").isEmpty())
+                .andExpect(jsonPath("$.data.match.result.preferred").isEmpty())
                 .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
         verifyDefaultAnalysis();
@@ -105,10 +108,14 @@ class AnalysisControllerTest {
 
     @Test
     void expandedMatchWritesOnlyCallMetadataAndDailyCount() throws Exception {
+        String quote = "테스트 자동화를 구축했습니다.";
+        String resume = RESUME_TEXT + "\n" + quote;
         String payload = """
                 {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
-                 "jdSections":{"preferred":["테스트 자동화 경험"]}}
-                """;
+                 "jdSections":{"preferred":["테스트 자동화 경험"]},
+                 "responsibilities":[{"item":"REST API 개발 및 운영","verdict":"SIMILAR","evidence":["%s"],"advice":"개발 범위를 추가해 보세요."}],
+                 "preferred":[{"item":"테스트 자동화 경험","verdict":"MET","evidence":["%s"]}]}
+                """.formatted(quote, quote);
         var httpClient = mock(HttpClient.class);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(
                 GeminiCallLogFixture.response(200, GeminiCallLogFixture.geminiBody(objectMapper.writeValueAsString(payload))));
@@ -120,11 +127,16 @@ class AnalysisControllerTest {
         String jd = "테스트 자동화 경험을 우대하는 백엔드 채용 공고입니다.\n주요업무\n- REST API 개발 및 운영";
 
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("resumeText", RESUME_TEXT, "jdText", jd))))
+                        .content(objectMapper.writeValueAsString(Map.of("resumeText", resume, "jdText", jd))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.match.result.jdSections.source").value("MIXED"))
                 .andExpect(jsonPath("$.data.match.result.jdSections.responsibilities[0]").value("REST API 개발 및 운영"))
-                .andExpect(jsonPath("$.data.match.result.jdSections.preferred[0]").value("테스트 자동화 경험"));
+                .andExpect(jsonPath("$.data.match.result.jdSections.preferred[0]").value("테스트 자동화 경험"))
+                .andExpect(jsonPath("$.data.match.result.responsibilities[0].verdict").value("SIMILAR"))
+                .andExpect(jsonPath("$.data.match.result.responsibilities[0].evidence[0]").value(quote))
+                .andExpect(jsonPath("$.data.match.result.preferred[0].verdict").value("MET"))
+                .andExpect(jsonPath("$.data.match.result.preferred[0].evidence[0]").value(quote))
+                .andExpect(jsonPath("$.data.match.result.headline").value("주요업무 1개 중 0개는 해 본 일이에요"));
 
         verifyDefaultAnalysis();
         var rows = jdbc.queryForList("SELECT * FROM ai_call_log WHERE user_id = ?", userId);
@@ -321,6 +333,9 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.result.diagnosis.score").value(84))
                 .andExpect(jsonPath("$.data.result.match.matchingScore").value(79))
                 .andExpect(jsonPath("$.data.result.match.jdSections").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.headline").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.responsibilities").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.result.match.preferred").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.diagnosis.ats").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.keyword").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.result.match.analysisQuality").doesNotHaveJsonPath());

@@ -240,6 +240,10 @@ describe('새로운 분석 시작 페이지', () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
       match: { result: {
         ...matchResult(),
+        headline: '주요업무 1개 중 1개는 해 본 일이에요',
+        responsibilities: [{
+          item: '서비스 운영 지표 개선', verdict: 'DONE', evidence: ['운영 지표를 개선했습니다.'], advice: '개선 수치를 추가해 보세요.',
+        }],
         jdSections: {
           responsibilities: ['서비스 운영 지표 개선'], requirements: ['Java 경험'],
           preferred: [], techStack: ['PostgreSQL'], source: 'HEADING',
@@ -272,6 +276,10 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('heading', { name: /ATS|키워드 분석/ })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '누락 키워드' }).closest('.preview-panel')).toHaveTextContent('JD 적합도')
     expect(screen.getByRole('heading', { name: '주요업무' }).closest('.preview-panel')).toHaveTextContent('서비스 운영 지표 개선')
+    expect(screen.getByText('주요업무 1개 중 1개는 해 본 일이에요')).toBeInTheDocument()
+    expect(screen.getByText('(해 봤음)')).toBeInTheDocument()
+    expect(screen.getByText('운영 지표를 개선했습니다.')).toBeInTheDocument()
+    expect(screen.getByText('개선 수치를 추가해 보세요.')).toBeInTheDocument()
     expect(screen.getByText('정규직')).toBeInTheDocument()
     expect(screen.getAllByText('공고에 없음')).toHaveLength(2)
     expect(screen.queryByRole('heading', { name: '우대사항' })).not.toBeInTheDocument()

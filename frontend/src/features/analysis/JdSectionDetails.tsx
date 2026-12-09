@@ -1,22 +1,31 @@
-import type { MatchJdSections } from '../../types/diagnosis'
+import type { MatchPreviewResult } from '../../types/diagnosis'
 import { jdSectionContent } from './jdSectionContent'
 
-export function JdSectionDetails({ sections, heading: Heading = 'h3' }: {
-  sections?: MatchJdSections
+export function JdSectionDetails({ match, heading: Heading = 'h3' }: {
+  match?: MatchPreviewResult
   heading?: 'h3' | 'h4'
 }) {
-  if (!sections) return null
-  const { lists, conditions } = jdSectionContent(sections)
+  if (!match) return null
+  const { lists, conditions } = jdSectionContent(match)
 
   return (
     <>
+      {match.headline && <p className="match-detail__headline"><strong>{match.headline}</strong></p>}
       {lists.map(({ label, items }) => (
         <section className="detail-card" key={label}>
           <Heading>{label}</Heading>
-          <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+          <ul>
+            {items.map(({ text, verdict, evidence, advice }) => (
+              <li key={text}>
+                {text}{verdict && <> <strong>({verdict})</strong></>}
+                {evidence?.map((quote) => <q className="match-detail__quote" key={quote}>{quote}</q>)}
+                {advice && <div>{advice}</div>}
+              </li>
+            ))}
+          </ul>
         </section>
       ))}
-      <section className="detail-card">
+      {conditions.length > 0 && <section className="detail-card">
         <Heading>기본 조건</Heading>
         <dl className="jd-conditions">
           {conditions.map(({ label, value }) => (
@@ -26,7 +35,7 @@ export function JdSectionDetails({ sections, heading: Heading = 'h3' }: {
             </div>
           ))}
         </dl>
-      </section>
+      </section>}
     </>
   )
 }

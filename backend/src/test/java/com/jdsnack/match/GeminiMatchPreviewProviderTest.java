@@ -42,7 +42,7 @@ class GeminiMatchPreviewProviderTest {
                   "partialKeywords": ["Spring Boot", "CI/CD"],
                   "missingKeywords": ["CI/CD", "Kubernetes"]
                 }
-                """), "");
+                """), "", "");
 
         assertThat(response.matchedKeywords()).containsExactly("Spring Boot");
         assertThat(response.partialKeywords()).containsExactly("CI/CD");
@@ -60,11 +60,81 @@ class GeminiMatchPreviewProviderTest {
                   "suggestions": ["제안 1"],
                   "partialKeywords": "not-an-array"
                 }
-                """), "");
+                """), "", "");
 
         assertThat(response.matchedKeywords()).isEmpty();
         assertThat(response.partialKeywords()).isEmpty();
         assertThat(response.missingKeywords()).isEmpty();
+        assertThat(response.responsibilities()).isEmpty();
+        assertThat(response.preferred()).isEmpty();
+        assertThat(response.headline()).isEqualTo("공고에서 확인할 수 있는 주요업무가 없어요.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void validatesQuotesAndCountsOnlyGroundedDoneVerdicts(boolean thirdDoneIsGrounded) throws Exception {
+        String longQuote = "가".repeat(201);
+        String resume = "API를  개발했습니다.\n배포를\n자동화했습니다.\n로그를 개선했습니다.\n운영도 했습니다.\n" + longQuote;
+        String jd = "주요업무\n- API 개발\n- 배포 자동화\n- 로그 개선\n- 장애 대응\n- 운영\n- 모니터링";
+        String payload = """
+                {"matchingScore":82,"summary":"합격 가능성은 90%%입니다.",
+                 "strengths":["응답 시간이 40%% 줄었습니다."],"gaps":["서류 통과 확률 80%%"],"suggestions":["c"],
+                 "headline":"합격 가능성 99%%",
+                 "responsibilities":[
+                   {"item":"배포 자동화","verdict":"DONE","evidence":["배포를 자동화했습니다."]},
+                   {"item":"API  개발","verdict":"DONE","evidence":["창작 인용","API를 개발했습니다.",
+                     "API를  개발했습니다.","로그를 개선했습니다.","운영도 했습니다."],"advice":"성과를 \\n 적어 보세요."},
+                   {"item":"로그 개선","verdict":"DONE","evidence":["%s"]},
+                   {"item":"장애 대응","verdict":"SIMILAR","evidence":["%s"],"advice":5},
+                   {"item":"운영","verdict":"SIMILAR","evidence":["운영도 했습니다."],"advice":"합격할 확률은 60%%입니다."},
+                   {"item":"모니터링","verdict":"GOOD","evidence":{"text":"운영도 했습니다."}},
+                   {"item":"공고에 없는 항목","verdict":"DONE","evidence":["운영도 했습니다."]},null],
+                 "preferred":5}
+                """.formatted(thirdDoneIsGrounded ? "로그를 개선했습니다." : "창작 인용", longQuote);
+
+        var result = provider.parseResponse(geminiEnvelope(payload), jd, resume);
+
+        assertThat(result.headline()).isEqualTo("주요업무 6개 중 " + (thirdDoneIsGrounded ? 3 : 2) + "개는 해 본 일이에요");
+        assertThat(result.matchingScore()).isEqualTo(82);
+        assertThat(result.summary()).doesNotContain("%");
+        assertThat(result.gaps()).singleElement().asString().doesNotContain("%");
+        assertThat(result.strengths()).containsExactly("응답 시간이 40% 줄었습니다.");
+        assertThat(result.preferred()).isEmpty();
+        assertThat(result.responsibilities()).extracting(MatchAssessments.Responsibility::item)
+                .containsExactly("API 개발", "배포 자동화", "로그 개선", "장애 대응", "운영", "모니터링");
+        assertThat(result.responsibilities()).extracting(item -> item.verdict().name())
+                .containsExactly("DONE", "DONE", thirdDoneIsGrounded ? "DONE" : "NO_EVIDENCE", "NO_EVIDENCE", "SIMILAR", "NO_EVIDENCE");
+        assertThat(result.responsibilities().get(0).evidence()).containsExactly("API를  개발했습니다.", "로그를 개선했습니다.");
+        assertThat(result.responsibilities().get(1).evidence()).containsExactly("배포를\n자동화했습니다.");
+        assertThat(result.responsibilities().get(3).evidence()).isEmpty();
+        assertThat(result.responsibilities().get(0).advice()).isEqualTo("성과를 적어 보세요.");
+        assertThat(result.responsibilities().get(4).advice()).doesNotContain("%");
+        assertThat(result.responsibilities()).allSatisfy(item -> assertThat(item.advice()).isNotBlank());
+    }
+
+    @Test
+    void validatesPreferredVerdictsForAiSectionItems() throws Exception {
+        String jd = "테스트 자동화, 배포 경험, Kafka 경험, 문서화, 팀 협업 및 클라우드 경험을 우대합니다.";
+        String resume = "테스트를 자동화했습니다. 배포 파이프라인을 개선했습니다.";
+        String payload = """
+                {"matchingScore":82,"summary":"요약","strengths":["a"],"gaps":["b"],"suggestions":["c"],
+                 "jdSections":{"preferred":["테스트 자동화","배포 경험","Kafka 경험","문서화","팀 협업","클라우드 경험"]},
+                 "preferred":[
+                   {"item":"테스트 자동화","verdict":"MET","evidence":["테스트를 자동화했습니다."]},
+                   {"item":"배포 경험","verdict":"PARTIAL","evidence":["배포 파이프라인을 개선했습니다."]},
+                   {"item":"Kafka 경험","verdict":"NOT_MET","evidence":[]},
+                   {"item":"문서화","verdict":"MET","evidence":["가짜 문서화 인용"]},
+                   {"item":"팀 협업","verdict":"PARTIAL","evidence":[null,12,""]}]}
+                """;
+
+        var result = provider.parseResponse(geminiEnvelope(payload), jd, resume);
+
+        assertThat(result.preferred()).extracting(MatchAssessments.Preferred::item).containsExactlyElementsOf(result.jdSections().preferred());
+        assertThat(result.preferred()).extracting(item -> item.verdict().name())
+                .containsExactly("MET", "PARTIAL", "NOT_MET", "NOT_MET", "NOT_MET", "NOT_MET");
+        assertThat(result.preferred().get(0).evidence()).containsExactly("테스트를 자동화했습니다.");
+        assertThat(result.preferred().get(1).evidence()).containsExactly("배포 파이프라인을 개선했습니다.");
+        assertThat(result.preferred().subList(2, 6)).allSatisfy(item -> assertThat(item.evidence()).isEmpty());
     }
 
     @ParameterizedTest
@@ -109,7 +179,7 @@ class GeminiMatchPreviewProviderTest {
     }
 
     @Test
-    void mapsInvalidGeminiResponse() throws Exception { assertThatThrownBy(() -> provider.parseResponse(geminiEnvelope(""), "")).isInstanceOfSatisfying(GeminiApiException.class, exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.GEMINI_API_RESPONSE_INVALID)); }
+    void mapsInvalidGeminiResponse() throws Exception { assertThatThrownBy(() -> provider.parseResponse(geminiEnvelope(""), "", "")).isInstanceOfSatisfying(GeminiApiException.class, exception -> assertThat(exception.errorCode()).isEqualTo(ErrorCode.GEMINI_API_RESPONSE_INVALID)); }
     @Test void mapsTimeoutToRequestFailure() throws Exception { var client = org.mockito.Mockito.mock(java.net.http.HttpClient.class); org.mockito.Mockito.doThrow(new java.net.http.HttpTimeoutException("timeout")).when(client).send(org.mockito.ArgumentMatchers.any(java.net.http.HttpRequest.class), org.mockito.ArgumentMatchers.any(java.net.http.HttpResponse.BodyHandler.class)); assertThatThrownBy(() -> new GeminiMatchPreviewProvider(objectMapper, client, "test-key", "model", Duration.ofSeconds(30)).preview(new MatchPreviewRequest(new MatchPreviewRequest.ResumeSource("TEXT", "resume"), "jd", null))).isInstanceOfSatisfying(GeminiApiException.class, e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.GEMINI_API_REQUEST_FAILED)); }
 
     private String geminiEnvelope(String payload) throws Exception {

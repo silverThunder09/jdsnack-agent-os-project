@@ -33,7 +33,11 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 
 ## T2 검증 결과
 
-아직 실행하지 않았습니다.
+- TC-05~TC-07 통과. `GeminiMatchPreviewProviderTest`에서 공고 항목 순서, 원문 인용 복원, 창작·200자 초과·중복 인용 제거, 판정 하향, 잘못된 필드 격리, `DONE` 3개→2개 집계, 주요업무 0개 안내를 검증했습니다. 생성된 합격 확률 표현은 걸러지고 성과 백분율과 기존 `matchingScore`는 유지됩니다.
+- TC-08과 TC-03의 Vitest 범위 통과. `App.test.tsx`, `AnalysisHistoryView.test.tsx`, `analysisUtils.test.ts`에서 현재 결과·이력 상세와 Markdown의 한 줄 판정, 항목별 라벨·인용·조언, 구 응답과 T1 공고 섹션 표시를 확인했습니다. Playwright route mock에는 현재 결과·이력 상세의 화면·Markdown·인쇄 검증을 추가했습니다. `npm run test:e2e -- --list`에서 20개를 확인했고, 실행은 Windows `spawn EPERM`으로 중단됐습니다.
+- TC-03·TC-04 백엔드 회귀 통과. `AnalysisControllerTest`에서 구 포맷 이력 조회와 저장 JSON 보존, 현재 응답의 검증된 인용, DB에 이력·입력·인용 비저장, AI 호출 로그의 `match-v2` 메타데이터만 기록되는 동작을 확인했습니다.
+- 백엔드 `gradle.bat --offline --no-daemon test bootJar`(308개 통과, PostgreSQL 전용 마이그레이션 테스트 1개 건너뜀), 프런트 `npm run lint`, `npm test -- --pool=threads --maxWorkers=2`(95개), `npm run build`, `python scripts/check-ai-readiness.py` 통과. Windows 환경에서만 Vite의 선택적 `net use` 조회 권한 오류를 실행 프로세스에서 처리했습니다.
+- Docker Desktop Linux 엔진에 연결할 수 없어 Compose 재빌드·컨테이너 상태 확인을 완료하지 못했습니다. Git Bash는 Win32 오류 5로 `scripts/smoke-test.sh`를 시작하지 못했습니다. 별도로 fixture 백엔드 JAR와 Vite를 직접 실행해 양쪽 `/api/health`, 프록시 인증, 텍스트·PDF·DOCX 분석, `/api/match/preview` 반복 응답, 짧은 입력 오류, 이력 비저장·생성 차단을 확인했습니다.
 
 ## T3 검증 결과
 
