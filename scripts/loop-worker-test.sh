@@ -43,6 +43,7 @@ case "${EXECUTOR_MODE:-ok}" in
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
     echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
+    echo 'codex limits: primary=42,300,1796832000 secondary=71,10080,1797120000'
     echo 'claude self-review: REQUEST_CHANGES 3/5'
     echo 'claude self-review: PASS 4/5'
     echo 'claude self-review result: PASS'
@@ -108,6 +109,7 @@ EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = closed ] || fail 'ticket item must close on success'
 status_of 100 | grep -q '완료' || fail 'final status must say done'
 status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
+status_of 100 | grep -Fq -- '- Codex 한도: 5시간 42% 사용 (12-10 01:00 KST 초기화), 주간 71% 사용 (12-13 09:00 KST 초기화)' || fail 'final status must report Codex plan limits'
 status_of 100 | grep -Fq -- '- Claude 자체 리뷰: 통과 (REQUEST_CHANGES 3/5 → PASS 4/5)' || fail 'final status must report the Claude self-review'
 status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'
@@ -159,6 +161,19 @@ EXECUTOR_MODE=fallback EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 [ "$(labels_of 140)" = '["loop:done"]' ] || fail "fallback labels: $(labels_of 140)"
 jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -qx 'backend: claude-fallback' || fail 'fallback PR body must carry the backend marker'
 [ "$(labels_of 900)" = '["claude-fallback"]' ] || fail "fallback PR label: $(labels_of 900)"
+# While Claude carries on after a Codex quota stop, the running status says so.
+running_fn="$(sed -n '/^running_backend_details() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
+[ -n "$running_fn" ] || fail 'running_backend_details is missing'
+fallback_log="$(mktemp)"
+printf '%s\n' 'ERROR: You have hit your usage limit. try again at Dec 12th, 2026 10:30 AM.' \
+  'implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit 1)' > "$fallback_log"
+bash -c "$running_fn"'
+running_backend_details "$1"' _ "$fallback_log" | grep -Fxq -- '- 구현: Codex 한도 도달로 Claude 폴백 진행 중 (Claude는 끝날 때 결과를 남김), Codex try again at Dec 12th, 2026 10:30 AM' \
+  || fail 'running status must show the Claude fallback'
+printf 'codex only\n' > "$fallback_log"
+[ -z "$(bash -c "$running_fn"'
+running_backend_details "$1"' _ "$fallback_log")" ] || fail 'a Codex-only run must not show the fallback line'
+rm -f "$fallback_log"
 status_of 140 | grep -q 'Claude가 이어서 구현' || fail 'status must say Claude continued the work'
 
 # 3. Failure: failed + needs-human, retained clone reported.

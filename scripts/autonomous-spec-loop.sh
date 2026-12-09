@@ -78,6 +78,33 @@ run_codex() {
   env -u GH_TOKEN -u GITHUB_TOKEN -u JDSNACK_LOOP_FAILURE_FILE "$CODEX_BIN" "$@" </dev/null
 }
 
+# Prints the Windows user profile as a WSL path. The scheduled worker's login
+# shell may not have the Windows folders on PATH, so cmd.exe is also tried by
+# its absolute path, and as a last resort the profile is taken from a Windows
+# binary installed under it (C:\Users\<name>\AppData\...).
+windows_profile_dir() {
+  local cmd_bin profile="" binary
+  for cmd_bin in cmd.exe /mnt/c/Windows/System32/cmd.exe; do
+    command -v "$cmd_bin" >/dev/null 2>&1 || continue
+    profile="$(cd / && "$cmd_bin" /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || profile=""
+    case "$profile" in
+      ''|*%USERPROFILE%*) profile="" ;;
+      *) profile="$(wslpath -u "$profile" 2>/dev/null)" || profile="" ;;
+    esac
+    [ -n "$profile" ] && [ -d "$profile" ] && break
+    profile=""
+  done
+  if [ -z "$profile" ]; then
+    for binary in "$CODEX_BIN" "${CLAUDE_BIN:-}"; do
+      case "$binary" in
+        */Users/*/AppData/*) profile="${binary%%/AppData/*}"; break ;;
+      esac
+    done
+  fi
+  [ -n "$profile" ] || return 1
+  printf '%s\n' "$profile"
+}
+
 codex_sessions_dir() {
   if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
     printf '%s\n' "$JDSNACK_CODEX_SESSIONS_DIR"
@@ -88,9 +115,8 @@ codex_sessions_dir() {
       *.[eE][xX][eE])
         # Windows Codex keeps its sessions under %USERPROFILE%\.codex.
         local profile
-        profile="$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || return 1
-        [ -n "$profile" ] || return 1
-        printf '%s/.codex/sessions\n' "$(wslpath -u "$profile" 2>/dev/null)" || return 1
+        profile="$(windows_profile_dir)" || return 1
+        printf '%s/.codex/sessions\n' "$profile"
         ;;
       *) printf '%s/.codex/sessions\n' "$HOME" ;;
     esac
@@ -130,6 +156,28 @@ report_codex_usage() {
   else
     printf 'codex usage: unavailable (unreadable session)\n'
   fi
+  report_codex_limits "${matched[@]}"
+}
+
+# Prints one "codex limits:" line from the newest rate_limits snapshot that
+# Codex wrote in the given sessions: the account's 5-hour (primary) and weekly
+# (secondary) windows, each as used percent, window minutes and reset epoch.
+# These are plan-wide, so the developer sees how much the loop left them.
+report_codex_limits() {
+  local limits
+  limits="$(cat "$@" 2>/dev/null | "$JQ_BIN" -r '
+      select(.type == "event_msg" and .payload.type == "token_count" and (.payload.rate_limits | type) == "object")
+      | (.timestamp // "" | sub("\\.[0-9]+Z$"; "Z") | try fromdateiso8601 catch null) as $at
+      | .payload.rate_limits
+      | [.primary, .secondary]
+      | map(if type == "object" then
+          [(.used_percent // 0 | floor), (.window_minutes // 0),
+           (.resets_at // (if $at != null and .resets_in_seconds != null then $at + .resets_in_seconds else 0 end) | floor)]
+          | map(tostring) | join(",")
+        else "" end)
+      | "primary=\(.[0]) secondary=\(.[1])"' 2>/dev/null | tail -n 1)" || limits=""
+  [ -n "$limits" ] && printf 'codex limits: %s\n' "$limits"
+  return 0
 }
 
 # Codex quota and sign-in failures (same words the worker treats as blocked).
@@ -196,8 +244,7 @@ resolve_claude_bin() {
   for candidate in claude claude.exe; do
     command -v "$candidate" 2>/dev/null && return 0
   done
-  profile="$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')" || profile=""
-  if [ -n "$profile" ] && profile="$(wslpath -u "$profile" 2>/dev/null)"; then
+  if profile="$(windows_profile_dir)"; then
     for candidate in "$profile/.local/bin/claude.exe" \
       $(ls -1d "$profile"/AppData/Roaming/Claude/claude-code/*/claude.exe 2>/dev/null | sort -V | tail -n 1); do
       if [ -f "$candidate" ]; then

@@ -4,6 +4,7 @@
 > 이 파일의 ADR-001~006·DECISION-007~013에 이어 기술 ADR 파일이 adr-014~018을 사용 중이며,
 > **새 결정은 ADR-019부터 `.agent-os/adr/`에 파일로 추가**합니다(frontmatter: id·status·risk·related_specs).
 > 이 파일은 기존 결정의 보관과 인덱스 역할을 유지합니다.
+> 아키텍처·운영·제품 결정이 나오면 그 결정을 반영하는 PR(또는 결정 직후 문서 PR)에 ADR 파일과 이 색인 항목을 함께 추가합니다.
 
 ## ADR-001 단일 저장소 운영
 
@@ -124,7 +125,7 @@
 ## ADR-020 분석 입력 스냅샷 사용자 소유 저장
 
 - 결정: 제출 당시 정규화된 이력서 텍스트·JD 본문·출처 URL을 사용자 소유 Analysis Record 입력 스냅샷으로 저장하고 PDF/DOCX 원본은 저장하지 않습니다.
-- 상태: `accepted` (2026-07-19 사용자 승인)
+- 상태: `superseded` (2026-07-19 사용자 승인, 2026-12-03 [ADR-023](../adr/adr-023-no-server-resume-storage.md)으로 대체)
 - 상세: [adr-020-analysis-input-record](../adr/adr-020-analysis-input-record.md)
 - 대체: [ADR-017 Analysis Record](../adr/adr-017-analysis-record.md)
 
@@ -155,3 +156,64 @@
 - 범위: 기존 수동 운영 DB 전환과 backup/restore는 별도 운영 작업으로 둡니다.
 - 상태: `accepted` (Issue #175 implementation scope, 2026-09-15)
 - 상세: [adr-022-flyway-schema-migrations](../adr/adr-022-flyway-schema-migrations.md)
+
+## ADR-023 이력서 본문·상세 결과 서버 미저장
+
+- 결정: 새 분석은 결과를 응답으로만 반환하고 이력서 본문·JD 입력·상세 결과를 DB에 저장하지 않습니다. 이력서 저장 재사용 기능은 만들지 않습니다.
+- 상태: `accepted` (개발자 결정, 2026-12-03 Issue #250, 2026-12-08 #307·#324 종료)
+- 상세: [adr-023-no-server-resume-storage](../adr/adr-023-no-server-resume-storage.md)
+- 대체: [ADR-020](../adr/adr-020-analysis-input-record.md), DECISION-007(저장 흐름)·008·009·011~013의 저장 전제
+
+## ADR-024 자율 루프 디스패처·PC 워커 분리
+
+- 결정: Actions는 다음 작업을 이슈로 큐에 넣고 끝나며, 개발자 PC 상시 워커가 Codex 구현을 실행합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-03 Issue #283)
+- 상세: [adr-024-loop-dispatcher-and-pc-worker](../adr/adr-024-loop-dispatcher-and-pc-worker.md)
+
+## ADR-025 실행기가 Codex 대신 커밋
+
+- 결정: Codex는 변경만 남기고 루프 실행기가 공백 검사 후 커밋·게시합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-05 PR #299)
+- 상세: [adr-025-executor-commits-for-codex](../adr/adr-025-executor-commits-for-codex.md)
+
+## ADR-026 리뷰 반려 수정은 PC 워커
+
+- 결정: 리뷰 미통과 시 반려 이슈를 만들고 PC 워커가 같은 브랜치를 수정합니다. 3회 실패 후 needs-human.
+- 상태: `accepted` (개발자 결정, 2026-12-09 PR #402)
+- 상세: [adr-026-review-repair-on-pc-worker](../adr/adr-026-review-repair-on-pc-worker.md)
+
+## ADR-027 게시 전 Claude 자체 리뷰
+
+- 결정: 브랜치 게시 직전 Claude가 읽기 전용으로 리뷰하고, 미달이면 Codex 수정 1회 후 게시합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-09 PR #409)
+- 상세: [adr-027-claude-self-review-before-publish](../adr/adr-027-claude-self-review-before-publish.md)
+
+## ADR-028 Codex 한도 시 Claude 자동 폴백
+
+- 결정: 한도·인증 오류면 승인 없이 Claude가 이어서 구현하고, 폴백 PR이 High-risk면 개발자가 머지합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-09 PR #410)
+- 상세: [adr-028-claude-fallback-on-codex-limit](../adr/adr-028-claude-fallback-on-codex-limit.md)
+
+## ADR-029 Codex 토큰 절감 방식
+
+- 결정: 티켓 분할 대신 테스트 범위·출력 축소 지시와 티켓별 사용량 기록으로 절감합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-09 PR #408)
+- 상세: [adr-029-codex-token-reduction](../adr/adr-029-codex-token-reduction.md)
+
+## ADR-030 Montage 디자인 시스템과 고정 화면 높이
+
+- 결정: 화면은 Montage 기준이며 높이를 고정하고 본문만 내부 스크롤합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-08~09)
+- 상세: [adr-030-montage-design-system](../adr/adr-030-montage-design-system.md)
+
+## ADR-031 JD 적합도 주요업무 매칭 중심
+
+- 결정: 주요업무 항목별 판정과 원문 근거로 보여 주고 합격률 %는 쓰지 않습니다.
+- 상태: `accepted` (개발자 결정, 2026-12-08 Issue #329)
+- 상세: [adr-031-jd-fit-by-main-duties](../adr/adr-031-jd-fit-by-main-duties.md)
+
+## ADR-032 관리자 검색은 사용자 코드
+
+- 결정: 관리자는 이메일 대신 userRef로 사용자를 찾고, 응답에 식별 정보·원문을 넣지 않습니다.
+- 상태: `accepted` (개발자 결정, 2026-12-08)
+- 상세: [adr-032-admin-search-by-user-code](../adr/adr-032-admin-search-by-user-code.md)
