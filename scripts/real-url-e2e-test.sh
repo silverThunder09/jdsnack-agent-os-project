@@ -34,6 +34,9 @@ RESPONSES = {
     "https://example.test/ok": {"success": True, "data": {"jdText": BODY, "sourceUrl": "x", "title": "t", "fetchMode": "html", "sourceSite": "wanted"}},
     "https://example.test/ocr": {"success": True, "data": {"jdText": BODY, "sourceUrl": "x", "title": "t", "fetchMode": "image-ocr", "sourceSite": "jobkorea"}},
     "https://example.test/short": {"success": True, "data": {"jdText": "짧은 본문", "sourceUrl": "x", "title": "t", "fetchMode": "html", "sourceSite": "saramin"}},
+    "https://example.test/saramin": {"success": True, "data": {"jdText": BODY, "fetchMode": "html", "sourceSite": "saramin"}},
+    "https://example.test/bad-evidence": {"success": True, "data": {"jdText": BODY, "fetchMode": "html", "sourceSite": "saramin"}},
+    "https://example.test/timeout": {"success": True, "data": {"jdText": BODY, "fetchMode": "html", "sourceSite": "saramin"}},
 }
 
 class Handler(BaseHTTPRequestHandler):
@@ -55,9 +58,27 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
-        url = json.loads(self.rfile.read(length) or b"{}").get("jdUrl", "")
+        request = json.loads(self.rfile.read(length) or b"{}")
+        url = request.get("jdUrl", "")
         body = RESPONSES.get(url)
         status = 200
+        if self.path == "/api/analysis" and body:
+            quote = "Java와 Spring Boot로 REST API를 설계하고 운영했습니다."
+            if request.get("jdText") != BODY or quote not in request.get("resumeText", ""):
+                self.send_error(400)
+                return
+            if url.endswith("/bad-evidence"):
+                quote = "이력서에 없는 인용"
+            match = {"result": {
+                "jdSections": {"source": "HEADING", "responsibilities": ["API 개발"]},
+                "responsibilities": [{"item": "API 개발", "verdict": "DONE", "evidence": [quote]}],
+                "preferred": [], "requirements": [],
+                "experience": {"status": "UNKNOWN"},
+                "techStack": {"matched": [], "similar": [], "missing": []},
+            }, "error": None}
+            if url.endswith("/timeout"):
+                match = {"result": None, "error": {"code": "GEMINI_API_REQUEST_FAILED"}}
+            body = {"success": True, "data": {"match": match, "sentence": {"result": {"edits": []}}}}
         if body is None:
             status = 422
             body = {"success": False, "data": None, "error": {"code": "JD_FETCH_EMPTY_CONTENT", "message": "x"}}
@@ -110,6 +131,37 @@ check_failure missing '[{"id":"missing","url":"https://example.test/ok","sourceS
 check_failure site '[{"id":"site","url":"https://example.test/ok","sourceSite":"saramin","minChars":10}]' 'sourceSite wanted != saramin'
 check_failure mode '[{"id":"mode","url":"https://example.test/ok","sourceSite":"wanted","fetchModes":["image-ocr"]}]' 'fetchMode html not in image-ocr'
 check_failure error '[{"id":"error","url":"https://example.test/unknown","sourceSite":"wanted"}]' 'http 422 JD_FETCH_EMPTY_CONTENT'
+
+# TC-12: run five ordered analyses from three fetched postings and report timing without content.
+cat >"$TMP_DIR/analysis.json" <<'JSON'
+[
+  {"id":"ok","url":"https://example.test/ok","sourceSite":"wanted"},
+  {"id":"saramin","url":"https://example.test/saramin","sourceSite":"saramin"},
+  {"id":"ocr","url":"https://example.test/ocr","sourceSite":"jobkorea"}
+]
+JSON
+bash "$SCRIPT" --analysis --base-url "$BASE_URL" --cases "$TMP_DIR/analysis.json" --report "$TMP_DIR/analysis.md" \
+    >"$TMP_DIR/analysis.out" 2>&1 || { tail -n 20 "$TMP_DIR/analysis.out" >&2; fail "five valid analyses must pass"; }
+[ "$(grep -Ec '^\| [1-5] \| .* \| [0-9.]+ \| PASS \|$' "$TMP_DIR/analysis.md")" -eq 5 ] \
+    || fail "report must include five successful analyses and timings"
+grep -Fq '| 3 | ocr | jobkorea |' "$TMP_DIR/analysis.md" || fail "analysis must include JobKorea"
+if grep -Fq 'Java와 Spring Boot로 REST API' "$TMP_DIR/analysis.out" "$TMP_DIR/analysis.md"; then
+    fail "analysis report must omit resume content and evidence"
+fi
+
+for failure in bad-evidence timeout; do
+    jq --arg failure "$failure" '.[1].url = "https://example.test/" + $failure' \
+        "$TMP_DIR/analysis.json" >"$TMP_DIR/$failure.json"
+    set +e
+    bash "$SCRIPT" --analysis --base-url "$BASE_URL" --cases "$TMP_DIR/$failure.json" --report "$TMP_DIR/$failure.md" \
+        >"$TMP_DIR/$failure.out" 2>&1
+    code=$?
+    set -e
+    [ "$code" -eq 1 ] || fail "$failure must fail the verification"
+    [ "$(grep -Ec '^\| [1-5] \|' "$TMP_DIR/$failure.md")" -eq 5 ] || fail "report must show all five attempts"
+done
+grep -Fq 'FAIL (missing or unverified evidence)' "$TMP_DIR/bad-evidence.md" || fail "must reject invented evidence"
+grep -Fq 'GEMINI_API_REQUEST_FAILED' "$TMP_DIR/timeout.md" || fail "must reject match errors even with a sentence result"
 
 # Posting text must never be printed; only metadata is reported.
 if grep -Fq 'API 개발' "$TMP_DIR/pass.out" "$TMP_DIR/pass.md"; then

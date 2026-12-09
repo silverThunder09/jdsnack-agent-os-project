@@ -57,9 +57,10 @@ function markdownInline(text: string): string {
 }
 
 function jdSectionsMarkdown(match: MatchPreviewResult): string[] {
-  const { lists, conditions } = jdSectionContent(match)
+  const { experienceText, lists, techGroups, conditions } = jdSectionContent(match)
   return [
     ...(match.headline ? [markdownInline(match.headline), ''] : []),
+    ...(experienceText ? [markdownInline(experienceText), ''] : []),
     ...lists.flatMap(({ label, items }) => [
       `### ${label}`,
       ...items.flatMap(({ text, verdict, evidence, advice }) => [
@@ -68,6 +69,12 @@ function jdSectionsMarkdown(match: MatchPreviewResult): string[] {
         ...(advice ? [`  - ${markdownInline(advice)}`] : []),
       ]), '',
     ]),
+    ...(techGroups.length ? [
+      '### 기술 스택', '',
+      ...techGroups.flatMap(({ label, items }) => [
+        `#### ${label}`, ...items.map((item) => `- ${markdownInline(item)}`), '',
+      ]),
+    ] : []),
     ...(conditions.length ? ['### 기본 조건', ...conditions.map(({ label, value }) => `- ${label}: ${value}`), ''] : []),
   ]
 }

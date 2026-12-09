@@ -73,6 +73,9 @@ export interface MatchPreviewResult {
   headline?: string
   responsibilities?: MatchResponsibility[]
   preferred?: MatchPreferred[]
+  requirements?: MatchRequirement[]
+  experience?: MatchExperience
+  techStack?: MatchTechStack
 }
 
 export interface MatchResponsibility {
@@ -86,6 +89,26 @@ export interface MatchPreferred {
   item: string
   verdict: 'MET' | 'PARTIAL' | 'NOT_MET'
   evidence: string[]
+}
+
+export interface MatchRequirement {
+  item: string
+  status: 'MET' | 'NOT_MET' | 'UNKNOWN'
+  evidence: string[]
+}
+
+export interface MatchExperience {
+  resumeMonths: number | null
+  requiredMinYears: number | null
+  requiredMaxYears: number | null
+  status: 'WITHIN' | 'BELOW' | 'ABOVE' | 'UNKNOWN'
+  warning: string | null
+}
+
+export interface MatchTechStack {
+  matched: string[]
+  similar: { jd: string; resume: string }[]
+  missing: string[]
 }
 
 export interface MatchJdSections {

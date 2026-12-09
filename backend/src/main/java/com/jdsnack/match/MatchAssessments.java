@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
-public record MatchAssessments(List<Responsibility> responsibilities, List<Preferred> preferred) {
+public record MatchAssessments(List<Responsibility> responsibilities, List<Preferred> preferred, List<Requirement> requirements) {
     private static final Pattern WHITESPACE = Pattern.compile("(?U)\\s+");
     private static final int MAX_QUOTES = 2;
     private static final int MAX_QUOTE_LENGTH = 200;
@@ -21,26 +21,33 @@ public record MatchAssessments(List<Responsibility> responsibilities, List<Prefe
 
     public enum ResponsibilityVerdict { DONE, SIMILAR, NO_EVIDENCE }
     public enum PreferredVerdict { MET, PARTIAL, NOT_MET }
+    public enum RequirementStatus { MET, NOT_MET, UNKNOWN }
 
     public record Responsibility(String item, ResponsibilityVerdict verdict, List<String> evidence, String advice) {}
     public record Preferred(String item, PreferredVerdict verdict, List<String> evidence) {}
+    public record Requirement(String item, RequirementStatus status, List<String> evidence) {}
 
     static MatchAssessments fixture(JdSections sections) {
         return new MatchAssessments(
                 sections.responsibilities().stream().map(item -> new Responsibility(
                         item, ResponsibilityVerdict.NO_EVIDENCE, List.of(), NO_EVIDENCE_ADVICE)).toList(),
                 sections.preferred().stream().map(item -> new Preferred(
-                        item, PreferredVerdict.NOT_MET, List.of())).toList());
+                        item, PreferredVerdict.NOT_MET, List.of())).toList(),
+                sections.requirements().stream().map(item -> new Requirement(
+                        item, RequirementStatus.UNKNOWN, List.of())).toList());
     }
 
     static MatchAssessments fromAi(JdSections sections, JsonNode payload, String resumeText) {
         Map<String, JsonNode> responsibilitiesByItem = indexItems(payload.path("responsibilities"));
         Map<String, JsonNode> preferredByItem = indexItems(payload.path("preferred"));
+        Map<String, JsonNode> requirementsByItem = indexItems(payload.path("requirements"));
         return new MatchAssessments(
                 sections.responsibilities().stream()
                         .map(item -> responsibility(item, responsibilitiesByItem.get(item), resumeText)).toList(),
                 sections.preferred().stream()
-                        .map(item -> preferred(item, preferredByItem.get(item), resumeText)).toList());
+                        .map(item -> preferred(item, preferredByItem.get(item), resumeText)).toList(),
+                sections.requirements().stream()
+                        .map(item -> requirement(item, requirementsByItem.get(item), resumeText)).toList());
     }
 
     String headline() {
@@ -114,6 +121,27 @@ public record MatchAssessments(List<Responsibility> responsibilities, List<Prefe
                 .toList();
     }
 
+    private static Requirement requirement(String item, JsonNode assessment, String resumeText) {
+        if (assessment == null) return new Requirement(item, RequirementStatus.UNKNOWN, List.of());
+
+        String proposedStatus = normalizedText(assessment.path("status"));
+        RequirementStatus status = switch (proposedStatus) {
+            case "MET" -> RequirementStatus.MET;
+            case "NOT_MET" -> RequirementStatus.NOT_MET;
+            default -> RequirementStatus.UNKNOWN;
+        };
+        List<String> evidence = status.name().equals(proposedStatus)
+                ? verifiedQuotes(assessment.path("evidence"), resumeText) : List.of();
+        if (status == RequirementStatus.MET && evidence.isEmpty()) status = RequirementStatus.UNKNOWN;
+        return new Requirement(item, status, evidence);
+    }
+
+    static String verifiedQuote(String quote, String resumeText) {
+        String normalized = WHITESPACE.matcher(quote.strip()).replaceAll(" ").strip();
+        if (normalized.isEmpty() || quote.strip().length() > MAX_QUOTE_LENGTH) return null;
+        return originalQuote(normalized, resumeText);
+    }
+
     private static String originalQuote(String quote, String resumeText) {
         String pattern = Arrays.stream(quote.split(" ")).map(Pattern::quote).collect(Collectors.joining("\\s+"));
         return Pattern.compile(pattern, Pattern.UNICODE_CHARACTER_CLASS).matcher(resumeText).results()
@@ -122,7 +150,7 @@ public record MatchAssessments(List<Responsibility> responsibilities, List<Prefe
                 .findFirst().orElse(null);
     }
 
-    private static String normalizedText(JsonNode value) {
+    static String normalizedText(JsonNode value) {
         return value.isTextual() ? WHITESPACE.matcher(value.textValue()).replaceAll(" ").strip() : "";
     }
 }

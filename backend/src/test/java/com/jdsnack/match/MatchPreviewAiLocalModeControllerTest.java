@@ -44,7 +44,8 @@ class MatchPreviewAiLocalModeControllerTest {
                         List.of("Kubernetes"),
                         null, "주요업무 1개 중 1개는 해 본 일이에요",
                         List.of(new MatchAssessments.Responsibility("API 운영", MatchAssessments.ResponsibilityVerdict.DONE,
-                                List.of("Spring Boot 운영 경험"), "운영 지표를 추가해 보세요.")), List.of()
+                                List.of("Spring Boot 운영 경험"), "운영 지표를 추가해 보세요.")), List.of(),
+                        null, null, null
                 ));
 
         mockMvc.perform(post("/api/match/preview")

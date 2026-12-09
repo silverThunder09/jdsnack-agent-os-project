@@ -16,6 +16,9 @@ public record MatchPreviewResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) JdSections jdSections,
         @JsonInclude(JsonInclude.Include.NON_NULL) String headline,
         @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Responsibility> responsibilities,
-        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Preferred> preferred
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Preferred> preferred,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<MatchAssessments.Requirement> requirements,
+        @JsonInclude(JsonInclude.Include.NON_NULL) MatchExperience experience,
+        @JsonInclude(JsonInclude.Include.NON_NULL) MatchTechStack techStack
 ) {
 }

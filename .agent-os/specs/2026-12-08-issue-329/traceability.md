@@ -50,4 +50,9 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 
 ## T3 검증 결과
 
-아직 실행하지 않았습니다.
+- TC-09~TC-11 통과. `MatchExperienceTest`에서 경력 기간 중복, 서울 기준 재직 중, 양쪽 연차 경계와 판단 불가를 검증했습니다. `GeminiMatchPreviewProviderTest`와 `MatchPreviewFixtureModeControllerTest`에서 필수 요건 인용 검증, 기술 묶음 중복 제거, JPA ↔ MyBatis, fixture 반복 응답을 확인했습니다. `MatchTimeoutConfigurationTest`와 `AnalysisControllerTest`에서 기본·PostgreSQL 프로파일의 Gemini 제한 시간, 환경 변수 재정의, 매칭 시간 초과에도 첨삭 결과가 돌아오는 동작을 확인했습니다.
+- TC-03·TC-04 백엔드 회귀 통과. `AnalysisControllerTest`에서 구 JSON 이력의 저장값과 하위 호환, 새 필수 요건·경력·기술 스택 응답, 입력·결과 비저장과 `match-v2` 호출 메타데이터를 확인했습니다.
+- 전체 백엔드 `gradle.bat --offline --quiet --max-workers=2 test bootJar`에서 341개가 통과했습니다. PostgreSQL 16.15를 로컬로 띄워 `PostgresMigrationTest`까지 실행했으며 실패·건너뜀은 0개입니다. Windows에서 Gradle 래퍼의 기본 캐시 잠금 파일에 접근할 수 없어 동일 버전 Gradle과 임시 의존성 캐시를 사용했습니다.
+- TC-13과 TC-03의 Vitest 범위 통과. `JdSectionDetails.test.tsx`에서 미달·초과·판단 불가, 필수 요건과 검증된 근거, 기술 스택 세 묶음과 현재 결과·이력 Markdown의 순서를 확인했습니다. 관련 56개와 전체 98개, lint, 빌드가 통과했습니다. `npm run test:e2e -- --workers=1 --reporter=line`은 21개를 찾았고 Windows에서 `spawn EPERM`으로 워커 시작에 실패했습니다. Chromium 직접 실행도 플랫폼 채널 접근 오류로 종료됐습니다.
+- TC-12의 jq 검증으로 세 사이트 선택, 정상 응답, 창작 인용, 매칭 시간 초과 응답의 판정을 확인했습니다. `scripts/real-url-e2e-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. 실제 공고용 `.env`와 `GEMINI_API_KEY`가 없어 실제 분석 0/5회이며 AC-09는 미확인입니다. 따라서 사이트별 실제 응답 시간은 없습니다.
+- `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 엔진 접근 거부로 중단됐습니다. `scripts/smoke-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. fixture JAR와 Vite를 직접 띄워 양쪽 health, 프록시 인증, 텍스트·PDF·DOCX 분석 응답, 짧은 이력서 오류와 분석 이력 비저장을 확인했습니다.

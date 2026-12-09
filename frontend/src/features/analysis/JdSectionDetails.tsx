@@ -6,11 +6,17 @@ export function JdSectionDetails({ match, heading: Heading = 'h3' }: {
   heading?: 'h3' | 'h4'
 }) {
   if (!match) return null
-  const { lists, conditions } = jdSectionContent(match)
+  const { experienceText, lists, techGroups, conditions } = jdSectionContent(match)
+  const Subheading = Heading === 'h3' ? 'h4' : 'h5'
 
   return (
     <>
       {match.headline && <p className="match-detail__headline"><strong>{match.headline}</strong></p>}
+      {experienceText && (
+        <p className="match-detail__experience" role={match.experience?.warning ? 'status' : undefined}>
+          {experienceText}
+        </p>
+      )}
       {lists.map(({ label, items }) => (
         <section className="detail-card" key={label}>
           <Heading>{label}</Heading>
@@ -25,6 +31,15 @@ export function JdSectionDetails({ match, heading: Heading = 'h3' }: {
           </ul>
         </section>
       ))}
+      {techGroups.length > 0 && <section className="detail-card">
+        <Heading>기술 스택</Heading>
+        {techGroups.map(({ label, items }) => (
+          <div key={label}>
+            <Subheading>{label}</Subheading>
+            <ul>{items.map((item) => <li key={item}>{item}</li>)}</ul>
+          </div>
+        ))}
+      </section>}
       {conditions.length > 0 && <section className="detail-card">
         <Heading>기본 조건</Heading>
         <dl className="jd-conditions">

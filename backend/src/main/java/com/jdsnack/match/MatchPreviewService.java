@@ -1,5 +1,6 @@
 package com.jdsnack.match;
 
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.jdsnack.analysis.AnalysisExecutionVersion;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
@@ -168,7 +169,9 @@ public class MatchPreviewService {
                 matchedKeywords,
                 List.of(),
                 missingKeywords,
-                sections, assessments.headline(), assessments.responsibilities(), assessments.preferred()
+                sections, assessments.headline(), assessments.responsibilities(), assessments.preferred(),
+                assessments.requirements(), MatchExperience.compare(sections.basics().experience(), null),
+                MatchTechStack.compare(sections.techStack(), MissingNode.getInstance(), request.resumeSource().value())
         );
     }
 

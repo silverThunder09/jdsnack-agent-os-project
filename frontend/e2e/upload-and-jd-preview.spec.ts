@@ -317,13 +317,26 @@ for (const missingKeywords of [['Kubernetes'], []]) {
 }
 
 for (const historyResult of [false, true]) {
-  test(`항목 판정과 검증된 인용을 화면·Markdown·인쇄에 표시한다 (${historyResult ? '이력' : '현재 결과'})`, async ({ page }) => {
+  test(`TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (${historyResult ? '이력' : '현재 결과'})`, async ({ page }) => {
     const jdWithAssessments = {
       ...jdSections,
       responsibilities: assessments.responsibilities.map(({ item }) => item),
       preferred: assessments.preferred.map(({ item }) => item),
     }
-    const match = { ...assessments, jdSections: jdWithAssessments }
+    const warning = historyResult
+      ? '이력서에서 확인한 경력이 공고의 최대 경력 3년을 초과합니다.'
+      : '이력서에서 확인한 경력이 공고의 최소 경력 2년에 미달합니다.'
+    const match = {
+      ...assessments,
+      jdSections: jdWithAssessments,
+      requirements: [{ item: 'Java 개발 경험', status: 'MET', evidence: ['Java로 API를 개발했습니다.'] }],
+      experience: {
+        resumeMonths: historyResult ? 48 : 12,
+        requiredMinYears: 2, requiredMaxYears: 3,
+        status: historyResult ? 'ABOVE' : 'BELOW', warning,
+      },
+      techStack: { matched: ['Java'], similar: [{ jd: 'JPA', resume: 'MyBatis' }], missing: ['Kafka'] },
+    } satisfies Partial<MatchPreviewResult>
     await mockFixtureFlow(page, undefined, match)
     const history = { id: 'history-match', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z', jdLabel: '판정이 있는 공고' }
     if (historyResult) {
@@ -357,12 +370,23 @@ for (const historyResult of [false, true]) {
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
     await expect(result).not.toContainText(/합격 가능성/)
 
+    await expect(result.getByText(warning, { exact: true })).toHaveAttribute('role', 'status')
+    await expect(result.getByText('(충족)', { exact: true })).toBeVisible()
+    await expect(result.getByText('Java로 API를 개발했습니다.')).toBeVisible()
+    await expect(result.getByRole('heading', { name: '일치', exact: true })).toBeVisible()
+    await expect(result.getByRole('heading', { name: '비슷함', exact: true })).toBeVisible()
+    await expect(result.getByRole('heading', { name: '없음', exact: true })).toBeVisible()
+    await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
+
     const downloadEvent = page.waitForEvent('download')
     await result.getByRole('button', { name: '내보내기' }).click()
     const markdown = await readFile(await (await downloadEvent).path(), 'utf8')
     expect(markdown).toContain(assessments.headline)
     expect(markdown).toContain('- API 운영 (해 봤음)\n  > REST API를 운영했습니다.\n  - 운영 기간을 적어 보세요.')
     expect(markdown).toContain('### 우대사항\n- 테스트 자동화 (있음)\n  > 테스트를 자동화했습니다.')
+    expect(markdown).toContain(warning)
+    expect(markdown).toContain('- Java 개발 경험 (충족)\n  > Java로 API를 개발했습니다.')
+    expect(markdown).toContain('#### 일치\n- Java\n\n#### 비슷함\n- JPA ↔ MyBatis\n\n#### 없음\n- Kafka')
     expect(markdown).not.toMatch(/합격 가능성|%/)
 
     await page.emulateMedia({ media: 'print' })
@@ -370,8 +394,26 @@ for (const historyResult of [false, true]) {
     await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
     await expect(result.getByText('(일부)', { exact: true })).toBeVisible()
+    await expect(result.getByText(warning, { exact: true })).toBeVisible()
+    await expect(result.getByText('(충족)', { exact: true })).toBeVisible()
+    await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
   })
 }
+
+test('TC-13 경력을 판단할 수 없으면 경고 없이 결과와 인쇄에 상태를 표시한다', async ({ page }) => {
+  await mockFixtureFlow(page, undefined, {
+    experience: { resumeMonths: null, requiredMinYears: 2, requiredMaxYears: null, status: 'UNKNOWN', warning: null },
+  })
+  await page.goto('/')
+  await pasteJdAndUpload(page)
+  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+
+  const result = page.getByRole('region', { name: '분석 결과' })
+  await expect(result.getByText('경력 조건 판단 불가')).toBeVisible()
+  await expect(result).not.toContainText(/경력이 공고의.*(?:미달|초과)/)
+  await page.emulateMedia({ media: 'print' })
+  await expect(result.getByText('경력 조건 판단 불가')).toBeVisible()
+})
 
 test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다', async ({ page }) => {
   await mockFixtureFlow(page)
