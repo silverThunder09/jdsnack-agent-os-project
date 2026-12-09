@@ -50,7 +50,6 @@ python3 scripts/check-ai-readiness.py
 ./scripts/pr-feedback-detector-test.sh
 ./scripts/notify-needs-human-test.sh
 ./scripts/backends-contract-test.sh
-./scripts/open-issue-work-dispatcher-test.sh
 ./scripts/pr-contract-test-test.sh
 ./scripts/publish-codex-branch-test.sh
 ./scripts/create-codex-worktree-test.sh
@@ -59,7 +58,7 @@ python3 scripts/autonomous_spec_loop.py validate
 ./scripts/autonomous-spec-loop-test.sh
 
 legacy_pattern='gemini-api-key|API Key 설정|API Key 입력|GeminiService|AI_SERVICE_ERROR|INVALID_API_KEY|tests\.md|testing\.md|jdsnack-agent-os-main\.zip'
-if grep -R --exclude-dir=node_modules --exclude-dir=build --exclude-dir=.gradle -n -E "$legacy_pattern" AGENTS.md README.md config.yml .agent-os docs backend frontend; then
+if grep -R --exclude-dir=node_modules --exclude-dir=build --exclude-dir=.gradle -n -E "$legacy_pattern" AGENTS.md README.md .agent-os docs backend frontend; then
   echo "Legacy MVP reference found. Keep phase 1 no-key docs clean."
   exit 1
 fi

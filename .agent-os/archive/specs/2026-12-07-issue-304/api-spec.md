@@ -1,6 +1,6 @@
 # 분석 화면 단순화 API 계약
 
-이 문서는 변경되는 계약을 정의합니다. 인증, 응답 봉투, 입력 제한, 한도, 무저장과 이력 API의 공통 규칙은 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)을 따릅니다.
+이 문서는 변경되는 계약을 정의합니다. 인증, 응답 봉투, 입력 제한, 한도, 무저장과 이력 API의 공통 규칙은 [분석 API 계약](../../../../docs/architecture/analysis-api-spec.md)을 따릅니다.
 
 ## 분석 제출
 
@@ -31,4 +31,4 @@
 ## 이전 이력과 관리자 조회
 
 - `GET /api/analysis-histories`와 `GET /api/analysis-histories/{historyId}`는 소유자 조회 계약을 유지합니다. 진단·매칭 JSON은 지원하는 필드만 응답에 포함합니다. 미지원 ATS·키워드·품질 필드가 있는 저장 JSON도 수정 없이 읽을 수 있습니다. 사용자 분석 응답의 점수는 JD 적합도 계약을 따릅니다.
-- `/api/admin/ai-usage/{summary,daily,calls}`의 비용과 로그 조회는 [관리자 API 계약](../../archive/specs/2026-12-03-ai-cost-admin-dashboard/api-spec.md)을 따릅니다. 비로그인은 401 `AUTHENTICATION_REQUIRED`, 일반 사용자는 403 `ADMIN_FORBIDDEN`을 받습니다. 현재 스키마와 조회 API에는 품질 평가 데이터 경로가 없습니다. 품질 평가 빈 상태는 기존 관리자 요약·일별 조회에 성공한 화면에서 표시합니다.
+- `/api/admin/ai-usage/{summary,daily,calls}`의 비용과 로그 조회는 [관리자 API 계약](../2026-12-03-ai-cost-admin-dashboard/api-spec.md)을 따릅니다. 비로그인은 401 `AUTHENTICATION_REQUIRED`, 일반 사용자는 403 `ADMIN_FORBIDDEN`을 받습니다. 현재 스키마와 조회 API에는 품질 평가 데이터 경로가 없습니다. 품질 평가 빈 상태는 기존 관리자 요약·일별 조회에 성공한 화면에서 표시합니다.

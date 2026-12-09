@@ -53,8 +53,7 @@ CI 실패는 base 브랜치 보호 규칙의 required status check와 일치하�
 - 이벤트 workflow는 감지 결과를 요약만 하고 Codex를 실행하지 않습니다. self-hosted runner 서비스 안에서는 Codex가 띄우는 git·빌드 하위 프로세스가 시작되지 않기 때문입니다(Windows 0xc0000142, 2026-12-09 #401). `리뷰 반려` Issue 수정은 [루프 워커](loop-worker.md)가 담당합니다([PR 자동화 루프](pr-automation-loop.md)).
 - Windows self-hosted workflow는 PowerShell에서 `jq.exe`를 찾고 그 경로를 `GITHUB_PATH`에 추가한 뒤 Git Bash를 시작합니다. runner의 Chocolatey 경로가 Git Bash의 기본 `PATH`에 빠져 감지와 자동수리가 중단되지 않도록 합니다.
 - 임의 사용자가 로컬 runner에서 코드를 실행하지 못하도록 이슈·댓글·리뷰 이벤트는 `OWNER`, `MEMBER`, `COLLABORATOR` 작성자만 통과합니다.
-- 현재 열린 이슈를 일괄 확인하려면 `scripts/open-issue-work-dispatcher.sh`를 한 번 실행하거나 `PR Feedback Detector` workflow를 `workflow_dispatch`로 실행합니다. `needs-human`·중복·미지원 이슈는 후보에서 제외합니다. 특정 이슈 이벤트는 `--branch codex/<branch>`로 해당 브랜치 하나만 처리합니다.
-- `open-issue-work-dispatcher.sh --apply`는 수동 실행용으로 남아 있으며 workflow는 호출하지 않습니다.
+- 열린 이슈에서 다음 작업을 고르는 일은 [루프 워커](loop-worker.md)의 Actions 디스패처(`scripts/loop-dispatcher.sh`)가 맡습니다. 특정 브랜치 하나만 감지하려면 `--branch codex/<branch>`를 넘깁니다.
 - Codex가 push 오류를 설명만 하고 성공 종료할 수 있으므로, runner가 push를 최대 3회 재시도하고 원격 SHA를 검증합니다. 그래도 실패하면 workflow는 성공으로 표시하지 않고 `needs_human`으로 중단합니다. job에는 30분 timeout이 있어 무한 대기를 방지합니다.
 - 감지기는 GitHub 상태만 읽습니다. 코드 수정, 강제 push, PR 생성, 머지는 호출기가 별도 권한으로 수행합니다.
 - `needs_human`은 자동으로 실패를 숨기지 않고 인증·권한·외부 상태 문제를 사람에게 올립니다. [Needs-human Discord 알림](needs-human-alerts.md)이 설정돼 있으면 발생원·브랜치·사유·링크만 한 번 전송합니다.

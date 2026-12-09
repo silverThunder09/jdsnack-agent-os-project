@@ -189,7 +189,7 @@
       "title": "[Feature] 분석 화면 단순화: ATS 점수·키워드 분석·AI 품질 카드·항목 선택 단계 제거",
       "priority": 0,
       "status": "completed",
-      "spec_path": ".agent-os/specs/2026-12-07-issue-304",
+      "spec_path": ".agent-os/archive/specs/2026-12-07-issue-304",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 304
