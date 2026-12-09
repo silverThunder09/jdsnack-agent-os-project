@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Contract test for scripts/real-url-e2e.sh against a local mock /api/jd/fetch.
+# Contract test for scripts/real-url-e2e.sh against local mock APIs.
 # It never reaches real job boards or Gemini.
 
 set -euo pipefail
@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
             return
-        request = json.loads(self.rfile.read(length) or b"{}")
+        request = json.loads((self.rfile.read(length) or b"{}").decode("utf-8"))
         url = request.get("jdUrl", "")
         body = RESPONSES.get(url)
         status = 200
@@ -145,7 +145,25 @@ cat >"$TMP_DIR/analysis.json" <<'JSON'
   {"id":"later","url":"https://example.test/unknown","sourceSite":"wanted"}
 ]
 JSON
-bash "$SCRIPT" --analysis --base-url "$BASE_URL" --cases "$TMP_DIR/analysis.json" --report "$TMP_DIR/analysis.md" \
+
+# Require a file upload even on systems that preserve UTF-8 in command arguments.
+mkdir -p "$TMP_DIR/bin"
+cat >"$TMP_DIR/bin/curl" <<'BASH'
+#!/usr/bin/env bash
+if [[ "${!#}" == */api/analysis ]]; then
+    args=("$@")
+    for ((i = 0; i + 1 < ${#args[@]}; i++)); do
+        if [[ "${args[i]}" == --data-binary && "${args[i+1]}" == @* && -s "${args[i+1]#@}" ]]; then
+            exec "$REAL_CURL" "$@"
+        fi
+    done
+    exit 1
+fi
+exec "$REAL_CURL" "$@"
+BASH
+chmod +x "$TMP_DIR/bin/curl"
+REAL_CURL="$(command -v curl)" PATH="$TMP_DIR/bin:$PATH" \
+    bash "$SCRIPT" --analysis --base-url "$BASE_URL" --cases "$TMP_DIR/analysis.json" --report "$TMP_DIR/analysis.md" \
     >"$TMP_DIR/analysis.out" 2>&1 || { tail -n 20 "$TMP_DIR/analysis.out" >&2; fail "five valid analyses must pass"; }
 [ "$(grep -Ec '^\| [1-5] \| .* \| [0-9.]+ \| PASS \|$' "$TMP_DIR/analysis.md")" -eq 5 ] \
     || fail "report must include five successful analyses and timings"

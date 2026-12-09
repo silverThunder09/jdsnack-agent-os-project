@@ -204,8 +204,9 @@ done
 printf '\n%s of %s cases failed.\n' "$failures" "$case_count" >>"$summary"
 
 run_analyses() {
-    local resume payload response outcome http_status seconds run index id site url detail
-    resume="$(cat <<'RESUME'
+    local resume_file="$WORK_DIR/resume.txt" payload="$WORK_DIR/analysis-request.json" upload_path
+    local response outcome http_status seconds run index id site url detail
+    cat >"$resume_file" <<'RESUME'
 백엔드 개발자
 서비스 개발팀 (2021.03 ~ 2024.02)
 Java와 Spring Boot로 REST API를 설계하고 운영했습니다.
@@ -215,20 +216,26 @@ Docker와 AWS에서 서비스를 배포하고 GitHub Actions로 CI/CD를 자동�
 JUnit으로 회귀 테스트를 작성하고 팀 코드 리뷰로 API 변경을 검증했습니다.
 로그와 모니터링 지표를 분석해 운영 장애의 원인을 찾아 대응했습니다.
 RESUME
-)"
+    upload_path="$payload"
+    # Native Windows curl needs a filesystem path after @, including for Git Bash's /tmp.
+    if command -v cygpath >/dev/null 2>&1; then
+        upload_path="$(cygpath -m "$payload")"
+    fi
     printf '\n## JD match analysis (TC-12)\n\n| run | case | site | seconds | result |\n|---|---|---|---|---|\n' >>"$summary"
     for run in 1 2 3 4 5; do
         index=$(((run - 1) % case_count))
         IFS=$'\t' read -r id site url < <(jq -br ".[$index] | [.id, .sourceSite, .url] | @tsv" "$CASES_FILE")
-        payload="$(jq -c --arg resume "$resume" --arg url "$url" \
-            '{resumeText: $resume, jdText: .data.jdText, jdUrl: $url}' "$WORK_DIR/response-$index.json")"
+        jq -bc --rawfile resume "$resume_file" --arg url "$url" \
+            '{resumeText: ($resume | rtrimstr("\n")), jdText: .data.jdText, jdUrl: $url}' \
+            "$WORK_DIR/response-$index.json" >"$payload"
         response="$WORK_DIR/analysis-$run.json"
         outcome="$(curl -sS -o "$response" -w '%{http_code} %{time_total}' --max-time "$REQUEST_TIMEOUT" \
-            -b "$COOKIE_JAR" -H 'Content-Type: application/json' -X POST --data "$payload" \
+            -b "$COOKIE_JAR" -H 'Content-Type: application/json' -X POST --data-binary "@$upload_path" \
             "$BASE_URL/api/analysis" 2>/dev/null)" || true
         read -r http_status seconds <<<"$outcome"
-        detail="$(jq -br --arg resume "$resume" --arg status "$http_status" '
-            .data.match.result as $m
+        detail="$(jq -br --slurpfile request "$payload" --arg status "$http_status" '
+            $request[0].resumeText as $resume
+            | .data.match.result as $m
             | if $status != "200" or .success != true or .data.match.error != null or $m == null then
                 "FAIL (http \($status) \(.data.match.error.code // .error.code // "missing match"))"
               elif ($m.jdSections.source | IN("HEADING", "MIXED", "AI") | not)

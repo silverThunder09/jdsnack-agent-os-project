@@ -65,5 +65,7 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
   | 4 | wanted-text | wanted | 18.13 | PASS |
   | 5 | saramin-text | saramin | 43.07 | PASS |
 
-- 실행 조건: 케이스 파일의 사람인 공고(rec_idx=55162648)가 마감돼 404여서 살아 있는 공고(rec_idx=55545937)를 임시 케이스 파일로 썼습니다. Windows Git Bash의 curl이 `--data "$payload"` 인자의 한글 UTF-8을 깨뜨려 분석 요청이 `400 INVALID_REQUEST`로 끝났습니다. 그래서 저장소 밖 사본에서 페이로드를 파일로 쓰고 `--data-binary @파일`로 보내도록 바꿔 실행했습니다. 백엔드 코드는 그대로입니다. 케이스 URL 갱신과 `--data-binary`는 후속 하네스 수정으로 반영합니다.
+- 위 실호출에서는 기본 사람인 공고(rec_idx=55162648)가 마감돼 임시 케이스 파일의 공고(rec_idx=55545937)를 사용했습니다. Windows Git Bash에서 `curl --data`로 전송한 한국어 요청이 `400 INVALID_REQUEST`로 끝나, 당시에는 스크립트 사본에서 `--data-binary @파일`로 실호출을 마쳤습니다.
+- #427에서 저장소 스크립트도 임시 UTF-8 JSON 파일을 `curl --data-binary`로 전송하도록 수정했습니다. Windows `jq`·`curl`과 로컬 mock으로 한국어 원문을 담은 5회 요청이 통과하고 조작된 인용과 시간 초과 응답은 실패하는 것을 확인했습니다. Git Bash가 Win32 오류 5로 시작되지 않았고 워커에 Gemini 키가 없어 수정본의 AC-09 실호출은 재실행하지 못했습니다. 마감된 공고는 `--cases`에 유효한 공고를 넣어 대체합니다.
+- AC-06~AC-08은 TC-09~TC-11과 TC-13의 Vitest 확인 결과를 반영했습니다. #427에서 PostgreSQL 마이그레이션을 포함한 백엔드 테스트 341개와 `bootJar`, Vitest 98개, 프런트 lint·빌드가 통과했습니다. TC-13의 Playwright는 `spawn EPERM`으로 브라우저·인쇄 검증을 완료하지 못했습니다.
 - `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 엔진 접근 거부로 중단됐습니다. `scripts/smoke-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. fixture JAR와 Vite를 직접 띄워 양쪽 health, 프록시 인증, 텍스트·PDF·DOCX 분석 응답, 짧은 이력서 오류와 분석 이력 비저장을 확인했습니다.
