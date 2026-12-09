@@ -54,5 +54,16 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 - TC-03·TC-04 백엔드 회귀 통과. `AnalysisControllerTest`에서 구 JSON 이력의 저장값과 하위 호환, 새 필수 요건·경력·기술 스택 응답, 입력·결과 비저장과 `match-v2` 호출 메타데이터를 확인했습니다.
 - 전체 백엔드 `gradle.bat --offline --quiet --max-workers=2 test bootJar`에서 341개가 통과했습니다. PostgreSQL 16.15를 로컬로 띄워 `PostgresMigrationTest`까지 실행했으며 실패·건너뜀은 0개입니다. Windows에서 Gradle 래퍼의 기본 캐시 잠금 파일에 접근할 수 없어 동일 버전 Gradle과 임시 의존성 캐시를 사용했습니다.
 - TC-13과 TC-03의 Vitest 범위 통과. `JdSectionDetails.test.tsx`에서 미달·초과·판단 불가, 필수 요건과 검증된 근거, 기술 스택 세 묶음과 현재 결과·이력 Markdown의 순서를 확인했습니다. 관련 56개와 전체 98개, lint, 빌드가 통과했습니다. `npm run test:e2e -- --workers=1 --reporter=line`은 21개를 찾았고 Windows에서 `spawn EPERM`으로 워커 시작에 실패했습니다. Chromium 직접 실행도 플랫폼 채널 접근 오류로 종료됐습니다.
-- TC-12의 jq 검증으로 세 사이트 선택, 정상 응답, 창작 인용, 매칭 시간 초과 응답의 판정을 확인했습니다. `scripts/real-url-e2e-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. 실제 공고용 `.env`와 `GEMINI_API_KEY`가 없어 실제 분석 0/5회이며 AC-09는 미확인입니다. 따라서 사이트별 실제 응답 시간은 없습니다.
+- TC-12의 jq 검증으로 세 사이트 선택, 정상 응답, 창작 인용, 매칭 시간 초과 응답의 판정을 확인했습니다. `scripts/real-url-e2e-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. 워커 실행 시점에는 실제 공고용 `.env`와 `GEMINI_API_KEY`가 없어 실제 분석을 하지 못했습니다.
+- AC-09/TC-12 실호출은 PR 게시 후 개발자 PC에서 실행했습니다(2026-12-10 KST, PR head c59ca5a, 개발자 PC `.env`의 Gemini 키, 백엔드 루프백 18080). 공고 가져오기 3/3, 분석 5/5 PASS, 시간 초과 0회입니다. 공고 가져오기는 원티드 static-html 972자, 사람인 image-ocr 2178자, 잡코리아 image-ocr 1432자입니다. 각 분석의 섹션 분리·주요업무 판정·인용 부분 문자열 검사는 스크립트 판정으로 통과했습니다.
+
+  | 실행 | 케이스 | 사이트 | 응답 시간(초) | 판정 |
+  |---|---|---|---|---|
+  | 1 | wanted-text | wanted | 14.48 | PASS |
+  | 2 | saramin-text | saramin | 31.74 | PASS |
+  | 3 | jobkorea-detail | jobkorea | 28.12 | PASS |
+  | 4 | wanted-text | wanted | 18.13 | PASS |
+  | 5 | saramin-text | saramin | 43.07 | PASS |
+
+- 실행 조건: 케이스 파일의 사람인 공고(rec_idx=55162648)가 마감돼 404여서 살아 있는 공고(rec_idx=55545937)를 임시 케이스 파일로 썼습니다. Windows Git Bash의 curl이 `--data "$payload"` 인자의 한글 UTF-8을 깨뜨려 분석 요청이 `400 INVALID_REQUEST`로 끝났습니다. 그래서 저장소 밖 사본에서 페이로드를 파일로 쓰고 `--data-binary @파일`로 보내도록 바꿔 실행했습니다. 백엔드 코드는 그대로입니다. 케이스 URL 갱신과 `--data-binary`는 후속 하네스 수정으로 반영합니다.
 - `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 엔진 접근 거부로 중단됐습니다. `scripts/smoke-test.sh`는 Git Bash의 Win32 오류 5로 시작하지 못했습니다. fixture JAR와 Vite를 직접 띄워 양쪽 health, 프록시 인증, 텍스트·PDF·DOCX 분석 응답, 짧은 이력서 오류와 분석 이력 비저장을 확인했습니다.
