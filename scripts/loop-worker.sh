@@ -380,7 +380,7 @@ finish_failed_item() {
     main_merge_conflict) headline="main 변경과 충돌 (종료 코드 $exit_code)" ;;
     main_validation_failed) headline="main 반영 후 테스트 실패 (종료 코드 $exit_code)" ;;
     no_branch_published)
-      no_action_reason="$(grep -o '"status":"no_action","reason":"[^"]*"' "$log_file" | tail -n 1 | sed 's/.*"reason":"//; s/"$//' || true)"
+      no_action_reason="$(grep -ao '"status":"no_action","reason":"[^"]*"' "$log_file" | tail -n 1 | sed 's/.*"reason":"//; s/"$//' || true)"
       headline="실패: 브랜치를 게시하지 못함 (실행기 결과: ${no_action_reason:-알 수 없음})" ;;
     *)
       outcome="$(classify_failure "$log_file")"
@@ -541,7 +541,7 @@ wait "$HEARTBEAT_PID" 2>/dev/null || true
 HEARTBEAT_PID=""
 
 elapsed=$(( ($(date -u +%s) - started) / 60 ))
-published="$(grep -o 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
+published="$(grep -ao 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
 if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; }; then
   # A ticket or bug run that ends without publishing a branch did not finish
   # the work (for example the executor answered no_action). Marking it done

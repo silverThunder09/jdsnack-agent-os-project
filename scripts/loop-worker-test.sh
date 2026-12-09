@@ -53,6 +53,10 @@ case "${EXECUTOR_MODE:-ok}" in
     exit 2 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
   no_action) echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0 ;;
+  binary_log)
+    # Windows tools print console code-page bytes that are not UTF-8.
+    printf 'Docker \xb5\xa5\xc0\xcc\xc5\xcd \xff\x00 error\n'
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   lock_check)
     if [ -d "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock" ]; then
       echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0
@@ -130,6 +134,12 @@ run_worker
 status_of 30 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'repair status must link the PR'
 grep -q 'issue_title=리뷰 반려: codex/current-T1' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair title must reach executor'
 grep -q '"status":"dispatch_repair"' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair decision must reach executor'
+
+# 2c. A log with non-UTF-8 bytes still finds the published branch.
+set_state "{\"issues\":[$(ticket_issue 130 '["loop:queued"]')],$branch_commits}"
+EXECUTOR_MODE=binary_log run_worker
+[ "$(labels_of 130)" = '["loop:done"]' ] || fail "binary log labels: $(labels_of 130)"
+status_of 130 | grep -q '브랜치: `codex/current-T1`' || fail 'binary log must still report the published branch'
 
 # 3. Failure: failed + needs-human, retained clone reported.
 set_state "{\"issues\":[$(ticket_issue 101 '["loop:queued"]')]}"
