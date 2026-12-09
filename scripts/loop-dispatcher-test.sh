@@ -75,6 +75,15 @@ marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
 [ "$(jq -r '.kind + " " + .key' <<<"$marker")" = 'repair repair:27' ] || fail 'repair marker kind and key'
 [ "$(jq -r '.decision.status + " " + .decision.branch' <<<"$marker")" = 'dispatch_repair codex/current-T1' ] || fail 'repair marker decision'
 
+# 2c. A ticket already merged (branch deleted, plan.md not updated) is not queued again.
+set_state '{"issues":[],"pulls":[{"number":400,"head":"codex/current-T1","state":"closed","merged_at":"2026-12-09T07:49:00Z"}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'merged ticket exit code'
+grep -q '"reason":"ticket_already_merged"' "$TEST_ROOT/out" || fail 'merged ticket must not be queued'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'merged ticket created an item'
+set_state '{"issues":[],"pulls":[{"number":398,"head":"codex/current-T1","state":"closed","merged_at":null}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'closed unmerged ticket exit code'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'a closed but unmerged ticket PR must not block the ticket'
+
 # 3. A bug with a published branch is skipped; the active Spec ticket is queued as a new item issue.
 set_state '{"branches":["codex/issue-20"],"issues":[
   {"number":20,"title":"[Bug] crash","body":"","labels":["codex-auto"],"state":"open","author":"silverThunder09"}
