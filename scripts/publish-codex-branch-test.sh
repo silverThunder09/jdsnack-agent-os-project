@@ -277,5 +277,7 @@ assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/rem
 expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat --no-daemon test; exit \$LASTEXITCODE"
 assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
 assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'WSL bash gradlew not used on Windows'
+grep -q "^-NoProfile -NonInteractive -Command \$p = 'C:'; Get-CimInstance Win32_Process .*Stop-Process" "$WINDOWS_BUILD_LOG" \
+    || { cat "$WINDOWS_BUILD_LOG" >&2; echo 'leftover work copy processes must be stopped before Windows validation' >&2; exit 1; }
 
 printf 'Codex branch publish tests passed\n'
