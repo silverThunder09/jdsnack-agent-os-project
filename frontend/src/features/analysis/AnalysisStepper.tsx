@@ -12,10 +12,8 @@ export function AnalysisStepper({ currentStep, isStepDone, canSelectStep, onSele
   const current = ANALYSIS_FLOW_STEPS.find((item) => item.step === currentStep)
   return (
     <nav className="analysis-stepper" aria-label="분석 단계">
-      <p className="analysis-stepper__status" aria-live="polite">
-        <span className="analysis-stepper__count">{currentStep} / {ANALYSIS_FLOW_STEPS.length}단계</span>
-        <span className="sr-only"> 현재 단계: </span>
-        <span className="analysis-stepper__current">{current?.label}</span>
+      <p className="sr-only" aria-live="polite">
+        {currentStep} / {ANALYSIS_FLOW_STEPS.length}단계, 현재 단계 {current?.label}
       </p>
       <ol className="analysis-stepper__list">
         {ANALYSIS_FLOW_STEPS.map(({ step, label }) => {

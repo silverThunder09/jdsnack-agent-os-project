@@ -8,11 +8,15 @@ W4의 `match.result` 필드와 구 응답 호환 규칙은 [완료된 #329 API �
 
 ## 공고 가져오기 응답 확장
 
-`POST /api/jd/fetch` 성공 응답의 `data.sectionCounts`에 `{ responsibilities, requirements, preferred, techStack }`를 추가합니다. 각 값은 가져온 `jdText`를 #329의 제목 규칙으로 나눈 항목 수(0 이상의 정수)입니다. 기존 요청 형식, 가져오기 실패 처리와 AI 보완 호출 조건을 유지합니다. W3는 이 응답이 오면 별도 분석 요청 없이 개수를 표시하며, 구 응답에서 필드가 생략되면 개수 영역을 숨깁니다. 이후 분석에서 AI가 섹션을 보완하면 W4는 분석 응답의 값을 사용합니다.
+`POST /api/jd/fetch` 성공 응답의 `data.sectionCounts`에 `{ responsibilities, requirements, preferred, techStack }`를 추가합니다. 각 값은 최종 `jdText`를 #329의 제목 규칙으로 나눈 항목 수입니다. 중복을 제거한 뒤 섹션별 최대 10개이며 찾지 못한 섹션은 0입니다. HTML과 OCR 응답에 같은 규칙을 적용하고 개수 산출에는 AI를 호출하지 않습니다. 기존 요청 형식과 가져오기 실패 처리를 유지합니다. W3는 이 응답이 오면 별도 분석 요청 없이 개수를 표시하며, 구 응답에서 필드가 생략되면 개수 영역을 숨깁니다. 이후 분석에서 AI가 섹션을 보완하면 W4는 분석 응답의 값을 사용합니다.
+
+## 이력서 파일 확인 응답 확장
+
+`POST /api/analysis/resume-file-check` 성공 응답에서 `data.status`가 `READY`이면 기존 검증에 쓴 본문의 글자 수를 `data.textLength`로 반환합니다. `LOW_EXTRACTABLE_TEXT` 응답은 상태만 반환합니다. 구 응답으로 파일 읽기에 성공하면 W3에 파일 크기와 읽기 성공 상태를 표시합니다. 인증·입력 제한·오류·무저장 규칙은 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md#업로드-파일-확인)을 따릅니다.
 
 ## 기존 계약 재사용
 
-- 분석 제출, 파일 확인, 문장 첨삭 결과는 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)을 그대로 사용합니다. 새 프론트도 `options`를 보내지 않습니다.
+- 분석 제출과 문장 첨삭 결과는 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)을 사용합니다. 프론트는 분석 요청에 `options`를 보내지 않습니다. W3에서 면접 예상 질문을 선택하면 분석 응답의 이력서 본문과 입력 공고, 가능한 분석 근거로 질문 생성 API를 한 번 호출합니다. 분석 요청이 실패하거나 사용할 이력서 본문이 없으면 질문을 요청하지 않습니다.
 - 면접 예상 질문은 [모의 면접 API 계약](../../../docs/architecture/interview-api-spec.md)의 `POST /api/interview/preview`와 `evidence`를 사용합니다. 확인된 주요업무 연결이 있으면 해당 업무를 표시하고, 그 외에는 응답의 근거 유형과 본문을 사용합니다.
 - 일일 한도 값과 남은 횟수는 서버에서 받은 값만 표시합니다. 현재 계약은 한도 도달 응답에서만 `limit`·`remaining`을 반환하므로, 값이 없으면 해당 문구를 숨깁니다.
 

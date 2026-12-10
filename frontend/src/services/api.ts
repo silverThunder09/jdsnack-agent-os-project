@@ -16,6 +16,7 @@ import type {
   InterviewPreviewResult,
   JdFetchOutcome,
   JdFetchResult,
+  ResumeFileCheckResult,
   MatchPreviewOutcome,
   MatchPreviewRequest,
   MatchPreviewResult,
@@ -127,7 +128,7 @@ export async function generateCoverLetter(request: CoverLetterRequest): Promise<
   throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 
-export async function checkResumeFile(file: File, signal: AbortSignal): Promise<'READY' | 'LOW_EXTRACTABLE_TEXT'> {
+export async function checkResumeFile(file: File, signal: AbortSignal): Promise<ResumeFileCheckResult> {
   const body = new FormData()
   body.append('resumeFile', file)
 
@@ -139,9 +140,11 @@ export async function checkResumeFile(file: File, signal: AbortSignal): Promise<
   } catch {
     throw new NetworkError()
   }
-  const payload = await parseJson<{ status: string }>(response)
+  const payload = await parseJson<ResumeFileCheckResult>(response)
   const status = payload?.data?.status
-  if (response.ok && payload?.success && (status === 'READY' || status === 'LOW_EXTRACTABLE_TEXT')) return status
+  if (response.ok && payload?.success && payload.data && (status === 'READY' || status === 'LOW_EXTRACTABLE_TEXT')) {
+    return payload.data
+  }
   throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 

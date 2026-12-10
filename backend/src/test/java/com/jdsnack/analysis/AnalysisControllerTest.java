@@ -215,14 +215,20 @@ class AnalysisControllerTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void checksActualExtractedTextLengthAndReturnsStatusOnly(boolean pdf) throws Exception {
+    void checksActualExtractedTextLengthWithoutReturningText(boolean pdf) throws Exception {
+        // AC-05 / TC-05: 읽기 성공에는 글자 수만 추가하고 부족한 경우에는 상태만 반환한다.
         for (int length : new int[]{0, 49, 50}) {
             var file = resumeFile(pdf, "a".repeat(length));
-            mockMvc.perform(multipart(FILE_CHECK_PATH).file(file).session(session))
+            var result = mockMvc.perform(multipart(FILE_CHECK_PATH).file(file).session(session))
                     .andExpect(status().isOk())
                     .andExpect(header().string("Cache-Control", "no-store"))
-                    .andExpect(jsonPath("$.data", aMapWithSize(1)))
+                    .andExpect(jsonPath("$.data", aMapWithSize(length < 50 ? 1 : 2)))
                     .andExpect(jsonPath("$.data.status").value(length < 50 ? "LOW_EXTRACTABLE_TEXT" : "READY"));
+            if (length < 50) {
+                result.andExpect(jsonPath("$.data.textLength").doesNotHaveJsonPath());
+            } else {
+                result.andExpect(jsonPath("$.data.textLength").value(length));
+            }
         }
         assertUnusedAnalysis();
     }

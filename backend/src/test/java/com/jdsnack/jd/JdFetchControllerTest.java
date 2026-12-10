@@ -28,13 +28,15 @@ class JdFetchControllerTest {
 
     @Test
     void validRequestReturnsFetchedJdContent() throws Exception {
+        // AC-05 / TC-05: 기존 필드와 네 개수를 같은 응답에 담는다.
         given(jdFetchService.fetch(any()))
                 .willReturn(new JdFetchResponse(
                         "Spring Boot 기반 REST API 개발과 운영 경험이 필요합니다. 테스트 자동화와 배포 경험이 있으면 좋습니다.",
                         "https://example.com/jobs/backend",
                         "Backend Engineer",
                         "static-html",
-                        "saramin"
+                        "saramin",
+                        new JdFetchResponse.SectionCounts(2, 0, 1, 3)
                 ));
 
         mockMvc.perform(post("/api/jd/fetch")
@@ -49,7 +51,11 @@ class JdFetchControllerTest {
                 .andExpect(jsonPath("$.data.sourceUrl").value("https://example.com/jobs/backend"))
                 .andExpect(jsonPath("$.data.title").value("Backend Engineer"))
                 .andExpect(jsonPath("$.data.fetchMode").value("static-html"))
-                .andExpect(jsonPath("$.data.sourceSite").value("saramin"));
+                .andExpect(jsonPath("$.data.sourceSite").value("saramin"))
+                .andExpect(jsonPath("$.data.sectionCounts.responsibilities").value(2))
+                .andExpect(jsonPath("$.data.sectionCounts.requirements").value(0))
+                .andExpect(jsonPath("$.data.sectionCounts.preferred").value(1))
+                .andExpect(jsonPath("$.data.sectionCounts.techStack").value(3));
     }
 
     @Test

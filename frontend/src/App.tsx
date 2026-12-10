@@ -56,6 +56,13 @@ function syncViewPath(view: AppView): void {
   }
 }
 
+function getInterviewContext(match: AnalysisResult['match'] | undefined): InterviewAnalysisContext | undefined {
+  const result = match?.result
+  if (result && (result.gaps.length > 0 || result.missingKeywords.length > 0)) {
+    return { gaps: result.gaps, missingKeywords: result.missingKeywords }
+  }
+}
+
 function AuthenticatedApp() {
   const { user } = useAuthGate()
   const [currentView, setCurrentView] = useState<AppView>(initialView)
@@ -67,6 +74,7 @@ function AuthenticatedApp() {
   const [resumeInputTab, setResumeInputTab] = useState<ResumeInputTab>('file')
   const [resumeText, setResumeText] = useState('')
   const [resumeFile, setResumeFile] = useState<File | null>(null)
+  const [includeInterview, setIncludeInterview] = useState(false)
   const { fileCheck, checkFile } = useResumeFileCheck()
   const [isDragging, setIsDragging] = useState(false)
   const [formError, setFormError] = useState('')
@@ -75,19 +83,17 @@ function AuthenticatedApp() {
 
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
   const [analysisJdText, setAnalysisJdText] = useState('')
-  const { fetchJd, isFetchingJd, jdFetchState } = useMatchPreview()
-  const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview } = useInterviewPreview()
+  const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useMatchPreview()
+  const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview, resetResult: resetInterviewResult } = useInterviewPreview()
   const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
   const { reset: resetAnalysisProgress, start: startAnalysisProgress, state: analysisProgress, updateTask: updateAnalysisTask } = useAnalysisProgress()
   const analysisRunStarted = useRef(false)
 
+  useEffect(() => () => { analysisRunStarted.current = false }, [])
+
   const trimmedJd = jdText.trim()
   const hasResumeSource = Boolean(analysisResult?.resumeText)
-  const matchForInterview = analysisResult?.match?.result
-  const interviewAnalysisContext: InterviewAnalysisContext | undefined =
-    matchForInterview && (matchForInterview.gaps.length > 0 || matchForInterview.missingKeywords.length > 0)
-      ? { gaps: matchForInterview.gaps, missingKeywords: matchForInterview.missingKeywords }
-      : undefined
+  const interviewAnalysisContext = getInterviewContext(analysisResult?.match)
   const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
     const task = analysisProgress.tasks[key]
     if (task?.status === 'failed' || task?.status === 'skipped') {
@@ -105,6 +111,8 @@ function AuthenticatedApp() {
     resumeText: resumeInputTab === 'text' ? resumeText : '',
   })
   const isCheckingResumeFile = resumeInputTab === 'file' && fileCheck.status === 'checking'
+  const isResumeFileReady = fileCheck.status === 'ready'
+  const resumeFileTextLength = fileCheck.status === 'ready' ? fileCheck.textLength : undefined
   if (resumeInputTab === 'file' && fileCheck.message) readiness.resume = fileCheck.message
 
   useEffect(() => {
@@ -124,9 +132,11 @@ function AuthenticatedApp() {
   const handleResetInput = () => {
     setJdText('')
     setJdUrl('')
+    resetJdFetchState()
     setResumeText('')
     setFile(null)
     setResumeInputTab('file')
+    setIncludeInterview(false)
     setFormError('')
     setInputStep(1)
   }
@@ -161,9 +171,20 @@ function AuthenticatedApp() {
     URL.revokeObjectURL(url)
   }
 
-  const handleJdUrlChange = (value: string) => { setJdUrl(value); setFormError('') }
-  const handleJdTextChange = (value: string) => { setJdText(value); setFormError('') }
-  const handleJdFetch = async () => { await fetchJd(jdUrl, { onFetched: (fetched) => setJdText(fetched.jdText) }) }
+  const handleJdUrlChange = (value: string) => {
+    setJdUrl(value)
+    resetJdFetchState()
+    setFormError('')
+  }
+  const handleJdTextChange = (value: string) => {
+    setJdText(value)
+    resetJdFetchState()
+    setFormError('')
+  }
+  const handleJdFetch = async () => {
+    setFormError('')
+    await fetchJd(jdUrl, { onFetched: (fetched) => setJdText(fetched.jdText) })
+  }
   const setFile = (file: File | null) => {
     setResumeFile(file)
     setFormError('')
@@ -188,8 +209,15 @@ function AuthenticatedApp() {
   }
 
   const handleSelectStep = (step: AnalysisInputStep) => {
-    if (step === 2 && readiness.jd) {
+    if (step > 1 && isFetchingJd) return
+    if (step > 1 && readiness.jd) {
+      setInputStep(1)
       setFormError(readiness.jd)
+      return
+    }
+    if (step === 3 && readiness.resume) {
+      setInputStep(2)
+      setFormError(readiness.resume)
       return
     }
     setFormError('')
@@ -207,6 +235,7 @@ function AuthenticatedApp() {
 
     setFormError('')
     analysisRunStarted.current = true
+    resetInterviewResult()
     setAnalysisResult(null)
     setAnalysisJdText(trimmedJd)
     const runId = startAnalysisProgress()
@@ -226,6 +255,15 @@ function AuthenticatedApp() {
         updateAnalysisTask(runId, key, task?.result ? 'succeeded' : 'failed', {
           code: task?.error?.code,
           message: task?.error?.message,
+        })
+      }
+      if (analysisRunStarted.current && includeInterview && response.resumeText) {
+        const analysisContext = getInterviewContext(response.match)
+        void submitInterview({
+          resumeSource: { type: resumeInputTab === 'file' ? 'FILE' : 'TEXT', value: response.resumeText },
+          jobTitle: jdFetchState.result?.title,
+          jdText: trimmedJd,
+          ...(analysisContext ? { analysisContext } : {}),
         })
       }
     } catch (error) {
@@ -250,6 +288,8 @@ function AuthenticatedApp() {
     setAnalysisJdText('')
     setResumeText('')
     setFile(null)
+    setIncludeInterview(false)
+    resetInterviewResult()
     analysisRunStarted.current = false
     resetAnalysisProgress()
   }
@@ -276,7 +316,7 @@ function AuthenticatedApp() {
       {currentView === 'home' ? (
         <>
           {navigationMessage && <p role="status">{navigationMessage}</p>}
-          <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep }} />
+          <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep, includeInterview, setIncludeInterview }} />
         </>
       ) : currentView === 'result' ? (
           <div className="analysis-flow-result">

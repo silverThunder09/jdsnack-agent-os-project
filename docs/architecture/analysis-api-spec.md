@@ -8,6 +8,8 @@
 
 ## 공고 섹션과 기본 조건
 
+`POST /api/jd/fetch`는 최종 공고 본문에 기존 제목 규칙을 적용한 개수 `data.sectionCounts`를 반환합니다. 키는 `responsibilities`, `requirements`, `preferred`, `techStack`이며 항목이 없는 섹션은 0이고 최대 10개입니다. 가져오기 응답용 계산은 AI 보완 없이 수행합니다. [화면 개편 API 계약](../../.agent-os/specs/2026-12-08-issue-330-montage-redesign/api-spec.md#공고-가져오기-응답-확장)
+
 `match.result.jdSections`는 주요업무(`responsibilities`), 필수 자격요건(`requirements`), 우대사항(`preferred`), 기술 스택(`techStack`), 기본 조건(`basics`), 분리 방식(`source`)을 담습니다. 네 목록은 최대 10개이며 값이 없으면 빈 배열입니다. 기본 조건의 고용형태·경력 조건·근무지·마감일은 각각 없으면 `null`입니다. 경력 조건이 있으면 원문과 최소·최대 연차를 반환합니다.
 
 제목 규칙으로 먼저 나누고, `ai-local`은 같은 Gemini 응답에서 공고 원문으로 확인되는 값만 보완합니다. Gemini 호출 로그에는 `match-v2` 프롬프트 버전을 기록합니다. fixture 모드는 제목 규칙으로 같은 입력에 같은 결과를 반환합니다. 이 필드는 `/api/match/preview` 응답에도 추가되며 구 포맷 이력 상세에서 생략됩니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
@@ -28,7 +30,7 @@
 
 로그인한 사용자는 `POST /api/analysis/resume-file-check`로 `resumeFile` 파트만 보내 분석 전에 파일을 확인할 수 있습니다. 분석 제출과 같은 추출기와 검증기로 최대 10MiB의 PDF·DOCX에서 본문을 추출하고, 양끝 공백을 제거한 뒤 길이를 확인합니다. HTTP 200 응답의 `data.status`는 50~10,000자인 경우 `READY`, 본문이 비었거나 50자 미만이면 `LOW_EXTRACTABLE_TEXT`입니다. 파일 누락·형식·크기·읽기·최대 길이 오류는 기존 오류 코드로 반환합니다.
 
-파일 확인은 상태만 반환하고 원문, AI 호출, 한도 차감, 이력 기록을 남기지 않습니다. 파일로 분석을 제출할 때는 서버가 다시 추출·검증한 뒤 한도와 분석을 처리합니다.
+파일 확인은 상태와 `READY`일 때의 `data.textLength`(검증된 본문의 글자 수)를 반환합니다. 원문 반환, AI 호출, 한도 차감, 이력 기록은 없습니다. 파일로 분석을 제출할 때는 서버가 다시 추출·검증한 뒤 한도와 분석을 처리합니다.
 
 ## 자기소개서 초안
 

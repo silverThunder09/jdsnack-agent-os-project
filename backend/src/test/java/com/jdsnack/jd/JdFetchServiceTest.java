@@ -1,6 +1,7 @@
 package com.jdsnack.jd;
 
 import com.jdsnack.common.ApiException;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -32,6 +33,33 @@ import static org.mockito.Mockito.when;
 class JdFetchServiceTest {
 
     @Test
+    @DisplayName("AC-05 / TC-05: 제목으로 나뉜 공고의 항목 수를 세고 없는 섹션은 0으로 반환한다")
+    void headedPostingReturnsSectionCountsWithoutRequestingMorePages() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, """
+                        <html><head><title>백엔드 개발자 채용</title></head><body>
+                          <section class="job-description">
+                            <h2>주요업무</h2>
+                            <p>Spring Boot 기반 API를 개발하고 운영합니다.</p>
+                            <p>장애 원인을 분석하고 서비스의 응답 속도를 개선합니다.</p>
+                            <h2>자격요건</h2>
+                            <p>프로덕션 데이터베이스를 운영해 본 경험이 필요합니다.</p>
+                            <h2>기술 스택</h2>
+                            <p>Java, Spring Boot · PostgreSQL</p>
+                          </section>
+                        </body></html>
+                        """));
+
+        JdFetchResponse result = new JdFetchService(client, new JdHtmlExtractor()).fetch(
+                new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456"));
+
+        assertEquals("백엔드 개발자 채용", result.title());
+        assertEquals(new JdFetchResponse.SectionCounts(2, 1, 0, 3), result.sectionCounts());
+        verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
     void supportedSaraminUrlReturnsFetchedResponse() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
         JdHtmlExtractor extractor = new JdHtmlExtractor();
@@ -54,6 +82,7 @@ class JdFetchServiceTest {
 
         assertEquals("saramin", response.sourceSite());
         assertEquals("static-html", response.fetchMode());
+        assertEquals(new JdFetchResponse.SectionCounts(0, 0, 0, 0), response.sectionCounts());
     }
 
     @Test
