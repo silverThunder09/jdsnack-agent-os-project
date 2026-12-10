@@ -41,7 +41,7 @@ const assessments = {
 type Page = import('@playwright/test').Page
 
 async function next(page: Page) {
-  await page.getByRole('button', { name: '다음 →' }).click()
+  await page.getByRole('button', { name: '다음' }).click()
 }
 
 async function pasteJdAndUpload(page: Page, file = fixturePdf, text = jdText) {
@@ -173,7 +173,7 @@ test('PDF 업로드 + JD 붙여넣기 후 JD 적합도 결과를 확인한다', 
   await page.goto('/')
 
   await pasteJdAndUpload(page)
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   await expect(page.getByText('76점')).toBeVisible()
   await expect(page.getByText('Spring Boot 관련 표현이 JD와 겹칩니다.')).toBeVisible()
@@ -191,13 +191,13 @@ test('데스크톱 단계형 입력 흐름의 진행 상태·단계 이동·키�
   await page.goto('/')
   const stepper = page.getByRole('navigation', { name: '분석 단계' })
   const currentStep = stepper.locator('[aria-current="step"]')
-  const nextButton = page.getByRole('button', { name: '다음 →' })
+  const nextButton = page.getByRole('button', { name: '다음' })
   const readiness = page.getByRole('progressbar', { name: '입력 준비 상태' })
   await expect(currentStep).toContainText('채용 공고 입력')
   await expect(stepper.getByText('1 / 2단계')).toBeVisible()
   await expect(readiness).toHaveAttribute('value', '0')
   await expect(nextButton).toBeInViewport({ ratio: 1 })
-  await expect(page.getByRole('button', { name: '분석 시작하기 →' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '분석 시작하기' })).toHaveCount(0)
 
   // JD 없이 다음 → 1단계에 머물며 오류 표시
   await nextButton.click()
@@ -213,7 +213,7 @@ test('데스크톱 단계형 입력 흐름의 진행 상태·단계 이동·키�
   await expect(currentStep).toContainText('이력서 입력')
   await expect(page.getByRole('heading', { name: /이력서 업로드/ })).toBeFocused()
 
-  const start = page.getByRole('button', { name: '분석 시작하기 →' })
+  const start = page.getByRole('button', { name: '분석 시작하기' })
   await expect(start).toBeDisabled()
   await expect(page.getByText('이력서 파일을 올리거나 내용을 입력해 주세요.')).toBeVisible()
   await page.getByRole('tab', { name: '파일 업로드' }).focus()
@@ -226,7 +226,7 @@ test('데스크톱 단계형 입력 흐름의 진행 상태·단계 이동·키�
   await expect(start).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('checkbox')).toHaveCount(0)
 
-  await page.getByRole('button', { name: '← 이전' }).press('Enter')
+  await page.getByRole('button', { name: '이전' }).press('Enter')
   await expect(page.getByLabel('JD 내용 붙여넣기')).toHaveValue(jdText)
   await expect(page.getByRole('heading', { name: /채용 공고 \(JD\) 입력/ })).toBeFocused()
   await stepper.getByRole('button', { name: /이력서 입력/ }).press('Enter')
@@ -254,7 +254,7 @@ test('모바일 분석 입력과 결과는 가로 넘침 없이 표시된다', a
   await expect(page.getByText('2 / 2단계')).toBeVisible()
   await expect(page.getByRole('heading', { name: '분석 준비' })).toBeVisible()
   await noOverflow()
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   await expect(page.getByText('76점')).toBeVisible()
   await expect(page.getByRole('region', { name: '분석 점수 요약' })).toBeVisible()
@@ -268,7 +268,7 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     await mockFixtureFlow(page, missingKeywords, hasSections ? { jdSections } : undefined)
     await page.goto('/')
     await pasteJdAndUpload(page)
-    await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
 
     const result = page.getByRole('region', { name: '분석 결과' })
     const missing = missingKeywords[0] ?? '누락 키워드가 없습니다.'
@@ -352,11 +352,11 @@ for (const historyResult of [false, true]) {
 
     await page.goto('/')
     if (historyResult) {
-      await page.getByRole('button', { name: '분석 내역' }).click()
+      await page.getByRole('button', { name: '분석 기록' }).click()
       await page.getByRole('button', { name: /판정이 있는 공고/ }).click()
     } else {
       await pasteJdAndUpload(page)
-      await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+      await page.getByRole('button', { name: '분석 시작하기' }).click()
     }
 
     const result = page.getByRole('region', { name: historyResult ? '분석 이력 상세' : '분석 결과' })
@@ -406,7 +406,7 @@ test('TC-13 경력을 판단할 수 없으면 경고 없이 결과와 인쇄에 
   })
   await page.goto('/')
   await pasteJdAndUpload(page)
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   const result = page.getByRole('region', { name: '분석 결과' })
   await expect(result.getByText('경력 조건 판단 불가')).toBeVisible()
@@ -442,7 +442,7 @@ test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 �
   }))
 
   await page.goto('/')
-  await page.getByRole('button', { name: '분석 내역' }).click()
+  await page.getByRole('button', { name: '분석 기록' }).click()
   await page.getByRole('button', { name: /이전 채용 공고/ }).click()
   const detail = page.getByRole('region', { name: '분석 이력 상세' })
   await expect(detail.getByRole('heading', { name: 'JD 적합도' })).toBeVisible()
@@ -467,7 +467,7 @@ test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 �
   await pasteJdAndUpload(page, imageOnlyPdf)
 
   const fileInput = page.getByLabel('파일 선택')
-  const submit = page.getByRole('button', { name: '분석 시작하기 →' })
+  const submit = page.getByRole('button', { name: '분석 시작하기' })
   await expect(page.getByText(shortResumeWarning)).toBeVisible()
   await expect(fileInput).toHaveAccessibleDescription(shortResumeWarning)
   await expect(submit).toBeDisabled()
@@ -485,7 +485,7 @@ test('본문이 짧은 DOCX에서 경고를 표시하고 텍스트로 바꾸면 
   await page.goto('/')
   await pasteJdAndUpload(page, shortDocx)
 
-  const submit = page.getByRole('button', { name: '분석 시작하기 →' })
+  const submit = page.getByRole('button', { name: '분석 시작하기' })
   await expect(page.getByText(shortResumeWarning)).toBeVisible()
   await expect(submit).toBeDisabled()
 
@@ -512,7 +512,7 @@ test('짧은 JD에서는 분석 시작 전 업로드와 매칭 요청을 차단�
 
   await expect(page.getByRole('alert')).toHaveText('JD 내용이 너무 짧습니다. 핵심 자격요건이 드러나도록 더 입력해주세요.')
   await expect(page.locator('#resume-file')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '분석 시작하기 →' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '분석 시작하기' })).toHaveCount(0)
   expect(analysisRequests).toBe(0)
 })
 
@@ -521,7 +521,7 @@ test('분석 후 모의 면접 목적지에서 질문을 생성한다', async ({
   await page.goto('/')
 
   await pasteJdAndUpload(page, fixtureDocx)
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
   await expect(page.getByText('76점')).toBeVisible()
 
   await page.getByRole('button', { name: '모의 면접' }).click()
@@ -549,7 +549,7 @@ test('JD 링크 불러오기 성공 후 분석으로 이어진다', async ({ pag
 
   await next(page)
   await page.locator('#resume-file').setInputFiles(fixturePdf)
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
   await expect(page.getByText('76점')).toBeVisible()
 })
 
@@ -568,7 +568,7 @@ test('JD 링크 실패 후 직접 붙여넣기로 복구한다', async ({ page }
   await expect(page.getByRole('tab', { name: 'JD 내용 붙여넣기' })).toHaveAttribute('aria-selected', 'true')
 
   await pasteJdAndUpload(page)
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
   await expect(page.getByText('76점')).toBeVisible()
 })
 
@@ -593,19 +593,19 @@ test('저장된 이전 옵션과 관계없이 두 단계에서 텍스트 이력�
   await next(page)
   await page.getByRole('tab', { name: '텍스트 입력' }).click()
   await page.getByLabel('이력서 내용').fill(resumeText)
-  await page.getByRole('button', { name: '← 이전' }).click()
+  await page.getByRole('button', { name: '이전' }).click()
   await expect(page.getByLabel('JD 내용 붙여넣기')).toHaveValue(jdText)
   await next(page)
   await expect(page.getByLabel('이력서 내용')).toHaveValue(resumeText)
   await expect(page.getByRole('checkbox')).toHaveCount(0)
-  await page.getByRole('button', { name: '분석 시작하기 →' }).click()
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   const stepper = page.getByRole('navigation', { name: '분석 단계' })
   await expect(page.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeVisible()
   await expect(stepper).toHaveCount(0)
   await expect(page.getByText('76점')).toBeVisible()
   expect(analysisRequests).toEqual([{ jdText, resumeText }])
-  await page.getByRole('button', { name: '새 분석' }).click()
+  await page.getByRole('region', { name: '분석 결과' }).getByRole('button', { name: '새 분석' }).click()
   await expect(stepper.getByText('1 / 2단계')).toBeVisible()
   await next(page)
   await expect(page.getByLabel('이력서 내용')).toHaveValue('')

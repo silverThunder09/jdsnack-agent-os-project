@@ -57,11 +57,10 @@ export function AnalysisProgress({ state }: { state: AnalysisProgressState }) {
     >
       <div className="analysis-progress__header">
         <div>
-          <span className="analysis-progress__eyebrow">ANALYSIS STATUS</span>
           <h2>{overallTitle(state)}</h2>
           <p>{overallMessage(state)}</p>
         </div>
-        <span className="analysis-progress__run-badge">{isRunning ? 'Processing' : state.status === 'succeeded' ? 'Complete' : 'Review'}</span>
+        <span className="analysis-progress__run-badge">{isRunning ? '진행 중' : state.status === 'succeeded' ? '완료' : '확인 필요'}</span>
       </div>
 
       {isRunning ? <div className="analysis-progress__bar" aria-hidden="true" /> : null}

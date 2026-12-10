@@ -45,6 +45,7 @@ function clearAuthCallbackQuery(): void {
 }
 
 export function useAuth() {
+  const [isOAuthCallback] = useState(() => new URLSearchParams(window.location.search).get('auth') === 'success')
   const [state, setState] = useState<AuthState>(() =>
     callbackState() ?? { status: 'loading', session: null, message: '' },
   )
@@ -62,8 +63,9 @@ export function useAuth() {
     fetchAuthSession()
       .then((session) => {
         if (!cancelled) {
+          const status = session.authenticated ? 'authenticated' : isOAuthCallback ? 'error' : 'unauthenticated'
           setState({
-            status: session.authenticated ? 'authenticated' : 'unauthenticated',
+            status,
             session,
             message: '',
           })
@@ -82,17 +84,19 @@ export function useAuth() {
     return () => {
       cancelled = true
     }
-  }, [state.status, state.session?.user])
+  }, [state.status, isOAuthCallback])
 
   const logout = async () => {
     try {
       await requestLogout()
       setState({ status: 'unauthenticated', session: null, message: '' })
+      return true
     } catch (error) {
       setState((current) => ({
         ...current,
         message: error instanceof Error ? error.message : '로그아웃하지 못했습니다.',
       }))
+      return false
     }
   }
 

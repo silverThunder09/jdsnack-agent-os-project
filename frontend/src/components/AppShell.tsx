@@ -1,145 +1,72 @@
-import type { ReactNode } from 'react'
-import { UiIcon } from './UiIcon'
+import { useId, useRef, useState, type ReactNode } from 'react'
+import './AppShell.css'
 
-export type AppView = 'home' | 'interview' | 'history' | 'admin'
+export type AppView = 'home' | 'result' | 'interview' | 'history' | 'admin'
 
 interface AppShellProps {
   children: ReactNode
-  topbarAction?: ReactNode
-  currentView: AppView
-  isSidebarOpen: boolean
-  isAuthenticated?: boolean
+  topbarAction: ReactNode
+  currentView?: AppView
   showAdminMenu?: boolean
-  onNavigate: (view: AppView) => void
-  onToggleSidebar: () => void
+  onNavigate?: (view: AppView) => void
 }
 
-const lockedItems = [
-  '이력서 관리',
-  '요금제',
-]
+const navigation = [
+  { view: 'home', label: '새 분석' },
+  { view: 'result', label: '분석 결과' },
+  { view: 'interview', label: '모의 면접' },
+  { view: 'history', label: '분석 기록' },
+  { view: 'admin', label: '관리자' },
+] as const
 
-export function AppShell({
-  children,
-  topbarAction,
-  currentView,
-  isSidebarOpen,
-  isAuthenticated = true,
-  showAdminMenu = false,
-  onNavigate,
-  onToggleSidebar,
-}: AppShellProps) {
+export function AppShell({ children, topbarAction, currentView, showAdminMenu, onNavigate }: AppShellProps) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const menuId = useId()
+  const menuButton = useRef<HTMLButtonElement>(null)
+
+  function navigate(view: AppView) {
+    if (isMenuOpen) menuButton.current?.focus()
+    setIsMenuOpen(false)
+    onNavigate?.(view)
+  }
+
   return (
-    <div className={`saas-shell${isSidebarOpen ? ' saas-shell--sidebar-open' : ''}`}>
-      <aside className="saas-sidebar" aria-label="주요 내비게이션">
-        <button
-          type="button"
-          className="saas-sidebar__brand"
-          aria-label="JDSnack 홈"
-          onClick={() => onNavigate('home')}
-        >
-          <span className="brand-icon">J</span>
-          <div>
-            <strong>JDSnack</strong>
-            <p>AI Resume Copilot</p>
-          </div>
-        </button>
-
-        <nav className="saas-sidebar__nav" aria-label="서비스 메뉴">
-          <button
-            type="button"
-            className={`saas-nav-item${currentView === 'home' ? ' saas-nav-item--active' : ''}`}
-            aria-current={currentView === 'home' ? 'page' : undefined}
-            onClick={() => onNavigate('home')}
-          >
-            <span className="saas-nav-item__icon" aria-hidden="true">
-              <UiIcon name="file" />
-            </span>
-            <span>홈</span>
-          </button>
-
-          <button
-            type="button"
-            className={`saas-nav-item${currentView === 'interview' ? ' saas-nav-item--active' : ''}${!isAuthenticated ? ' saas-nav-item--locked' : ''}`}
-            aria-disabled={!isAuthenticated}
-            disabled={!isAuthenticated}
-            aria-current={currentView === 'interview' ? 'page' : undefined}
-            onClick={() => onNavigate('interview')}
-          >
-            <span className="saas-nav-item__icon" aria-hidden="true">
-              <UiIcon name="chat" />
-            </span>
-            <span>모의 면접</span>
-          </button>
-
-          <button
-            type="button"
-            className={`saas-nav-item${currentView === 'history' ? ' saas-nav-item--active' : ''}${!isAuthenticated ? ' saas-nav-item--locked' : ''}`}
-            aria-disabled={!isAuthenticated}
-            disabled={!isAuthenticated}
-            aria-current={currentView === 'history' ? 'page' : undefined}
-            onClick={() => onNavigate('history')}
-          >
-            <span className="saas-nav-item__icon" aria-hidden="true">
-              <UiIcon name="history" />
-            </span>
-            <span>분석 내역</span>
-          </button>
-
-          {showAdminMenu ? (
-            <button
-              type="button"
-              className={`saas-nav-item${currentView === 'admin' ? ' saas-nav-item--active' : ''}`}
-              aria-current={currentView === 'admin' ? 'page' : undefined}
-              onClick={() => onNavigate('admin')}
-            >
-              <span className="saas-nav-item__icon" aria-hidden="true">
-                <UiIcon name="chart" />
-              </span>
-              <span>관리자</span>
-            </button>
-          ) : null}
-
-          <div className="saas-sidebar__divider" />
-
-          {lockedItems.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className="saas-nav-item saas-nav-item--locked"
-              aria-disabled="true"
-              disabled
-            >
-              <span className="saas-nav-item__icon" aria-hidden="true">
-                <UiIcon name="lock" />
-              </span>
-              <span>{item}</span>
-            </button>
-          ))}
-        </nav>
-
-      </aside>
-
-      <div className="saas-main">
-        <header className="saas-topbar">
-          <div className="saas-topbar__left">
-            <button
-              type="button"
-              className="saas-menu-button"
-              onClick={onToggleSidebar}
-              aria-label="사이드바 열기 또는 닫기"
-              aria-expanded={isSidebarOpen}
-            >
-              <UiIcon name="menu" />
-            </button>
-          </div>
-          <div className="saas-topbar__right">
-            {topbarAction}
-          </div>
-        </header>
-
-        <main className="saas-content">{children}</main>
-      </div>
+    <div className="saas-shell">
+      <header className="saas-topbar" onKeyDown={(event) => {
+        if (event.key === 'Escape' && isMenuOpen) {
+          setIsMenuOpen(false)
+          menuButton.current?.focus()
+        }
+      }}>
+        <div className="saas-topbar__inner">
+          {onNavigate ? (
+            <button type="button" className="saas-brand" aria-label="JDSnack 홈" onClick={() => navigate('home')}>JDSnack</button>
+          ) : (
+            <span className="saas-brand">JDSnack</span>
+          )}
+          {onNavigate ? (
+            <>
+              <button ref={menuButton} type="button" className="saas-menu-button" aria-expanded={isMenuOpen}
+                aria-label={isMenuOpen ? '메뉴 닫기' : '메뉴 열기'}
+                aria-controls={menuId} onClick={() => setIsMenuOpen((open) => !open)}>
+                메뉴
+              </button>
+              <div id={menuId} className="saas-topbar__menu" data-open={isMenuOpen}>
+                <nav aria-label="주요 내비게이션">
+                  {navigation.filter(({ view }) => view !== 'admin' || showAdminMenu).map(({ view, label }) => (
+                    <button key={view} type="button" className="saas-nav-item"
+                      aria-current={currentView === view ? 'page' : undefined} onClick={() => navigate(view)}>
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                {topbarAction}
+              </div>
+            </>
+          ) : topbarAction}
+        </div>
+      </header>
+      <main className="saas-content" key={currentView}>{children}</main>
     </div>
   )
 }

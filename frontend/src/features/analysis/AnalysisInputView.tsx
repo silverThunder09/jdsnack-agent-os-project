@@ -68,7 +68,6 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
   return (
     <section className="start-page" aria-label="새로운 분석 시작">
       <header className="start-page__head">
-        <p className="start-page__eyebrow">RESUME ANALYSIS</p>
         <h1>새로운 분석 시작</h1>
         <p className="start-page__sub">채용 공고와 이력서를 비교하고, 지원 전 보완할 점을 확인하세요.</p>
       </header>
@@ -237,12 +236,12 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
           <div className="step-nav" aria-label={`${stepLabel} 단계 이동`} role="group">
             {inputStep > 1 ? (
               <button type="button" className="ghost-button step-nav__prev" onClick={() => handleSelectStep(1)}>
-                ← 이전
+                이전
               </button>
             ) : null}
             {inputStep === 1 ? (
               <button type="button" className="cta-button step-nav__next" onClick={() => handleSelectStep(2)} disabled={isFetchingJd}>
-                다음 →
+                다음
               </button>
             ) : (
               <button
@@ -251,7 +250,7 @@ export function AnalysisInputView(props: AnalysisInputViewProps) {
                 disabled={Boolean(readiness.jd || readiness.resume)}
                 onClick={handleStartAnalysis}
               >
-                분석 시작하기 →
+                분석 시작하기
               </button>
             )}
           </div>

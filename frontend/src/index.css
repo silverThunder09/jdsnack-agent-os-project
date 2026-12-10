@@ -1,34 +1,59 @@
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
+
 :root {
-  font-family:
-    "SUIT Variable",
-    "Pretendard Variable",
-    "Apple SD Gothic Neo",
-    "Noto Sans KR",
-    sans-serif;
-  line-height: 1.5;
-  font-weight: 500;
-  color: #23160f;
-  background:
-    radial-gradient(circle at top left, rgba(255, 205, 150, 0.42), transparent 32%),
-    radial-gradient(circle at bottom right, rgba(145, 234, 190, 0.25), transparent 28%),
-    linear-gradient(180deg, #fff8ef 0%, #fff4e6 48%, #fffdf8 100%);
+  --font-body: 'Pretendard Variable', Pretendard, 'Noto Sans KR', system-ui, sans-serif;
+  --size-body: 16px;
+  --leading-body: 24px;
+  --size-title: 32px;
+  --leading-title: 44px;
+  --size-heading: 20px;
+  --leading-heading: 28px;
+  --size-support: 14px;
+  --leading-support: 20px;
+  --size-label: 12px;
+  --leading-label: 16px;
+  --word-break: keep-all;
+  --radius-card: 12px;
+  --radius-button: 12px;
+  --radius-chip: 6px;
+  --radius-small: 8px;
+  --radius-dialog: 16px;
+  --content-width: 1060px;
+  --header-height: 60px;
+  --bg: #f7f7f8;
+  --surface: #fff;
+  --surface-soft: #f1f1f2;
+  --text: #171719;
+  --muted: #5a5c63;
+  --line: #e2e2e5;
+  --primary: #171719;
+  --primary-soft: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  --on-primary: #fff;
+  --status-success: #00a136;
+  --status-warning: #b86a00;
+  --status-error: #e52222;
+  --success-soft: color-mix(in srgb, var(--status-success) 8%, var(--surface));
+  --warning-soft: color-mix(in srgb, var(--status-warning) 8%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--status-error) 8%, var(--surface));
+  --success: #007a29;
+  --warning: #8f5300;
+  --danger: #c41a1a;
+  --shadow: 0 1px 3px rgb(23 23 25 / 6%);
+
+  font-family: var(--font-body);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  word-break: var(--word-break);
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  --color-copy: #23160f;
-  --color-copy-muted: #6f6257;
-  --color-accent-strong: #c65d1e;
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
-}
-
-html {
-  scroll-behavior: smooth;
 }
 
 body {
@@ -39,12 +64,14 @@ body {
 body,
 button,
 input,
-textarea {
+textarea,
+select {
   font: inherit;
 }
 
 button,
-textarea {
+textarea,
+a {
   color: inherit;
 }
 
@@ -52,10 +79,22 @@ button {
   cursor: pointer;
 }
 
-a {
-  color: inherit;
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
-#root {
-  min-height: 100vh;
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+@media (width < 640px) {
+  :root {
+    --header-height: 56px;
+    --size-title: 24px;
+    --leading-title: 34px;
+    --size-heading: 18px;
+    --leading-heading: 26px;
+  }
 }

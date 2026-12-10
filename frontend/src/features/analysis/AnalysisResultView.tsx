@@ -64,7 +64,7 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
 
       <div className="preview-grid">
         <AnalysisPanel
-          badge="JD Match"
+          badge="공고 적합도"
           title="JD 적합도"
           description="공고 강점과 gap, 보강 제안을 함께 확인하세요."
           result={previewResult}
@@ -91,7 +91,7 @@ export function AnalysisResultView(props: AnalysisResultViewProps) {
           }
         />
         <AnalysisPanel
-          badge="Sentence Edit"
+          badge="개선 제안"
           title="문장 첨삭"
           description="JD에 맞춘 문장별 개선안과 이유를 확인하세요."
           result={sentenceResult}
