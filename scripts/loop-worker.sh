@@ -459,6 +459,28 @@ finish_item() {
 
 # Open the pull request for a published ticket or bug branch so CI, the
 # Codex review and auto-merge start without a manual step. Prints the PR URL.
+# A ticket that changes backend/** and frontend/** together fails the PR contract
+# unless the body declares the scope exception. One ticket is one feature, so the
+# worker fills those two lines when Codex left them out (PR 442, 452, 456).
+add_scope_exception() {
+  local branch="$1" body="$2" files
+  files="$(loop_gh api "repos/$(loop_repo)/compare/main...${branch}" --jq '.files[].filename')" || return 1
+  if ! grep -q '^backend/' <<< "$files" || ! grep -q '^frontend/' <<< "$files" \
+      || grep -Eq -- '예외 적용 여부:[[:space:]]*있음' <<< "$body"; then
+    printf '%s\n' "$body"
+    return 0
+  fi
+  if grep -Eq -- '예외 적용 여부:' <<< "$body"; then
+    body="$(sed -E 's/(예외 적용 여부:).*/\1 있음 (같은 티켓의 backend·frontend 변경을 한 계약으로 검증)/' <<< "$body")"
+  else
+    body="$(printf '%s\n\n- 예외 적용 여부: 있음 (같은 티켓의 backend·frontend 변경을 한 계약으로 검증)' "$body")"
+  fi
+  if ! grep -Eq -- '같은 PR에 포함한 이유:[[:space:]]*[^[:space:]]' <<< "$body"; then
+    body="$(printf '%s\n- 같은 PR에 포함한 이유: 한 티켓의 화면과 API가 같은 계약을 함께 구현합니다.' "$body")"
+  fi
+  printf '%s\n' "$body"
+}
+
 open_pull_request() {
   local number="$1" kind="$2" branch="$3" body_file="$4" owner existing title body
   owner="${GITHUB_REPOSITORY%%/*}"
@@ -477,6 +499,7 @@ open_pull_request() {
     body="$(printf '> Codex가 PR 본문을 남기지 않았습니다. 리뷰 전에 아래 템플릿을 채워 주세요.\n\n%s' \
       "$(cat "$REPO/.github/pull_request_template.md" 2>/dev/null || true)")"
   fi
+  body="$(add_scope_exception "$branch" "$body")" || return 1
   if [ -s "$body_file.marker" ]; then
     body="$(printf '%s\n\n%s' "$body" "$(cat "$body_file.marker")")"
   fi

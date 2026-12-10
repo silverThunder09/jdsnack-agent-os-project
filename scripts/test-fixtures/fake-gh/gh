@@ -205,7 +205,10 @@ def main(argv):
             result = pull
         elif len(rest) >= 2 and rest[0] == "compare":
             branch = "/".join(rest[1:]).split("...", 1)[-1]
-            result = {"commits": state.get("branch_commits", {}).get(branch, [])}
+            result = {
+                "commits": state.get("branch_commits", {}).get(branch, []),
+                "files": [{"filename": name} for name in state.get("branch_files", {}).get(branch, [])],
+            }
         elif rest[:2] == ["actions", "workflows"] and rest[-1] == "dispatches":
             state.setdefault("dispatches", []).append(rest[2])
             result = None
