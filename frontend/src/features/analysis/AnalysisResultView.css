@@ -239,7 +239,6 @@
 .result-items__evidence { grid-column: 1 / -1; }
 
 .result-card__head,
-.result-sentences__head,
 .result-overview dl div,
 .result-tech div {
   display: flex;
@@ -289,8 +288,7 @@
   margin-top: 8px;
 }
 
-.result-next button,
-.result-sentences button {
+.result-next button {
   min-height: 44px;
   padding: 6px 10px;
   font-size: var(--size-support);
@@ -365,6 +363,5 @@
   .result-partial,
   .result-page .analysis-progress,
   .result-page .result-error,
-  .result-existing-tool,
-  .result-sentences button { display: none; }
+  .result-existing-tool { display: none; }
 }

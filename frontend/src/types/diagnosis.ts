@@ -146,6 +146,7 @@ export interface SentenceEdit {
   original: string
   improved: string
   reason: string
+  responsibility?: string
 }
 
 export interface SentencePreviewResult {

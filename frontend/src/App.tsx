@@ -11,6 +11,8 @@ import { useAnalysisProgress } from './hooks/useAnalysisProgress'
 import { useResumeFileCheck } from './hooks/useResumeFileCheck'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
+import { SentenceWorkspace } from './features/analysis/SentenceWorkspace'
+import { SENTENCE_WORKSPACE_PATH } from './features/analysis/sentenceWorkspaceTransfer'
 import { InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
@@ -82,6 +84,7 @@ function AuthenticatedApp() {
   const resultRef = useRef<HTMLElement>(null)
 
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
+  const [analysisLabels, setAnalysisLabels] = useState({ jobTitle: '', resumeName: '' })
   const [analysisJdText, setAnalysisJdText] = useState('')
   const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useMatchPreview()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview, resetResult: resetInterviewResult } = useInterviewPreview()
@@ -237,6 +240,10 @@ function AuthenticatedApp() {
     analysisRunStarted.current = true
     resetInterviewResult()
     setAnalysisResult(null)
+    setAnalysisLabels({
+      jobTitle: jdFetchState.result?.title || '채용 공고',
+      resumeName: resumeInputTab === 'file' ? resumeFile?.name || '내 이력서' : '직접 입력한 이력서',
+    })
     setAnalysisJdText(trimmedJd)
     const runId = startAnalysisProgress()
     setNavigationMessage('')
@@ -325,6 +332,7 @@ function AuthenticatedApp() {
           handlePrepareInterview={hasResumeSource ? handlePrepareInterview : undefined}
           interviewQuestionCount={interviewResult.interviewPreview?.questions.length}
           resumeText={analysisResult?.resumeText}
+          analysisLabels={analysisLabels}
         />
       ) : currentView === 'admin' ? (
         <AiUsageDashboard onGoHome={() => navigate('home')} />
@@ -354,5 +362,6 @@ function AppContent() {
 }
 
 export default function App() {
+  if (window.location.pathname === SENTENCE_WORKSPACE_PATH) return <SentenceWorkspace />
   return <AuthGate><AppContent /></AuthGate>
 }
