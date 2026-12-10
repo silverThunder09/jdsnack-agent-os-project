@@ -127,6 +127,14 @@ run_worker
 [ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'an open PR must not be duplicated'
 status_of 120 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'status must link the existing PR'
 
+# 1c. A ticket that changes backend/** and frontend/** gets the scope exception lines.
+set_state "{\"issues\":[$(ticket_issue 125 '["loop:queued"]')],$branch_commits,\"branch_files\":{\"codex/current-T1\":[\"backend/src/A.java\",\"frontend/src/B.tsx\"]}}"
+EXECUTOR_PR_BODY='## 범위 판단
+- 예외 적용 여부: 없음.' run_worker
+jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -Eq -- '^- 예외 적용 여부: 있음' || fail 'mixed ticket PR must declare the scope exception'
+jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -Eq -- '같은 PR에 포함한 이유: [^ ]' || fail 'mixed ticket PR must give the same-PR reason'
+[ "$(jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -c '예외 적용 여부:')" = 1 ] || fail 'scope exception line must be replaced, not duplicated'
+
 # 2. Bug issue item: title is passed, the user issue stays open.
 set_state "{\"issues\":[{\"number\":20,\"title\":\"[Bug] crash\",\"body\":\"steps\",\"labels\":[\"codex-auto\",\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
  \"comments\":[{\"id\":1,\"issue\":20,\"body\":\"$(marker "$issue_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}]}"
