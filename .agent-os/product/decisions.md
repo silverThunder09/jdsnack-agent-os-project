@@ -223,3 +223,9 @@
 - 결정: 게시 전 Claude 자체 리뷰가 미달이어도 Codex 수정 없이 게시하고, 수정은 PR 리뷰 반려 때 한 번만 합니다.
 - 상태: `accepted` (개발자 결정, 2026-12-10)
 - 상세: [adr-033-self-review-without-fix-round](../adr/adr-033-self-review-without-fix-round.md)
+
+## ADR-034 README는 포트폴리오형
+
+- 결정: README는 처음 보는 사람 기준으로 기능·아키텍처·에이전트 개발 방식을 보여 주고, API·환경 변수·자동화 세부는 `docs/development.md`로 옮깁니다.
+- 상태: `accepted` (개발자 결정, 2026-12-10 Issue #454)
+- 상세: [adr-034-portfolio-readme](../adr/adr-034-portfolio-readme.md)
