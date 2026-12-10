@@ -4,7 +4,6 @@ import { jdSectionContent } from './jdSectionContent'
 
 export type JdTab = 'link' | 'paste'
 export type ResumeInputTab = 'text' | 'file'
-export type AnalysisPhase = 'input' | 'result'
 
 export const JD_MAX_LENGTH = 10_000
 const RESUME_REQUIRED_MESSAGE = '이력서 파일을 올리거나 내용을 입력해 주세요.'

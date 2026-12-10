@@ -2,6 +2,8 @@
 
 Vitest와 Playwright는 기존 [테스트 표준](../../standards/testing-standards.md)과 route mock을 사용합니다. 매칭 fixture는 [#329 응답](../../archive/specs/2026-12-08-issue-329/api-spec.md)을 따릅니다.
 
+T1은 `AppShell.test.tsx`, `App.test.tsx`, `AuthGate.test.tsx`, `home-and-shell.spec.ts`에서 TC-01~04·10·11의 공통 셸과 W8·W9 범위를 검증합니다. TC-03에서 세션 응답의 선택적 `dailyAnalysisLimit`에 20, 30 또는 누락을 사용합니다. TC-12의 T1 회귀는 기록 조회·삭제·내보내기와 기존 관리자 접근·토큰 적용을 검증합니다.
+
 | ID | 계층 및 입력 | 기대 결과 |
 |---|---|---|
 | TC-01 | Playwright에서 홈·새 분석·결과 화면의 본문, 주요 버튼, 카드, 칩의 계산된 스타일을 읽는다. `page.addStyleTag`로 포인트 색 변수만 다른 값으로 바꾼다. Vitest에서 화면 문구의 이모지·화살표 문자와 영문 대문자 라벨을 검사한다. | 글꼴 Pretendard, 16px/24px, radius 12px·6px, 배경 `rgb(247, 247, 248)`, `keep-all`이 적용된다. 변수 변경이 주요 버튼·선택 상태·포커스 표시에 반영된다. 그라디언트 배경, `text-transform: uppercase`, 버튼 내 화살표, 이모지가 없다. |

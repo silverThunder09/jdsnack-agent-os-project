@@ -23,12 +23,13 @@ function authSessionPayload() {
   })
 }
 
-function unauthenticatedSessionPayload() {
+function unauthenticatedSessionPayload(dailyAnalysisLimit?: number) {
   return mockJsonResponse({
     success: true,
     data: {
       authenticated: false,
       user: null,
+      dailyAnalysisLimit,
     },
   })
 }
@@ -94,7 +95,7 @@ async function fillJd(user: ReturnType<typeof userEvent.setup>, text = validJdTe
 
 async function goToResumeStep(user: ReturnType<typeof userEvent.setup>) {
   await fillJd(user)
-  await user.click(screen.getByRole('button', { name: '다음 →' }))
+  await user.click(screen.getByRole('button', { name: '다음' }))
 }
 
 async function fillJdAndResume(user: ReturnType<typeof userEvent.setup>) {
@@ -126,18 +127,19 @@ describe('새로운 분석 시작 페이지', () => {
     window.history.replaceState({}, '', '/')
   })
 
-  it('셸·사이드바·새 분석 페이지가 렌더링된다', async () => {
+  it('AC-02 상단 헤더와 기존 새 분석 페이지가 렌더링된다', async () => {
     await renderAuthenticatedApp()
 
     expect(screen.getByLabelText('주요 내비게이션')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '홈' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: '모의 면접' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '새로운 분석 시작' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '분석 단계' })).toBeInTheDocument()
     expect(currentStepLabel()).toContain('채용 공고 입력')
-    expect(screen.getByRole('button', { name: '다음 →' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '분석 시작하기 →' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '← 이전' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '다음' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '분석 시작하기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
+    expect(screen.getByRole('main')).not.toHaveTextContent(/RESUME ANALYSIS|\p{Extended_Pictographic}/u)
   })
 
   it('개발용 품질 프로토타입은 명시적인 쿼리에서만 앱 대신 렌더링된다', () => {
@@ -150,32 +152,48 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('heading', { name: '새로운 분석 시작' })).not.toBeInTheDocument()
   })
 
-  it('비로그인 사용자는 공개 홈과 로그인 CTA만 보고 보호 기능은 사용할 수 없다', async () => {
+  it('AC-03 비로그인 사용자는 공개 홈과 예시를 보고, 한도 값이 없으면 무료 문구를 숨긴다', async () => {
     vi.mocked(globalThis.fetch).mockReset().mockResolvedValueOnce(unauthenticatedSessionPayload())
     window.history.replaceState({}, '', '/')
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /합격을 위한/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /지원 버튼 누르기 전에/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '로그인' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '로그인하고 분석 시작하기' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '모의 면접' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Google로 시작하기' })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '분석 결과 예시' })).getByText('예시')).toBeInTheDocument()
+    expect(screen.queryByText(/하루 .*회까지 무료/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '모의 면접' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '새로운 분석 시작' })).not.toBeInTheDocument()
     expect(screen.queryByLabelText('채용 공고 URL')).not.toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/auth/session', expect.objectContaining({ credentials: 'include' }))
   })
 
-  it('사이드바 로고는 홈으로 이동하고 상단 로고는 표시하지 않는다', async () => {
+  it.each([20, 30])('TC-03 무료 문구에 세션 응답의 %i회를 표시한다', async (limit) => {
+    vi.mocked(globalThis.fetch).mockReset().mockResolvedValueOnce(unauthenticatedSessionPayload(limit))
+    window.history.replaceState({}, '', '/')
+    render(<App />)
+
+    expect(await screen.findByText(`하루 ${limit}회까지 무료로 분석할 수 있어요.`)).toBeInTheDocument()
+  })
+
+  it('AC-02 결과가 없으면 새 분석으로 안내하고 로고로 새 분석으로 돌아온다', async () => {
     const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(historyListPayload())
     await renderAuthenticatedApp()
 
-    await user.click(screen.getByRole('button', { name: '모의 면접' }))
-    expect(screen.getByRole('heading', { name: /현재 이력서와 JD 맥락/ })).toBeInTheDocument()
+    const nav = within(screen.getByRole('navigation', { name: '주요 내비게이션' }))
+    for (const name of ['분석 결과', '모의 면접']) {
+      await user.click(nav.getByRole('button', { name }))
+      expect(screen.getByText('먼저 새 분석을 시작해 주세요.')).toHaveAttribute('role', 'status')
+      expect(nav.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
+    }
 
+    await user.click(nav.getByRole('button', { name: '분석 기록' }))
+    expect(await screen.findByRole('heading', { name: '지난 분석을 다시 확인하세요' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'JDSnack 홈' }))
     expect(screen.getByRole('heading', { name: '새로운 분석 시작' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'JDSnack 홈' })).not.toBeInTheDocument()
   })
 
   it('분석 내역 메뉴에서 최신 이력 목록을 불러온다', async () => {
@@ -183,7 +201,7 @@ describe('새로운 분석 시작 페이지', () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(historyListPayload())
 
     await renderAuthenticatedApp()
-    await user.click(screen.getByRole('button', { name: '분석 내역' }))
+    await user.click(screen.getByRole('button', { name: '분석 기록' }))
 
     expect(await screen.findByRole('heading', { name: '지난 분석을 다시 확인하세요' })).toBeInTheDocument()
     expect(screen.getByText('저장된 분석 요약입니다.')).toBeInTheDocument()
@@ -193,10 +211,11 @@ describe('새로운 분석 시작 페이지', () => {
   it('분석 내역은 활성화하고 목업 메뉴는 제거하며 계정 목업 영역은 표시하지 않는다', async () => {
     await renderAuthenticatedApp()
 
-    expect(screen.getByRole('button', { name: '분석 내역' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '분석 기록' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: '템플릿' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '키워드 사전' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '요금제' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '요금제' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '이력서 관리' })).not.toBeInTheDocument()
     expect(screen.queryByText('김현준')).not.toBeInTheDocument()
     expect(screen.queryByText('hyunjun.kim@example.com')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('계정 정보')).not.toBeInTheDocument()
@@ -216,7 +235,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText('3 / 10,000')).toBeInTheDocument()
     await user.clear(jdArea)
     await user.paste(validJdText)
-    await user.click(screen.getByRole('button', { name: '다음 →' }))
+    await user.click(screen.getByRole('button', { name: '다음' }))
 
     await user.upload(screen.getByLabelText('파일 선택'), makeResumeFile())
     expect(screen.getByText('resume.pdf')).toBeInTheDocument()
@@ -258,9 +277,9 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /맞춤 첨삭/ })).not.toBeInTheDocument()
     for (const item of ['이력서 관리', '요금제']) {
-      expect(screen.getByRole('button', { name: item })).toBeDisabled()
+      expect(screen.queryByRole('button', { name: item })).not.toBeInTheDocument()
     }
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText('79점')).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
@@ -311,7 +330,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText(/남은 횟수: 0\/20회/)).toBeInTheDocument()
     expect(screen.getByText(/다음 이용 가능 시각/)).toBeInTheDocument()
@@ -329,7 +348,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByRole('heading', { name: '일부 분석을 완료하지 못했습니다' })).toBeInTheDocument()
     const title = failedTask === 'match' ? 'JD 적합도' : '문장 첨삭'
@@ -348,7 +367,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText('첨삭할 문장이 없습니다.')).toBeInTheDocument()
     expect(screen.getByText('누락 키워드가 없습니다.')).toBeInTheDocument()
@@ -360,7 +379,7 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
 
     await goToResumeStep(user)
-    const start = screen.getByRole('button', { name: '분석 시작하기 →' })
+    const start = screen.getByRole('button', { name: '분석 시작하기' })
     await user.click(start)
 
     expect(screen.getByText('이력서 파일을 올리거나 내용을 입력해 주세요.')).toBeInTheDocument()
@@ -374,7 +393,7 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
 
     await fillJd(user, '짧은 JD')
-    await user.click(screen.getByRole('button', { name: '다음 →' }))
+    await user.click(screen.getByRole('button', { name: '다음' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('JD 내용이 너무 짧습니다. 핵심 자격요건이 드러나도록 더 입력해주세요.')
     expect(currentStepLabel()).toContain('채용 공고 입력')
@@ -393,8 +412,8 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
     await user.click(screen.getByLabelText('이력서 내용'))
     await user.paste(resumeSourceText)
-    expect(screen.getByRole('button', { name: '분석 시작하기 →' })).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText(edits[0].improved)).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
@@ -428,7 +447,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText('79점')
 
     await user.click(screen.getByRole('button', { name: '모의 면접' }))
@@ -475,7 +494,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText('79점')
 
     await user.click(screen.getByRole('button', { name: '면접 질문 준비' }))
@@ -518,7 +537,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText(edits[0].improved)
 
     await user.click(screen.getByRole('button', { name: '모의 면접' }))
@@ -547,7 +566,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText('79점')
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
 
@@ -593,7 +612,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(currentStepLabel()).toContain('이력서 입력')
     expect(screen.getByText('resume.pdf')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '← 이전' }))
+    await user.click(screen.getByRole('button', { name: '이전' }))
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
     expect(screen.getByRole('heading', { name: /채용 공고 \(JD\) 입력/ })).toHaveFocus()
 
@@ -609,7 +628,7 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
 
     expect(screen.queryByRole('button', { name: /이력서 입력/ })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '다음 →' }))
+    await user.click(screen.getByRole('button', { name: '다음' }))
     expect(screen.getByRole('alert')).toHaveTextContent('JD')
     expect(currentStepLabel()).toContain('채용 공고 입력')
   })
@@ -623,17 +642,17 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    const start = screen.getByRole('button', { name: '분석 시작하기 →' })
+    const start = screen.getByRole('button', { name: '분석 시작하기' })
     await user.dblClick(start)
 
     expect(screen.queryByRole('navigation', { name: '분석 단계' })).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByRole('button', { name: '새 분석' })).toBeDisabled()
+    expect(within(screen.getByRole('region', { name: '분석 결과' })).getByRole('button', { name: '새 분석' })).toBeDisabled()
     resolveAnalysis(await analysisPayload())
     expect(await screen.findByText('79점')).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
 
-    await user.click(screen.getByRole('button', { name: '새 분석' }))
+    await user.click(within(screen.getByRole('region', { name: '분석 결과' })).getByRole('button', { name: '새 분석' }))
     expect(currentStepLabel()).toContain('채용 공고 입력')
     expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
   })
@@ -659,7 +678,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    await user.click(screen.getByRole('button', { name: '분석 시작하기 →' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     expect(await screen.findByText('79점')).toBeInTheDocument()
 
     const section = screen.getByRole('region', { name: '자기소개서 초안' })
@@ -672,7 +691,7 @@ describe('새로운 분석 시작 페이지', () => {
     const [, request] = vi.mocked(globalThis.fetch).mock.calls[3]
     expect(JSON.parse(String(request?.body))).toEqual({ resumeText: resumeSourceText, questions: [{ text: '협업 경험', maxLength: 200 }] })
 
-    await user.click(screen.getByRole('button', { name: '새 분석' }))
+    await user.click(within(screen.getByRole('region', { name: '분석 결과' })).getByRole('button', { name: '새 분석' }))
     expect(screen.queryByRole('region', { name: '자기소개서 초안' })).not.toBeInTheDocument()
   })
 
@@ -687,7 +706,7 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
     const input = screen.getByLabelText('파일 선택')
-    const submit = screen.getByRole('button', { name: '분석 시작하기 →' })
+    const submit = screen.getByRole('button', { name: '분석 시작하기' })
     expect(input).toHaveAccessibleDescription('파일에서 읽을 수 있는 텍스트를 확인하고 있습니다.')
     expect(submit).toBeDisabled()
     await user.click(submit)
@@ -710,7 +729,7 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
 
     const input = screen.getByLabelText('파일 선택')
-    const submit = screen.getByRole('button', { name: '분석 시작하기 →' })
+    const submit = screen.getByRole('button', { name: '분석 시작하기' })
     expect(input).toHaveAccessibleDescription(/파일에서 텍스트를 충분히 읽지 못했습니다/)
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(submit).toBeDisabled()
@@ -747,7 +766,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(request?.signal?.aborted).toBe(true)
     expect(screen.queryByText(/파일에서 읽을 수 있는 텍스트를 확인/)).not.toBeInTheDocument()
     if (action === '입력 초기화') await goToResumeStep(user)
-    expect(screen.getByRole('button', { name: '분석 시작하기 →' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeDisabled()
     expect(screen.queryByText('resume.pdf')).not.toBeInTheDocument()
   })
 
@@ -759,7 +778,7 @@ describe('새로운 분석 시작 페이지', () => {
     await goToResumeStep(user)
 
     const input = screen.getByLabelText('파일 선택')
-    const submit = screen.getByRole('button', { name: '분석 시작하기 →' })
+    const submit = screen.getByRole('button', { name: '분석 시작하기' })
     await user.upload(input, file)
     expect(input).toHaveAccessibleDescription(/네트워크 연결을 확인해 주세요.*파일을 다시 선택하거나/)
     expect(input).toHaveAttribute('aria-invalid', 'true')

@@ -86,7 +86,7 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
 
     render(<App />)
 
-    await screen.findByRole('button', { name: '분석 내역' })
+    await screen.findByRole('button', { name: '분석 기록' })
     expect(screen.queryByRole('button', { name: '관리자' })).not.toBeInTheDocument()
   })
 
@@ -181,7 +181,7 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
 
     await act(async () => { render(<App />) })
 
-    expect(screen.getByRole('button', { name: '로그인하고 분석 시작하기' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Google로 시작하기' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'AI 품질 평가' })).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })

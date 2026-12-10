@@ -1,8 +1,9 @@
 import type { ChangeEvent, DragEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { AppShell, type AppView } from './components/AppShell'
-import { AuthGate, AuthLoginAction, AuthLogoutAction } from './components/AuthGate'
+import { AuthGate, AuthLogoutAction } from './components/AuthGate'
 import { useAuthGate } from './components/AuthGateContext'
+import { PublicHome } from './components/PublicHome'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
 import { useMatchPreview } from './hooks/useMatchPreview'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
@@ -22,7 +23,6 @@ import {
   getAnalysisReadiness,
   todayStamp,
   type AnalysisInputStep,
-  type AnalysisPhase,
   type JdTab,
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
@@ -56,36 +56,10 @@ function syncViewPath(view: AppView): void {
   }
 }
 
-function PublicHomeApp() {
-  const { openLogin } = useAuthGate()
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
-
-  return (
-    <AppShell
-      topbarAction={<AuthLoginAction />}
-      currentView="home"
-      isSidebarOpen={isSidebarOpen}
-      isAuthenticated={false}
-      onNavigate={() => setIsSidebarOpen(false)}
-      onToggleSidebar={() => setIsSidebarOpen((current) => !current)}
-    >
-      <section className="public-home" aria-label="JDSnack 공개 홈">
-        <div className="public-home__content">
-          <span className="public-home__eyebrow">JDSnack</span>
-          <h1>합격을 위한<br />분석을 시작해보세요</h1>
-          <p>이력서와 채용 공고를 함께 살펴보고,<br />지원 전에 보완할 점을 찾아드릴게요.</p>
-          <button type="button" className="public-home__cta" onClick={openLogin}>로그인하고 분석 시작하기</button>
-        </div>
-      </section>
-    </AppShell>
-  )
-}
-
 function AuthenticatedApp() {
   const { user } = useAuthGate()
   const [currentView, setCurrentView] = useState<AppView>(initialView)
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
-  const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('input')
+  const [navigationMessage, setNavigationMessage] = useState('')
   const [inputStep, setInputStep] = useState<AnalysisInputStep>(1)
   const [jdTab, setJdTab] = useState<JdTab>('link')
   const [jdUrl, setJdUrl] = useState('')
@@ -100,6 +74,7 @@ function AuthenticatedApp() {
   const resultRef = useRef<HTMLElement>(null)
 
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
+  const [analysisJdText, setAnalysisJdText] = useState('')
   const { fetchJd, isFetchingJd, jdFetchState } = useMatchPreview()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview } = useInterviewPreview()
   const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
@@ -133,8 +108,18 @@ function AuthenticatedApp() {
   if (resumeInputTab === 'file' && fileCheck.message) readiness.resume = fileCheck.message
 
   useEffect(() => {
-    if (analysisPhase === 'result') resultRef.current?.focus()
-  }, [analysisPhase])
+    if (currentView === 'result') resultRef.current?.focus()
+  }, [currentView])
+
+  function navigate(view: AppView) {
+    const needsAnalysis = (view === 'result' && analysisProgress.status === 'idle')
+      || (view === 'interview' && !hasResumeSource)
+    const nextView = needsAnalysis ? 'home' : view
+    setNavigationMessage(needsAnalysis ? '먼저 새 분석을 시작해 주세요.' : '')
+    setCurrentView(nextView)
+    syncViewPath(nextView)
+    if (nextView === 'history') void loadHistories()
+  }
 
   const handleResetInput = () => {
     setJdText('')
@@ -223,8 +208,10 @@ function AuthenticatedApp() {
     setFormError('')
     analysisRunStarted.current = true
     setAnalysisResult(null)
+    setAnalysisJdText(trimmedJd)
     const runId = startAnalysisProgress()
-    setAnalysisPhase('result')
+    setNavigationMessage('')
+    setCurrentView('result')
     updateAnalysisTask(runId, 'resume', 'running')
     try {
       const response = await analyzeResume({
@@ -250,14 +237,17 @@ function AuthenticatedApp() {
       for (const key of ANALYSIS_FEATURE_TASK_KEYS) {
         updateAnalysisTask(runId, key, 'skipped', { message: '이력서 분석이 완료되지 않아 실행하지 못했습니다.' })
       }
+    } finally {
+      analysisRunStarted.current = false
     }
   }
 
   const handleNewAnalysis = () => {
-    setAnalysisPhase('input')
+    navigate('home')
     setInputStep(1)
     setFormError('')
     setAnalysisResult(null)
+    setAnalysisJdText('')
     setResumeText('')
     setFile(null)
     analysisRunStarted.current = false
@@ -269,37 +259,33 @@ function AuthenticatedApp() {
     await submitInterview({
       resumeSource: { type: 'FILE', value: resumeSource },
       jobTitle: jobTitle.trim(),
-      jdText: trimmedJd,
+      jdText: analysisJdText,
       ...(interviewAnalysisContext ? { analysisContext: interviewAnalysisContext } : {}),
     })
   }
 
-  const handlePrepareInterview = () => {
-    setCurrentView('interview')
-    syncViewPath('interview')
-  }
+  const handlePrepareInterview = () => navigate('interview')
 
   return (
     <AppShell
       topbarAction={<AuthLogoutAction />}
       currentView={currentView}
-      isSidebarOpen={isSidebarOpen}
       showAdminMenu={user?.role === 'ADMIN'}
-      onNavigate={(view) => { setCurrentView(view); syncViewPath(view); setIsSidebarOpen(false); if (view === 'history') void loadHistories() }}
-      onToggleSidebar={() => setIsSidebarOpen((current) => !current)}
+      onNavigate={navigate}
     >
       {currentView === 'home' ? (
-        analysisPhase === 'input' ? (
-        <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep }} />
-        ) : (
+        <>
+          {navigationMessage && <p role="status">{navigationMessage}</p>}
+          <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, trimmedJd, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep }} />
+        </>
+      ) : currentView === 'result' ? (
           <div className="analysis-flow-result">
             <AnalysisResultView {...{ previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress, handlePrepareInterview: hasResumeSource ? handlePrepareInterview : undefined, resumeText: analysisResult?.resumeText ?? '' }} />
           </div>
-        )
       ) : currentView === 'admin' ? (
-        <AiUsageDashboard onGoHome={() => { setCurrentView('home'); syncViewPath('home') }} />
+        <AiUsageDashboard onGoHome={() => navigate('home')} />
       ) : currentView === 'interview' ? (
-        <InterviewWorkspace {...{ jobTitle, setJobTitle, hasResumeSource, trimmedJd, analysisContext: interviewAnalysisContext, isInterviewSubmitting, handleInterviewSubmit, interviewResult }} />
+        <InterviewWorkspace {...{ jobTitle, setJobTitle, hasResumeSource, trimmedJd: analysisJdText, analysisContext: interviewAnalysisContext, isInterviewSubmitting, handleInterviewSubmit, interviewResult }} />
       ) : (
         <AnalysisHistoryView
           histories={histories}
@@ -320,7 +306,7 @@ function AppContent() {
   const { status } = useAuthGate()
   const isQualityPrototype = import.meta.env.DEV && new URLSearchParams(window.location.search).get('prototype') === 'analysis-quality'
   if (isQualityPrototype) return <AnalysisQualityPrototype />
-  return status === 'authenticated' ? <AuthenticatedApp /> : <PublicHomeApp />
+  return status === 'authenticated' ? <AuthenticatedApp /> : <PublicHome />
 }
 
 export default function App() {

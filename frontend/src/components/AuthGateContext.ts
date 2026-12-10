@@ -5,9 +5,8 @@ import type { AuthUser } from '../types/auth'
 export type AuthGateContextValue = {
   status: ReturnType<typeof useAuth>['status']
   user: AuthUser | null
-  isLoginOpen: boolean
-  openLogin: () => void
-  closeLogin: () => void
+  dailyAnalysisLimit?: number
+  openLogin: (trigger: HTMLElement) => void
   logout: () => Promise<void>
 }
 

@@ -70,7 +70,7 @@ test('모바일 375px에서 관리자 화면이 가로로 넘치지 않는다', 
 test('일반 사용자는 관리자 메뉴가 없고 주소로 들어오면 권한 없음 안내를 본다', async ({ page }) => {
   await mockAdminFlow(page, 'USER')
   await page.goto('/')
-  await expect(page.getByRole('button', { name: '분석 내역' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '분석 기록' })).toBeVisible()
   await expect(page.getByRole('button', { name: '관리자' })).toHaveCount(0)
 
   await page.goto('/admin/ai-usage')
@@ -84,7 +84,7 @@ test('비로그인 상태로 관리자 주소에 들어오면 로그인 안내�
   }))
 
   await page.goto('/admin/ai-usage')
-  await expect(page.getByRole('button', { name: '로그인하고 분석 시작하기' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Google로 시작하기' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'AI 비용·호출 로그' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toHaveCount(0)
 })
