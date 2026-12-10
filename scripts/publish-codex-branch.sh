@@ -106,11 +106,16 @@ run_backend_tests() {
     fi
 }
 
+# The worker PC runs this revalidation while other work shares the machine, so
+# slow UI tests can pass the 5s Vitest default only on an idle machine. Allow
+# more time per test here; PR CI still runs the suite with the project default.
+FRONTEND_TEST_TIMEOUT_MS="${JDSNACK_FRONTEND_TEST_TIMEOUT_MS:-30000}"
+
 run_frontend_tests() {
     if use_windows_build_tools; then
-        run_windows_build "$WORKTREE/frontend" 'npm ci --no-audit --no-fund; if ($LASTEXITCODE) { exit $LASTEXITCODE }; npm run test'
+        run_windows_build "$WORKTREE/frontend" "npm ci --no-audit --no-fund; if (\$LASTEXITCODE) { exit \$LASTEXITCODE }; npm run test -- --testTimeout=$FRONTEND_TEST_TIMEOUT_MS"
     else
-        (cd frontend && npm ci --no-audit --no-fund && npm run test)
+        (cd frontend && npm ci --no-audit --no-fund && npm run test -- --testTimeout="$FRONTEND_TEST_TIMEOUT_MS")
     fi
 }
 
