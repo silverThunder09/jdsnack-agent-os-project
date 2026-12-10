@@ -40,6 +40,10 @@ flowchart LR
   Jd -->|"최종 공고 본문 · 제목 기준 섹션별 개수"| Frontend
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
+  Frontend -->|"/api/admin/ai-usage · 기간 / 사용자 코드"| AdminUsage["관리자 인가 → AI 사용량 조회"]
+  AdminUsage -->|계정과 일일 한도| Store
+  AdminUsage --> CallLog["AI 호출 메타데이터"]
+  AdminUsage -->|요약 / 사용자별 집계 / 호출 로그| Frontend
   Backend --> Legacy["Existing history\nowner read and delete · legacy JSON"]
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store

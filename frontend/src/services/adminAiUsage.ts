@@ -1,11 +1,17 @@
 import type { ApiResponse } from '../types/diagnosis'
-import type { AiCallFilter, AiCallPage, AiUsageDaily, AiUsageSummary } from '../types/adminAiUsage'
+import type {
+  AiCallFilter, AiCallPage, AiUsageDaily, AiUsageRange, AiUsageSummary, AiUsageUserDetail, AiUsageUserPage,
+} from '../types/adminAiUsage'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 const BASE_PATH = '/api/admin/ai-usage'
 export const ADMIN_PAGE_SIZE = 50
 
-export type AdminApiErrorCode = 'AUTHENTICATION_REQUIRED' | 'ADMIN_FORBIDDEN' | 'INVALID_ADMIN_QUERY' | 'NETWORK' | 'UNKNOWN'
+const adminErrorCodes = [
+  'AUTHENTICATION_REQUIRED', 'ADMIN_FORBIDDEN', 'INVALID_ADMIN_QUERY', 'AMBIGUOUS_USER_REF', 'NOT_FOUND',
+] as const
+
+export type AdminApiErrorCode = (typeof adminErrorCodes)[number] | 'NETWORK' | 'UNKNOWN'
 
 export class AdminApiError extends Error {
   readonly code: AdminApiErrorCode
@@ -42,25 +48,34 @@ async function getJson<T>(path: string, params: Record<string, string | number |
   }
 
   const code = payload?.error?.code
-  const known: AdminApiErrorCode[] = ['AUTHENTICATION_REQUIRED', 'ADMIN_FORBIDDEN', 'INVALID_ADMIN_QUERY']
-  const adminCode = known.find((candidate) => candidate === code)
+  const adminCode = adminErrorCodes.find((candidate) => candidate === code)
     ?? (response.status === 403 ? 'ADMIN_FORBIDDEN' : response.status === 401 ? 'AUTHENTICATION_REQUIRED' : 'UNKNOWN')
   throw new AdminApiError(adminCode, payload?.error?.message ?? '관리자 데이터를 불러오지 못했습니다.')
 }
 
-export function fetchAiUsageSummary(): Promise<AiUsageSummary> {
-  return getJson<AiUsageSummary>('/summary')
+export function fetchAiUsageSummary(range?: AiUsageRange): Promise<AiUsageSummary> {
+  return getJson<AiUsageSummary>('/summary', range)
 }
 
-export function fetchAiUsageDaily(): Promise<AiUsageDaily[]> {
-  return getJson<AiUsageDaily[]>('/daily')
+export function fetchAiUsageDaily(range?: AiUsageRange): Promise<AiUsageDaily[]> {
+  return getJson<AiUsageDaily[]>('/daily', range)
 }
 
-export function fetchAiCalls(filter: AiCallFilter = {}): Promise<AiCallPage> {
+export function fetchAiCalls(filter: AiCallFilter = {}, range?: AiUsageRange): Promise<AiCallPage> {
   return getJson<AiCallPage>('/calls', {
+    ...range,
     feature: filter.feature,
     status: filter.status,
+    userRef: filter.userRef,
     page: filter.page ?? 0,
     size: ADMIN_PAGE_SIZE,
   })
+}
+
+export function fetchAiUsageUsers(range: AiUsageRange, q: string, page: number): Promise<AiUsageUserPage> {
+  return getJson<AiUsageUserPage>('/users', { ...range, q, page })
+}
+
+export function fetchAiUsageUser(userRef: string): Promise<AiUsageUserDetail> {
+  return getJson<AiUsageUserDetail>(`/users/${encodeURIComponent(userRef)}`)
 }

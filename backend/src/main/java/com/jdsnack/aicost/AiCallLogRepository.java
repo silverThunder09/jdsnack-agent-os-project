@@ -62,49 +62,57 @@ public class AiCallLogRepository {
 
     /** [from, to) 범위의 행 전체. 관리자 집계용(최대 92일). */
     List<AiCallLogRow> findBetween(Instant from, Instant to) {
+        return findBetween(from, to, null);
+    }
+
+    List<AiCallLogRow> findBetween(Instant from, Instant to, String userId) {
         return jdbcTemplate.query(
-                SELECT_COLUMNS + " WHERE created_at >= ? AND created_at < ?",
+                SELECT_COLUMNS + filterClause(null, null, userId),
                 (resultSet, rowNum) -> row(resultSet),
-                utc(from),
-                utc(to)
+                filterArgs(from, to, null, null, userId).toArray()
         );
     }
 
     /** 최신순 목록. feature·status가 null이면 거르지 않는다. */
-    List<AiCallLogRow> findPage(Instant from, Instant to, String feature, String status, int offset, int limit) {
-        List<Object> args = new ArrayList<>(filterArgs(from, to, feature, status));
+    List<AiCallLogRow> findPage(Instant from, Instant to, String feature, String status, String userId,
+                                int offset, int limit) {
+        List<Object> args = filterArgs(from, to, feature, status, userId);
         args.add(limit);
         args.add(offset);
         return jdbcTemplate.query(
-                SELECT_COLUMNS + filterClause(feature, status)
+                SELECT_COLUMNS + filterClause(feature, status, userId)
                         + " ORDER BY created_at DESC, call_id DESC LIMIT ? OFFSET ?",
                 (resultSet, rowNum) -> row(resultSet),
                 args.toArray()
         );
     }
 
-    long count(Instant from, Instant to, String feature, String status) {
+    long count(Instant from, Instant to, String feature, String status, String userId) {
         Long total = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM ai_call_log" + filterClause(feature, status),
+                "SELECT COUNT(*) FROM ai_call_log" + filterClause(feature, status, userId),
                 Long.class,
-                filterArgs(from, to, feature, status).toArray()
+                filterArgs(from, to, feature, status, userId).toArray()
         );
         return total == null ? 0 : total;
     }
 
-    private static String filterClause(String feature, String status) {
+    private static String filterClause(String feature, String status, String userId) {
         return " WHERE created_at >= ? AND created_at < ?"
                 + (feature == null ? "" : " AND feature = ?")
-                + (status == null ? "" : " AND status = ?");
+                + (status == null ? "" : " AND status = ?")
+                + (userId == null ? "" : " AND user_id = ?");
     }
 
-    private static List<Object> filterArgs(Instant from, Instant to, String feature, String status) {
+    private static List<Object> filterArgs(Instant from, Instant to, String feature, String status, String userId) {
         List<Object> args = new ArrayList<>(List.of(utc(from), utc(to)));
         if (feature != null) {
             args.add(feature);
         }
         if (status != null) {
             args.add(status);
+        }
+        if (userId != null) {
+            args.add(userId);
         }
         return args;
     }

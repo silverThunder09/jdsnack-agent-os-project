@@ -30,7 +30,9 @@ W7은 선택한 질문과 작성한 답변, 현재 분석에서 받은 이력서
 
 ## 관리자 사용자별 사용량 API (신규)
 
-기존 [관리자 AI 사용량 API](../../archive/specs/2026-12-03-ai-cost-admin-dashboard/api-spec.md)의 권한 검사(비로그인 401, 일반 사용자 403), 응답 봉투와 날짜 규칙을 따릅니다. 사용자 코드와 DB 스키마 범위는 [ADR-032](../../adr/adr-032-admin-search-by-user-code.md)를 따릅니다. `userRef`는 소문자 16진수 8자리입니다.
+정본은 [관리자 AI 사용량 API](../../../docs/architecture/admin-ai-usage-api-spec.md)입니다. 관리자 권한 검사(비로그인 401, 일반 사용자 403), 응답 봉투와 서울 날짜 규칙을 유지합니다. 사용자 코드와 DB 스키마 범위는 [ADR-032](../../adr/adr-032-admin-search-by-user-code.md)를 따릅니다. `userRef`는 소문자 16진수 8자리입니다.
+
+`GET /api/admin/ai-usage/summary`의 `data.userCount`에 선택 기간 호출 로그의 서로 다른 사용자 수를 추가합니다. 사용자 식별자가 없는 호출은 이 숫자에서 제외합니다. 기존 요청 기본값과 필드는 유지하고, W10은 `summary`·`daily`·`users`·`calls`에 선택한 기간의 `from`과 `to`를 명시합니다.
 
 ### `GET /api/admin/ai-usage/users`
 
@@ -40,13 +42,13 @@ W7은 선택한 질문과 작성한 답변, 현재 분석에서 받은 이력서
 | `q` | 선택. 사용자 코드 앞부분 1~8자, `[0-9a-f]`만 허용. 그 밖의 값은 400 |
 | `page`, `size` | 기본 0, 20. `size` 최대 50 |
 
-응답 `data`: `{ items: [{ userRef, role, joinedAt, todayUsedCount, dailyLimit, callCount, failureCount, costUsd, lastCalledAt }], page, size, totalCount }`. 정렬은 기간 `callCount` 내림차순, 같으면 `lastCalledAt` 내림차순입니다. 기간에 호출이 없는 사용자도 `q`로 찾으면 `callCount: 0`으로 나옵니다. `todayUsedCount`·`dailyLimit`은 `ai_usage_quota`의 오늘 값(없으면 0과 설정 한도)입니다. `costUsd`는 비용 미계산 호출을 빼고 합산합니다.
+응답 `data`는 `{ items: [{ userRef, role, joinedAt, todayUsedCount, dailyLimit, callCount, failureCount, costUsd, lastCalledAt }], page, size, totalCount }`입니다. 검색어를 생략하면 기간 호출이 있는 등록 계정만 조회합니다. 정렬은 기간 `callCount` 내림차순, 같으면 기간 `lastCalledAt` 내림차순입니다. 기간에 호출이 없는 검색 결과는 `callCount: 0`, `lastCalledAt: null`을 반환합니다. `todayUsedCount`·`dailyLimit`은 `ai_usage_quota`의 오늘 값입니다. 오늘 행이 없으면 0과 설정 한도를 반환합니다. `costUsd`는 비용 미계산 호출을 빼고 합산합니다.
 
 ### `GET /api/admin/ai-usage/users/{userRef}`
 
 8자 사용자 코드 하나의 상세입니다. 없는 코드는 404, 형식이 틀리면 400입니다. 해시 앞 8자가 겹치는 사용자가 둘 이상이면 409 `AMBIGUOUS_USER_REF`를 반환합니다.
 
-응답 `data`: `{ userRef, role, joinedAt, todayUsedCount, dailyLimit, lastSevenDays: [{ date, analysisCount }], byFeature: [{ feature, callCount, costUsd }] }`. `lastSevenDays`는 오늘 포함 7일이며 빈 날은 0입니다.
+응답 `data`는 `{ userRef, role, joinedAt, todayUsedCount, dailyLimit, lastSevenDays: [{ date, analysisCount }], byFeature: [{ feature, callCount, costUsd }] }`입니다. `lastSevenDays`와 `byFeature`는 오늘 포함 7일을 집계합니다. 분석 횟수는 한도 사용량에서 가져오고 빈 날은 0입니다.
 
 ### `GET /api/admin/ai-usage/calls` 확장
 

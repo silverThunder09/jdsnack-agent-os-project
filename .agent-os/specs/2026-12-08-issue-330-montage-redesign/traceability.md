@@ -79,3 +79,14 @@
 | TC-11 · 색상 토큰 | 피드백 글자와 배경의 토큰 대비를 계산했습니다. 좋아요 5.01:1, 더하기 5.60:1, 주의 5.29:1입니다. |
 | 런타임 | `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 파이프 접근 거부로 실패했고 8080·5173의 health 요청은 시간 초과됐습니다. `scripts/smoke-test.sh`와 `scripts/docs-harness.sh`는 Git Bash 시작 오류로 종료됐습니다. |
 | 문서 | `python -X utf8 scripts/check-ai-readiness.py`, `python -X utf8 scripts/autonomous_spec_loop.py validate`, `git diff --check`가 통과했습니다. |
+
+## T6 검증 기록
+
+| 범위 | 실행 경로와 결과 |
+|---|---|
+| TC-12·14 관리자 API | `gradle.bat test --tests 'com.jdsnack.aicost.*' --offline --quiet --max-workers=2` 관련 27건이 통과했습니다. 기존 사용량·로그와 사용자 코드 검색, 일일 한도, 7일 집계, 권한, 필터, 400·404·409를 검증했습니다. |
+| 백엔드 회귀와 빌드 | Gradle 9.4.1에서 `gradle.bat test bootJar --offline --quiet --max-workers=2`를 실행했습니다. 테스트 393건 중 392건이 통과했고, PostgreSQL URL이 필요한 기존 `PostgresMigrationTest` 1건은 환경 조건으로 제외됐습니다. `bootJar`가 통과했습니다. |
+| TC-12·14 프론트와 회귀 | 관리자와 분석 기록 Vitest 관련 21건이 통과했습니다. 전체 `npm test -- --configLoader native --pool threads --maxWorkers=2 --testTimeout=10000 --reporter=dot`는 118건 중 117건이 통과했습니다. 시간 제한에 걸린 검색 테스트를 가상 타이머로 바꾸고 그 1건만 재실행해 299ms·300ms 경계와 상세·로그를 확인했습니다. ESLint, TypeScript와 Vite 프로덕션 빌드가 통과했습니다. |
+| TC-10·11·12·14 브라우저 | W10의 1280×800·390×844·375×667 시나리오를 추가했습니다. 관리자 7건과 전체 44건은 수집됐지만 Playwright가 Windows 워커를 만들지 못해 `spawn EPERM`으로 종료됐습니다. 별도 Chromium 연결도 실패해 브라우저에서 실제 배치와 대비를 확인하지 못했습니다. |
+| 런타임 | Compose 구문 검사는 통과했습니다. `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 파이프 접근 거부로 실패했습니다. `scripts/smoke-test.sh`는 Git Bash의 Windows 파이프 오류로 시작되지 않았습니다. 별도로 Spring Boot fixture JAR과 Vite 프록시에서 health 200 및 관리자 목록·상세·로그 필터의 401·403을 확인했습니다. |
+| 문서 | Python 문서·루프 검사와 `git diff --check`를 실행했습니다. `scripts/docs-harness.sh`는 Git Bash 시작 오류를 재현했습니다. |

@@ -16,6 +16,7 @@ public final class AiUsageAdminResponses {
             BigDecimal periodCostUsd,
             BigDecimal krwPerUsd,
             long callCount,
+            long userCount,
             long failureCount,
             double failureRate,
             long uncostedCallCount,
@@ -34,6 +35,27 @@ public final class AiUsageAdminResponses {
     }
 
     public record CallPage(List<CallItem> items, int page, int size, long totalCount) {
+    }
+
+    public record UserPage(List<UserUsage> items, int page, int size, long totalCount) {
+    }
+
+    public record UserUsage(
+            String userRef, String role, String joinedAt, int todayUsedCount, int dailyLimit,
+            long callCount, long failureCount, BigDecimal costUsd, String lastCalledAt
+    ) {
+    }
+
+    public record UserDetail(
+            String userRef, String role, String joinedAt, int todayUsedCount, int dailyLimit,
+            List<AnalysisDay> lastSevenDays, List<UserFeatureUsage> byFeature
+    ) {
+    }
+
+    public record AnalysisDay(String date, int analysisCount) {
+    }
+
+    public record UserFeatureUsage(String feature, long callCount, BigDecimal costUsd) {
     }
 
     public record CallItem(

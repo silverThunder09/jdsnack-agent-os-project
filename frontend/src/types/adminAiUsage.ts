@@ -23,6 +23,7 @@ export type AiUsageSummary = {
   krwPerUsd: number | null
   callCount: number
   failureCount: number
+  userCount?: number
   failureRate: number
   uncostedCallCount: number
   byFeature: AiUsageFeatureRow[]
@@ -66,4 +67,35 @@ export type AiCallFilter = {
   feature?: AiCallFeature | ''
   status?: AiCallStatus | ''
   page?: number
+  userRef?: string
+}
+
+export type AiUsagePeriod = 1 | 7 | 30
+export type AiUsageRange = { from: string; to: string }
+
+type AiUsageAccount = {
+  userRef: string
+  role: 'ADMIN' | 'USER'
+  joinedAt: string
+  todayUsedCount: number
+  dailyLimit: number
+}
+
+export type AiUsageUser = AiUsageAccount & {
+  callCount: number
+  failureCount: number
+  costUsd: number
+  lastCalledAt: string | null
+}
+
+export type AiUsageUserPage = {
+  items: AiUsageUser[]
+  page: number
+  size: number
+  totalCount: number
+}
+
+export type AiUsageUserDetail = AiUsageAccount & {
+  lastSevenDays: { date: string; analysisCount: number }[]
+  byFeature: Pick<AiUsageFeatureRow, 'feature' | 'callCount' | 'costUsd'>[]
 }

@@ -155,6 +155,10 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST,
             "조회 조건을 확인해주세요. 날짜는 YYYY-MM-DD, 기간은 최대 92일입니다."
     ),
+    AMBIGUOUS_USER_REF(
+            HttpStatus.CONFLICT,
+            "같은 코드로 시작하는 사용자가 여럿이에요. 호출 로그에서 골라 주세요."
+    ),
     INTERNAL_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR,
             "서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요."

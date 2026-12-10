@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.not;
@@ -22,13 +23,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** TC-07·TC-08: 관리자 API 인가와 KST 집계·필터·페이지네이션. */
+/** TC-12·TC-14: 관리자 API 인가와 KST 집계·사용자 검색·필터·페이지네이션. */
 @SpringBootTest
 @AutoConfigureMockMvc
 class AiUsageAdminControllerTest {
 
     private static final String[] ENDPOINTS = {
-            "/api/admin/ai-usage/summary", "/api/admin/ai-usage/daily", "/api/admin/ai-usage/calls"
+            "/api/admin/ai-usage/summary", "/api/admin/ai-usage/daily", "/api/admin/ai-usage/calls",
+            "/api/admin/ai-usage/users"
     };
 
     @Autowired
@@ -62,6 +64,8 @@ class AiUsageAdminControllerTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_REQUIRED"));
         }
+        mockMvc.perform(get("/api/admin/ai-usage/users/{ref}", AiUsageAdminService.userRef(userId)))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -72,6 +76,8 @@ class AiUsageAdminControllerTest {
                     .andExpect(jsonPath("$.error.code").value("ADMIN_FORBIDDEN"))
                     .andExpect(jsonPath("$.error.message").value("관리자 권한이 필요합니다."));
         }
+        mockMvc.perform(get("/api/admin/ai-usage/users/{ref}", AiUsageAdminService.userRef(userId)).session(session(userId)))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -94,6 +100,7 @@ class AiUsageAdminControllerTest {
         mockMvc.perform(get("/api/admin/ai-usage/summary?from=2026-12-01&to=2026-12-02").session(session(adminId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.callCount").value(3))
+                .andExpect(jsonPath("$.data.userCount").value(2))
                 .andExpect(jsonPath("$.data.failureCount").value(1))
                 .andExpect(jsonPath("$.data.uncostedCallCount").value(1))
                 .andExpect(jsonPath("$.data.periodCostUsd").value(0.5))
@@ -171,13 +178,139 @@ class AiUsageAdminControllerTest {
                 "/api/admin/ai-usage/calls?status=OK",
                 "/api/admin/ai-usage/calls?size=101",
                 "/api/admin/ai-usage/calls?page=-1",
-                "/api/admin/ai-usage/calls?size=abc"
+                "/api/admin/ai-usage/calls?size=abc",
+                "/api/admin/ai-usage/users?q=",
+                "/api/admin/ai-usage/users?q=AB",
+                "/api/admin/ai-usage/users?q=abcdeffff",
+                "/api/admin/ai-usage/users?size=51",
+                "/api/admin/ai-usage/users?page=-1",
+                "/api/admin/ai-usage/users/xyz",
+                "/api/admin/ai-usage/calls?userRef=1234",
+                "/api/admin/ai-usage/calls?userRef="
         };
         for (String url : invalid) {
             mockMvc.perform(get(url).session(session(adminId)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("INVALID_ADMIN_QUERY"));
         }
+    }
+
+    @Test
+    void userListSortsAndPaginatesWithinPeriodAndSearchFindsInactiveAccounts() throws Exception {
+        String userRef = AiUsageAdminService.userRef(userId);
+        String adminRef = AiUsageAdminService.userRef(adminId);
+        LocalDate today = LocalDate.now(AiUsageAdminService.SERVICE_ZONE);
+        insertQuota(userId, today, 4, 9);
+        insert("2026-12-01T01:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.1", userId);
+        insert("2026-12-01T02:00:00Z", AiCallFeature.MATCH, AiCallStatus.FAILURE, null, userId);
+        insert("2026-12-01T03:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.3", adminId);
+        insert("2026-12-02T03:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.4", adminId);
+
+        mockMvc.perform(get("/api/admin/ai-usage/users?from=2026-12-01&to=2026-12-01&size=1").session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.items[0].userRef").value(userRef))
+                .andExpect(jsonPath("$.data.items[0].todayUsedCount").value(4))
+                .andExpect(jsonPath("$.data.items[0].dailyLimit").value(9))
+                .andExpect(jsonPath("$.data.items[0].callCount").value(2))
+                .andExpect(jsonPath("$.data.items[0].failureCount").value(1))
+                .andExpect(jsonPath("$.data.items[0].costUsd").value(0.1))
+                .andExpect(jsonPath("$.data.items[0].lastCalledAt").value("2026-12-01T11:00+09:00"))
+                .andExpect(content().string(not(containsString(userId))))
+                .andExpect(content().string(not(containsString("member@example.com"))))
+                .andExpect(content().string(not(containsString("회원이름"))));
+
+        mockMvc.perform(get("/api/admin/ai-usage/users?from=2026-12-01&to=2026-12-02&size=1&page=1").session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].userRef").value(userRef));
+
+        mockMvc.perform(get("/api/admin/ai-usage/users?from=2026-12-01&to=2026-12-01&size=1&page=1").session(session(adminId)))
+                .andExpect(jsonPath("$.data.items[0].userRef").value(adminRef))
+                .andExpect(jsonPath("$.data.items[0].role").value("ADMIN"));
+
+        mockMvc.perform(get("/api/admin/ai-usage/users?from=2026-12-03&to=2026-12-03")
+                        .param("q", userRef.substring(0, 7)).session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.size").value(20))
+                .andExpect(jsonPath("$.data.items[0].userRef").value(userRef))
+                .andExpect(jsonPath("$.data.items[0].callCount").value(0))
+                .andExpect(jsonPath("$.data.items[0].lastCalledAt").isEmpty());
+    }
+
+    @Test
+    void detailFillsSevenKstDaysAndUsesOnlyTheSelectedUsersCalls() throws Exception {
+        String ref = AiUsageAdminService.userRef(userId);
+        LocalDate today = LocalDate.now(AiUsageAdminService.SERVICE_ZONE);
+        Instant first = today.minusDays(6).atStartOfDay(AiUsageAdminService.SERVICE_ZONE).toInstant();
+        insertQuota(userId, today.minusDays(6), 3, 9);
+        insertQuota(userId, today.minusDays(7), 5, 9);
+        insert(first.toString(), AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.1", userId);
+        insert(first.minusSeconds(1).toString(), AiCallFeature.SENTENCE, AiCallStatus.SUCCESS, "0.4", userId);
+        insert(first.plusSeconds(1).toString(), AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.2", adminId);
+
+        mockMvc.perform(get("/api/admin/ai-usage/users/{ref}", ref).session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userRef").value(ref))
+                .andExpect(jsonPath("$.data.joinedAt").isString())
+                .andExpect(jsonPath("$.data.todayUsedCount").value(0))
+                .andExpect(jsonPath("$.data.dailyLimit").value(20))
+                .andExpect(jsonPath("$.data.lastSevenDays.length()").value(7))
+                .andExpect(jsonPath("$.data.lastSevenDays[0].date").value(today.minusDays(6).toString()))
+                .andExpect(jsonPath("$.data.lastSevenDays[0].analysisCount").value(3))
+                .andExpect(jsonPath("$.data.lastSevenDays[6].date").value(today.toString()))
+                .andExpect(jsonPath("$.data.lastSevenDays[6].analysisCount").value(0))
+                .andExpect(jsonPath("$.data.byFeature.length()").value(1))
+                .andExpect(jsonPath("$.data.byFeature[0].feature").value("MATCH"))
+                .andExpect(jsonPath("$.data.byFeature[0].callCount").value(1))
+                .andExpect(jsonPath("$.data.byFeature[0].costUsd").value(0.1))
+                .andExpect(content().string(not(containsString(userId))))
+                .andExpect(content().string(not(containsString("providerSubject"))))
+                .andExpect(content().string(not(containsString("member@example.com"))));
+    }
+
+    @Test
+    void callsCombineUserStatusAndFeatureBeforePagination() throws Exception {
+        insert("2026-12-01T01:00:00Z", AiCallFeature.MATCH, AiCallStatus.FAILURE, null, userId);
+        insert("2026-12-01T02:00:00Z", AiCallFeature.MATCH, AiCallStatus.FAILURE, null, userId);
+        insert("2026-12-01T03:00:00Z", AiCallFeature.MATCH, AiCallStatus.FAILURE, null, adminId);
+        insert("2026-12-01T04:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.1", userId);
+        insert("2026-12-01T05:00:00Z", AiCallFeature.SENTENCE, AiCallStatus.FAILURE, null, userId);
+
+        String ref = AiUsageAdminService.userRef(userId);
+        mockMvc.perform(get("/api/admin/ai-usage/calls?from=2026-12-01&to=2026-12-01&feature=MATCH&status=FAILURE&size=1&page=1")
+                        .param("userRef", ref).session(session(adminId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].userRef").value(ref))
+                .andExpect(jsonPath("$.data.items[0].createdAt").value("2026-12-01T10:00+09:00"));
+    }
+
+    @Test
+    void detailAndCallsRejectMissingOrCollidingCodes() throws Exception {
+        String first = "collision-55045";
+        String second = "collision-70885";
+        insertUser(first, "USER", null, null);
+        insertUser(second, "USER", null, null);
+        try {
+            for (String path : new String[]{"/users/", "/calls?userRef="}) {
+                mockMvc.perform(get("/api/admin/ai-usage" + path + "45560c60").session(session(adminId)))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.error.code").value("AMBIGUOUS_USER_REF"));
+                mockMvc.perform(get("/api/admin/ai-usage" + path + "ffffffff").session(session(adminId)))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+            }
+        } finally {
+            jdbcTemplate.update("DELETE FROM app_user WHERE user_id IN (?, ?)", first, second);
+        }
+    }
+
+    private void insertQuota(String id, LocalDate date, int count, int limit) {
+        jdbcTemplate.update("""
+                INSERT INTO ai_usage_quota (user_id, usage_date, daily_limit, used_count, endpoint, created_at, updated_at)
+                VALUES (?, ?, ?, ?, '/api/analysis', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, id, date, limit, count);
     }
 
     private MockHttpSession session(String id) {
@@ -188,11 +321,15 @@ class AiUsageAdminControllerTest {
 
     private String insertUser(String role, String email, String name) {
         String id = UUID.randomUUID().toString();
+        insertUser(id, role, email, name);
+        return id;
+    }
+
+    private void insertUser(String id, String role, String email, String name) {
         jdbcTemplate.update("""
                 INSERT INTO app_user (user_id, provider, provider_subject, email, display_name, role, created_at, updated_at)
                 VALUES (?, 'google', ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 """, id, "admin-test-" + id, email, name, role);
-        return id;
     }
 
     private void insert(String createdAt, AiCallFeature feature, AiCallStatus status, String cost, String user) {

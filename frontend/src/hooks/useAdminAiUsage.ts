@@ -1,59 +1,57 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AdminApiError, fetchAiCalls, fetchAiUsageDaily, fetchAiUsageSummary } from '../services/adminAiUsage'
-import type { AiCallFilter, AiCallPage, AiUsageDaily, AiUsageSummary } from '../types/adminAiUsage'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { fetchAiCalls, fetchAiUsageDaily, fetchAiUsageSummary } from '../services/adminAiUsage'
+import type { AiCallFilter, AiUsagePeriod, AiUsageRange } from '../types/adminAiUsage'
 
-export type AdminAiUsageState =
-  | { status: 'loading' }
-  | { status: 'forbidden' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; summary: AiUsageSummary; daily: AiUsageDaily[] }
+export type AdminRequest<T> =
+  | { status: 'idle' | 'loading' }
+  | { status: 'ready'; data: T }
+  | { status: 'error'; error: unknown }
+
+export function useAdminRequest<T>(load: (() => Promise<T>) | null): AdminRequest<T> {
+  const [result, setResult] = useState<{ load: typeof load; state: AdminRequest<T> }>()
+
+  useEffect(() => {
+    if (!load) return
+    let active = true
+    load().then(
+      (data) => { if (active) setResult({ load, state: { status: 'ready', data } }) },
+      (error: unknown) => { if (active) setResult({ load, state: { status: 'error', error } }) },
+    )
+    return () => { active = false }
+  }, [load])
+
+  if (load === null) return { status: 'idle' }
+  return result?.load === load ? result.state : { status: 'loading' }
+}
+
+function periodRange(days: AiUsagePeriod): AiUsageRange {
+  const to = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', dateStyle: 'short' }).format(new Date())
+  const start = new Date(`${to}T00:00:00Z`)
+  start.setUTCDate(start.getUTCDate() - days + 1)
+  return { from: start.toISOString().slice(0, 10), to }
+}
 
 export function useAdminAiUsage() {
-  const [overview, setOverview] = useState<AdminAiUsageState>({ status: 'loading' })
-  const [calls, setCalls] = useState<AiCallPage | null>(null)
-  const [callsError, setCallsError] = useState('')
-  const [filter, setFilter] = useState<AiCallFilter>({ feature: '', status: '', page: 0 })
+  const [period, setPeriod] = useState<AiUsagePeriod>(30)
+  const [filter, setFilter] = useState<AiCallFilter>({ page: 0 })
+  const range = useMemo(() => periodRange(period), [period])
+  const loadOverview = useCallback(async () => {
+    const [summary, daily] = await Promise.all([fetchAiUsageSummary(range), fetchAiUsageDaily(range)])
+    return { summary, daily }
+  }, [range])
+  const loadCalls = useCallback(() => fetchAiCalls(filter, range), [filter, range])
+  const overview = useAdminRequest(loadOverview)
+  const calls = useAdminRequest(loadCalls)
 
-  useEffect(() => {
-    let cancelled = false
-    Promise.all([fetchAiUsageSummary(), fetchAiUsageDaily()])
-      .then(([summary, daily]) => {
-        if (!cancelled) setOverview({ status: 'ready', summary, daily })
-      })
-      .catch((error: unknown) => {
-        if (cancelled) return
-        if (error instanceof AdminApiError && error.code === 'ADMIN_FORBIDDEN') {
-          setOverview({ status: 'forbidden' })
-          return
-        }
-        setOverview({ status: 'error', message: error instanceof Error ? error.message : '관리자 데이터를 불러오지 못했습니다.' })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    if (overview.status !== 'ready') return
-    let cancelled = false
-    fetchAiCalls(filter)
-      .then((page) => {
-        if (!cancelled) {
-          setCalls(page)
-          setCallsError('')
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setCallsError(error instanceof Error ? error.message : '호출 로그를 불러오지 못했습니다.')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [overview.status, filter])
-
-  const updateFilter = useCallback((next: Partial<AiCallFilter>) => {
+  function updateFilter(next: Partial<AiCallFilter>) {
     setFilter((current) => ({ ...current, ...next, page: next.page ?? 0 }))
-  }, [])
+  }
 
-  return { overview, calls, callsError, filter, updateFilter }
+  function updatePeriod(next: AiUsagePeriod) {
+    if (next === period) return
+    setPeriod(next)
+    updateFilter({})
+  }
+
+  return { overview, calls, filter, updateFilter, range, period, updatePeriod }
 }
