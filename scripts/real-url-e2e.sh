@@ -81,6 +81,33 @@ if [ "$ANALYSIS" = true ]; then
     CASES_FILE="$WORK_DIR/analysis-cases.json"
 fi
 
+java_major() {
+    # Prints the major version of the given java launcher (8 for 1.8), or nothing.
+    "$1" -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\.*\([0-9]*\).*/\1 \2/p' | head -n 1 |
+        awk '{ print ($1 == 1 ? $2 : $1) }'
+}
+
+# The backend targets Java 17. Gradle finds a matching toolchain by itself, but
+# `java` on PATH can be older (the Windows runner has Java 11 first), so pick a
+# launcher that can run the jar: JDSNACK_JAVA_BIN, JAVA_HOME, PATH, then common
+# JDK install folders.
+resolve_java() {
+    local candidate major
+    for candidate in "${JDSNACK_JAVA_BIN:-}" "${JAVA_HOME:+$JAVA_HOME/bin/java}" "$(command -v java 2>/dev/null || true)" \
+        /c/Program\ Files/Java/jdk-*/bin/java* /c/Program\ Files/Eclipse\ Adoptium/jdk-*/bin/java* \
+        /c/Program\ Files/Amazon\ Corretto/jdk*/bin/java* /c/Program\ Files/Microsoft/jdk-*/bin/java* \
+        /usr/lib/jvm/*/bin/java; do
+        [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+        case "$candidate" in *javaw*|*.pdb) continue ;; esac
+        major="$(java_major "$candidate")"
+        if [ -n "$major" ] && [ "$major" -ge 17 ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
 start_backend() {
     [ -d "$WORKTREE/backend" ] || setup_error "--worktree must contain backend/: $WORKTREE"
     [ -n "$ENV_FILE" ] || setup_error "--env-file or JDSNACK_REAL_E2E_ENV_FILE is required"
@@ -96,6 +123,9 @@ start_backend() {
     local jar
     jar="$(find "$WORKTREE/backend/build/libs" -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' | head -n 1)"
     [ -n "$jar" ] || setup_error "backend jar not found"
+    local java_bin
+    java_bin="$(resolve_java)" || setup_error "Java 17 or newer not found; set JDSNACK_JAVA_BIN"
+    printf 'Running backend with %s\n' "$java_bin"
 
     (
         set -a
@@ -108,7 +138,7 @@ start_backend() {
         fi
         # Loopback-only temporary process: the smoke session endpoint authenticates the e2e client.
         export JDSNACK_AUTH_SMOKE_ENABLED=true
-        exec java -jar "$jar" --server.address=127.0.0.1 --server.port="$PORT"
+        exec "$java_bin" -jar "$jar" --server.address=127.0.0.1 --server.port="$PORT"
     ) >"$WORK_DIR/backend.log" 2>&1 &
     BACKEND_PID=$!
     BASE_URL="http://127.0.0.1:$PORT"

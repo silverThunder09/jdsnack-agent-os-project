@@ -70,6 +70,7 @@ CI smoke와 Playwright smoke는 fixture·route mock만 쓰므로 실제 채용 �
 - 내용: [scripts/real-url-e2e.sh](../../scripts/real-url-e2e.sh)가 PR head 백엔드 jar를 빌드해 임시 포트(기본 18080)로 띄우고, [scripts/real-url-e2e-cases.json](../../scripts/real-url-e2e-cases.json)의 원티드·사람인·잡코리아 실제 공고로 `/api/jd/fetch`를 호출합니다. 성공 여부, `sourceSite`, 본문 최소 길이, 필수 문구, 허용 `fetchMode`를 확인합니다.
 - Gemini 호출: 백엔드는 분석 `stub` 모드로 띄우므로 매칭 분석 호출은 없습니다. Gemini는 공고 본문이 이미지라 OCR 폴백이 일어날 때만, 공고 1건당 이미지 수(최대 10장)만큼 호출됩니다. 텍스트 공고만 있는 케이스 목록은 정상 추출 시 호출이 없습니다.
 - 비밀값: runner의 로컬 env 파일 경로를 저장소 변수 `JDSNACK_REAL_E2E_ENV_FILE`로 지정합니다. `GEMINI_API_KEY`는 백엔드 프로세스에만 전달하고 로그에 출력하지 않습니다. 키가 없으면 건너뛰지 않고 실패합니다.
+- Java: 백엔드 jar는 Java 17 이상으로 실행합니다. `JDSNACK_JAVA_BIN`, `JAVA_HOME`, PATH의 `java`, 흔한 JDK 설치 폴더 순으로 17 이상인 것을 찾습니다(Windows runner는 PATH 첫 `java`가 11이라 #442에서 실패).
 - runner 전제: Git Bash, `jq`, `curl`, JDK 17.
 - 결과: step summary에 케이스별 결과표(본문 원문 제외)를 남깁니다. 하나라도 실패하면 `queue_squash`가 실행되지 않습니다.
 - 케이스 관리: 공고가 마감·삭제되면 실패하므로 `real-url-e2e-cases.json`의 URL을 살아 있는 공고로 교체합니다. 이미지형 공고 OCR을 고정하려면 해당 케이스에 `"fetchModes": ["image-ocr"]`를 둡니다.
