@@ -11,6 +11,8 @@ import type {
   DiagnoseOutcome,
   DiagnoseRequest,
   DiagnosisResult,
+  InterviewFeedback,
+  InterviewFeedbackRequest,
   InterviewPreviewOutcome,
   InterviewPreviewRequest,
   InterviewPreviewResult,
@@ -536,6 +538,24 @@ export async function previewInterview(
     code: payload.error.code,
     message: payload.error.message,
   }
+}
+
+export async function requestInterviewFeedback(request: InterviewFeedbackRequest): Promise<InterviewFeedback> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/interview/feedback`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(request),
+    })
+  } catch {
+    throw new NetworkError()
+  }
+
+  const payload = await parseJson<InterviewFeedback>(response)
+  if (response.ok && payload?.success && payload.data) return payload.data
+  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 
 export async function listAnalysisHistories(): Promise<AnalysisHistorySummary[]> {

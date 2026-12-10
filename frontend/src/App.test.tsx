@@ -326,7 +326,9 @@ describe('새로운 분석 시작 페이지', () => {
       analysisContext: { gaps: matchResult().gaps, missingKeywords: matchResult().missingKeywords },
     })
     await user.click(await screen.findByRole('button', { name: '면접 예상 질문 1개' }))
-    expect(await screen.findByText('API 운영 경험을 설명해 주세요.')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: '면접 예상 질문' })
+    expect(within(dialog).getByRole('button', { name: /API 운영 경험을 설명해 주세요/ })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it('기존 이력서 텍스트를 직접 입력할 수 있다', async () => {
@@ -582,15 +584,17 @@ describe('새로운 분석 시작 페이지', () => {
     await user.type(screen.getByLabelText('대상 직무'), '백엔드 개발자')
     await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
 
-    expect(await screen.findByText('장애 대응 경험을 설명해 주세요.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '장애 대응 경험을 설명해 주세요.' })).toBeInTheDocument()
     expect(screen.getByText('기술 선택 이유와 검증 방식을 함께 설명하세요.')).toBeInTheDocument()
   })
 
-  it('분석 결과에서 면접 질문을 준비하면 Gap·누락 키워드를 보내고 근거를 표시한다', async () => {
+  it('TC-08 결과에서 Gap·누락 키워드를 보내고 팝업에서 근거, 필터, 포커스 복귀와 선택한 질문을 검증한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(fileCheckPayload())
-      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(analysisPayload({ match: { result: { ...matchResult(), responsibilities: [
+        { item: '배포 자동화', verdict: 'DONE', evidence: ['배포 파이프라인'], advice: '' },
+      ] }, error: null } }))
       .mockResolvedValueOnce(
         mockJsonResponse({
           success: true,
@@ -613,6 +617,12 @@ describe('새로운 분석 시작 페이지', () => {
                 category: 'behavioral',
                 keypoints: '상황과 결과를 말하세요.',
               },
+              {
+                question: '배포 경험을 설명해 주세요.',
+                category: 'experience',
+                keypoints: '배포 검증 방법을 말하세요.',
+                evidence: { type: 'RESUME', text: '배포 파이프라인' },
+              },
             ],
             strategy: 'Gap 질문부터 준비하세요.',
             summary: '분석 근거 기반 질문입니다.',
@@ -626,11 +636,19 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: '면접 예상 질문' }))
-    expect(screen.getByText(/Gap 1개 · 누락 키워드 1개 반영/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
+    const trigger = screen.getByRole('button', { name: '면접 예상 질문' })
+    await user.click(trigger)
 
-    expect(await screen.findByText('Kubernetes 운영 경험이 있나요?')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: '면접 예상 질문' })
+    const popup = within(dialog)
+    await popup.findByRole('button', { name: '전체 4' })
+    const start = popup.getByRole('button', { name: '이 질문으로 모의 면접 하기' })
+    const close = popup.getAllByRole('button', { name: '닫기' })[0]
+    expect(close).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(start).toHaveFocus()
+    await user.tab()
+    expect(close).toHaveFocus()
     const interviewCall = vi.mocked(globalThis.fetch).mock.calls.find(([url]) => String(url).includes('/api/interview/preview'))
     const body = JSON.parse(String(interviewCall?.[1]?.body))
     expect(body.analysisContext).toEqual({
@@ -638,12 +656,25 @@ describe('새로운 분석 시작 페이지', () => {
       missingKeywords: ['Kubernetes'],
     })
 
-    const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)
-    expect(headings.indexOf('Kubernetes 운영 경험이 있나요?')).toBeLessThan(headings.indexOf('협업 개선 경험을 설명해 주세요.'))
-    expect(screen.getByText('누락 키워드')).toBeInTheDocument()
-    expect(screen.getByText('Gap 근거')).toBeInTheDocument()
-    expect(screen.getAllByText('답변 포인트')).toHaveLength(3)
-    expect(screen.getByText('상황과 결과를 말하세요.')).toBeInTheDocument()
+    expect(popup.getAllByRole('listitem')[0]).toHaveTextContent('Kubernetes 운영 경험이 있나요?')
+    expect(popup.getByText('누락 키워드')).toBeInTheDocument()
+    expect(popup.getByText('Gap 근거')).toBeInTheDocument()
+    expect(popup.getAllByText('답변 포인트')).toHaveLength(4)
+    await user.click(popup.getByRole('button', { name: '약점 확인 2' }))
+    expect(popup.getAllByRole('listitem')).toHaveLength(2)
+    await user.click(popup.getByRole('button', { name: '강점 확인 1' }))
+    expect(popup.getByText('공고 주요업무')).toBeInTheDocument()
+    expect(popup.getByText(/배포 자동화/)).toBeInTheDocument()
+    await user.click(popup.getByText('답변 포인트'))
+    expect(popup.getByText('배포 검증 방법을 말하세요.')).toBeVisible()
+    close.focus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '면접 예상 질문 4개' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: '면접 예상 질문 4개' }))
+    await user.click(screen.getByRole('button', { name: /테스트 자동화 사례를 설명해 주세요/ }))
+    await user.click(screen.getByRole('button', { name: '이 질문으로 모의 면접 하기' }))
+    expect(screen.getByRole('heading', { name: '테스트 자동화 사례를 설명해 주세요.' })).toHaveFocus()
   })
 
   it('JD 적합도 결과가 없으면 분석 근거 없이 기존 방식으로 면접 질문을 생성한다', async () => {
@@ -674,10 +705,12 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText(/없음 \(이력서·JD 기준으로 생성\)/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
 
-    expect(await screen.findByText('장애 대응 경험을 설명해 주세요.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '장애 대응 경험을 설명해 주세요.' })).toBeInTheDocument()
     const interviewCall = vi.mocked(globalThis.fetch).mock.calls.find(([url]) => String(url).includes('/api/interview/preview'))
     expect(JSON.parse(String(interviewCall?.[1]?.body))).not.toHaveProperty('analysisContext')
-    expect(screen.getByText('답변 포인트')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '분석 결과' }))
+    await user.click(screen.getByRole('button', { name: '면접 예상 질문 1개' }))
+    expect(within(screen.getByRole('dialog')).getByText('답변 포인트')).toBeInTheDocument()
     expect(screen.queryByText('Gap 근거')).not.toBeInTheDocument()
   })
 

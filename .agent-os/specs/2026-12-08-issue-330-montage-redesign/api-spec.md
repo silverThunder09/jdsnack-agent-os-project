@@ -26,7 +26,7 @@ W8은 기존 `GET /api/auth/session` 조회 결과의 `data.dailyAnalysisLimit`�
 
 W5는 기존 `POST /api/analysis` 응답에서 `resumeText`와 `sentence.result.edits`의 `original`, `improved`, `reason`을 사용합니다. 첨삭 항목에 선택 값인 `responsibility`가 있으면 업무명과 필터에 사용합니다. 현재 서버는 이 선택 값을 반환하지 않으므로 기존 응답의 카드는 업무 표시 없이 동작합니다. 새 창에서 별도 API를 호출하지 않습니다.
 
-W7의 답변 피드백 연결과 인수 검증에는 답변을 평가하는 별도 모의 면접 계약이 필요합니다. 현재 질문 생성 응답은 답변 피드백을 제공하지 않습니다.
+W7은 선택한 질문과 작성한 답변, 현재 분석에서 받은 이력서 본문과 공고를 [답변 피드백 API](../../../docs/architecture/interview-api-spec.md#답변-피드백)에 전달합니다. `good`, `add`, `caution`을 표시하며 입력 오류·한도 초과·제공자 실패 시 답변을 유지합니다.
 
 ## 관리자 사용자별 사용량 API (신규)
 

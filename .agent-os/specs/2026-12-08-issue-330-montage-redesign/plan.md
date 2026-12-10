@@ -39,10 +39,11 @@
 
 ### T5. W6 면접 예상 질문 팝업과 W7 모의 면접
 
-- 상태: `pending`
-- 의존성: T3. [모의 면접 API](../../../docs/architecture/interview-api-spec.md)의 답변 피드백 계약이 확정되어야 W7을 완료할 수 있습니다.
+- 상태: `completed`
+- 의존성: T3. W7은 [모의 면접 답변 피드백 계약](../../../docs/architecture/interview-api-spec.md#답변-피드백)을 사용합니다.
 - 범위: REQ-07, REQ-08, REQ-09. 질문 팝업과 필터, 모의 면접 화면, 질문 전달과 피드백 표시를 구현합니다.
 - 완료 조건: AC-08~AC-09와 W6·W7의 AC-10~AC-11, TC-08~TC-11, TC-13 통과.
+- 결과: W6 질문 팝업·필터와 W7 질문별 답변·피드백을 구현했습니다. Gradle 388건, Vitest 전체 실행 113건과 실패 항목 재실행 2건, ESLint·빌드가 통과했습니다. Playwright·Compose 실행 제한은 [T5 검증 기록](traceability.md#t5-검증-기록)에 적었습니다.
 
 ### T6. W10 관리자 화면과 사용자 검색
 

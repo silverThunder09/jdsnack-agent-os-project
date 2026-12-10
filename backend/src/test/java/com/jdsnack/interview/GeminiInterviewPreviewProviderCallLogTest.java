@@ -40,6 +40,27 @@ class GeminiInterviewPreviewProviderCallLogTest {
     }
 
     @Test
+    void tc09FeedbackReturnsThreeSectionsAndRecordsItsOwnPromptVersion() throws Exception {
+        respond(200, GeminiCallLogFixture.geminiBody(objectMapper.writeValueAsString(
+                "{\"good\":\"역할을 설명했어요.\",\"add\":\"검증 방법을 덧붙이세요.\",\"caution\":\"성과를 구분하세요.\"}")));
+
+        assertThat(provider(repository).feedback(new InterviewFeedbackRequest("질문", "답변", "이력서", "공고")))
+                .isEqualTo(new InterviewFeedbackResponse("역할을 설명했어요.", "검증 방법을 덧붙이세요.", "성과를 구분하세요."));
+        GeminiCallLogFixture.assertSuccessRow(onlyRow(), AiCallFeature.INTERVIEW, "interview-feedback-v1");
+    }
+
+    @Test
+    void tc09FeedbackRejectsIncompleteOrNonTextSections() throws Exception {
+        respond(200, GeminiCallLogFixture.geminiBody(objectMapper.writeValueAsString(
+                "{\"good\":\"역할\",\"add\":12,\"caution\":\"성과\"}")));
+
+        assertThat(catchThrowable(() -> provider(repository).feedback(new InterviewFeedbackRequest("질문", "답변", "이력서", null))))
+                .isInstanceOf(com.jdsnack.diagnose.GeminiApiException.class);
+        assertThat(onlyRow().status()).isEqualTo(AiCallStatus.FAILURE);
+        assertThat(onlyRow().promptVersion()).isEqualTo("interview-feedback-v1");
+    }
+
+    @Test
     void httpErrorWritesFailureRowWithStatus() throws Exception {
         respond(500, "{\"error\":{\"code\":500}}");
 

@@ -127,6 +127,10 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST,
             "피드백 입력을 확인해주세요."
     ),
+    INTERVIEW_FEEDBACK_NOT_ENABLED(
+            HttpStatus.NOT_IMPLEMENTED,
+            "모의 면접 답변 피드백은 준비 중입니다."
+    ),
     INTERVIEW_QUESTION_GENERATION_FAILED(
             HttpStatus.BAD_GATEWAY,
             "모의 면접 질문 생성에 실패했습니다. 잠시 후 다시 시도해주세요."

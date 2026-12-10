@@ -24,6 +24,7 @@ export type ApiErrorCode =
   | 'JD_MATCH_PREVIEW_NOT_ENABLED'
   | 'MOCK_INTERVIEW_NOT_ENABLED'
   | 'INTERVIEW_QUESTION_GENERATION_FAILED'
+  | 'INTERVIEW_FEEDBACK_NOT_ENABLED'
   | 'COVER_LETTER_NOT_ENABLED'
   | 'INVALID_COVER_LETTER_INPUT'
   | 'INVALID_ANALYSIS_INPUT'
@@ -186,6 +187,19 @@ export interface InterviewPreviewResult {
   questions: InterviewQuestion[]
   strategy: string
   summary: string
+}
+
+export interface InterviewFeedbackRequest {
+  question: string
+  answer: string
+  resumeText: string
+  jdText?: string
+}
+
+export interface InterviewFeedback {
+  good: string
+  add: string
+  caution: string
 }
 
 export interface JdFetchResult {

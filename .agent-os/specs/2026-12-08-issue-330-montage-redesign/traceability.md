@@ -67,4 +67,15 @@
 | TC-07·10·11·13 · 브라우저 | Playwright 시나리오에 1280×800·390×844·375×667, 첨삭 3개·20개, 두 창의 저장소 미기록과 직접 주소 접근을 포함했습니다. `npm run test:e2e -- --reporter=dot`가 Windows `spawn EPERM`으로 중단됐습니다. `npm run test:e2e -- --list`에서 총 39건을 수집했고, 실제 브라우저 검증은 남아 있습니다. W5 주요 텍스트의 토큰 대비 계산값은 5.50:1~17.90:1입니다. |
 | 런타임·문서 | Compose 재빌드·기동 및 `ps`는 Docker Desktop 파이프 접근 거부로 실패했고 두 health 요청은 시간 초과됐습니다. Git Bash 신호 파이프 오류로 `scripts/smoke-test.sh`와 `scripts/docs-harness.sh`를 시작하지 못했습니다. `python scripts/check-ai-readiness.py`, `python scripts/autonomous_spec_loop.py validate`, `git diff --check`는 통과했습니다. |
 
-T5의 모의 면접 답변 피드백은 [API 계약](api-spec.md#기존-계약-재사용)이 선행되어야 합니다. 완료된 T1에 의존하는 T6를 다음 `ready` 티켓으로 지정했습니다.
+## T5 검증 기록
+
+| 범위 | 실행 경로와 결과 |
+|---|---|
+| TC-05·08 · W6 기능 | `App.test.tsx`에서 질문 사전 생성 결과 재사용, Gap·누락 키워드 전달, 구 응답, 근거와 답변 포인트, 필터, Tab·Shift+Tab·Esc와 선택한 질문 전달을 검증했습니다. |
+| TC-09·13 · W7 기능 | `InterviewWorkspace.test.tsx`에서 1,000자 경계, 실패 후 재시도, 질문별 답변과 지연된 피드백, 다시 답하기·건너뛰기·진행 수·저장소 미기록을 검증했습니다. |
+| TC-09·13 · API와 백엔드 회귀 | `gradle.bat test --tests 'com.jdsnack.interview.*' --offline --quiet` 관련 30건이 통과했습니다. 인증, 입력과 한도, 피드백 필드·호출 로그·미저장을 검증했습니다. 전체 `gradle.bat test bootJar --offline --quiet`는 389건 중 388건 통과, PostgreSQL URL을 요구하는 기존 마이그레이션 테스트 1건 조건부 제외로 완료됐으며 `bootJar`도 통과했습니다. |
+| Vitest·lint·빌드 | 전체 `npm test -- --configLoader native --pool threads --maxWorkers=2 --reporter=dot`의 115건 중 113건이 통과했습니다. 기본 제한 시간에 걸린 TC-06·08 두 건만 `--testTimeout=10000`으로 다시 실행해 통과했습니다. `npm run lint -- --quiet`와 TypeScript 빌드가 통과했습니다. Vite 기본 설정 로더는 Windows 실행 제약으로 실패했고 `native` 로더와 `preserveSymlinks`로 프로덕션 빌드를 완료했습니다. |
+| TC-08~11·13 · 브라우저 | `upload-and-jd-preview.spec.ts`에 1280×800·390×844·375×667의 키보드 이동, 고정 영역, 대비와 첫 피드백 표시, 저장소 미기록을 추가했습니다. `npm run test:e2e -- --reporter=dot`는 전체 42건을 수집한 뒤 Windows 워커 생성 오류 `spawn EPERM`으로 중단됐습니다. 별도 Chromium 실행도 Windows 접근 거부로 중단됐습니다. |
+| TC-11 · 색상 토큰 | 피드백 글자와 배경의 토큰 대비를 계산했습니다. 좋아요 5.01:1, 더하기 5.60:1, 주의 5.29:1입니다. |
+| 런타임 | `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 파이프 접근 거부로 실패했고 8080·5173의 health 요청은 시간 초과됐습니다. `scripts/smoke-test.sh`와 `scripts/docs-harness.sh`는 Git Bash 시작 오류로 종료됐습니다. |
+| 문서 | `python -X utf8 scripts/check-ai-readiness.py`, `python -X utf8 scripts/autonomous_spec_loop.py validate`, `git diff --check`가 통과했습니다. |
