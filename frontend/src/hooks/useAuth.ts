@@ -90,11 +90,13 @@ export function useAuth() {
     try {
       await requestLogout()
       setState({ status: 'unauthenticated', session: null, message: '' })
+      return true
     } catch (error) {
       setState((current) => ({
         ...current,
         message: error instanceof Error ? error.message : '로그아웃하지 못했습니다.',
       }))
+      return false
     }
   }
 

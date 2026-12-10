@@ -32,3 +32,4 @@
 | 백엔드 회귀 | Gradle 9.4.1의 `test --quiet`가 종료 코드 0으로 완료됐습니다. 340건이 통과했고 PostgreSQL URL이 필요한 기존 마이그레이션 1건은 환경 조건에 따라 제외됐습니다. |
 | TC-01~04·10·11 및 TC-12 브라우저 회귀 | `home-and-shell.spec.ts`, `admin-ai-usage.spec.ts`, `upload-and-jd-preview.spec.ts`를 포함한 Playwright 28건을 수집했습니다. Windows에서 워커 시작이 `spawn EPERM`으로 실패해 브라우저 결과를 얻지 못했습니다. |
 | 빌드·런타임 | 프론트 ESLint와 프로덕션 빌드가 통과했습니다. Docker Desktop 파이프 접근이 거부되어 Compose 기동과 컨테이너 상태를 확인하지 못했습니다. 두 health endpoint가 응답하지 않았고, Git Bash 신호 파이프 오류로 smoke 스크립트가 시작되지 않았습니다. |
+| #440 · TC-02 | `AdminAiUsage.test.tsx`에서 관리자 화면의 로그아웃 응답 204·401과 공개 홈의 루트 경로 복귀를, `AuthGate.test.tsx`에서 요청 실패 시 관리자 경로 유지를 검증했습니다. `admin-ai-usage.spec.ts`에 같은 복귀 조건을 추가했으며, Playwright 실행은 Windows `spawn EPERM`으로 중단됐습니다. |

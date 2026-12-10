@@ -196,6 +196,7 @@ describe('AuthGate 로그아웃', () => {
 
   it('로그아웃 요청이 실패하면 로그인 상태를 유지한다', async () => {
     const user = userEvent.setup()
+    window.history.replaceState({}, '', '/admin/ai-usage')
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(sessionPayload(true))
       .mockResolvedValueOnce({ ok: false, status: 500 } as Response)
@@ -204,5 +205,6 @@ describe('AuthGate 로그아웃', () => {
 
     await user.click(await screen.findByRole('button', { name: '로그아웃' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument())
+    expect(window.location.pathname).toBe('/admin/ai-usage')
   })
 })

@@ -56,6 +56,18 @@ test('관리자는 메뉴로 AI 비용 대시보드에 들어간다', async ({ p
   await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toContainText('표시할 AI 품질 평가 데이터가 없습니다.')
 })
 
+test('TC-02 관리자 화면에서 로그아웃하면 공개 홈과 루트 주소로 돌아간다', async ({ page }) => {
+  await mockAdminFlow(page, 'ADMIN')
+  await page.route('**/api/auth/logout', (route) => route.fulfill({ status: 204 }))
+  await page.goto('/admin/ai-usage')
+  await expect(page.getByRole('heading', { name: 'AI 비용·호출 로그' })).toBeVisible()
+
+  await page.getByRole('button', { name: '로그아웃' }).click()
+
+  await expect(page.getByRole('button', { name: 'Google로 시작하기' })).toBeVisible()
+  await expect(page).toHaveURL('/')
+})
+
 test('모바일 375px에서 관리자 화면이 가로로 넘치지 않는다', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await mockAdminFlow(page, 'ADMIN')

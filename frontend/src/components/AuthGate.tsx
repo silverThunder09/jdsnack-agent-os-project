@@ -142,14 +142,17 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
   }
 
-  function logoutToHome() {
+  async function logoutToHome() {
+    const loggedOut = await logout()
+    if (!loggedOut) return
+
     setIsLoginOpen(false)
-    if (window.history.state?.[LOGIN_ENTRY]) {
+    const homeUrl = window.location.pathname === '/' ? undefined : '/'
+    if (homeUrl || window.history.state?.[LOGIN_ENTRY]) {
       const state = { ...window.history.state }
       delete state[LOGIN_ENTRY]
-      window.history.replaceState(state, '')
+      window.history.replaceState(state, '', homeUrl)
     }
-    return logout()
   }
 
   return (

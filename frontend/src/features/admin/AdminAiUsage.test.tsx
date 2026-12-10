@@ -134,6 +134,21 @@ describe('AI 비용 관리자 대시보드 (TC-09)', () => {
     })
   })
 
+  it.each([204, 401])('TC-02 관리자 화면에서 로그아웃 응답이 %i이면 공개 홈과 루트 주소로 돌아간다', async (status) => {
+    window.history.replaceState({}, '', '/admin/ai-usage')
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(session('ADMIN'))
+    routeAdminApi({})
+    render(<App />)
+    const user = userEvent.setup()
+
+    await screen.findByText('실패 TIMEOUT')
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce({ ok: status === 204, status } as Response)
+    await user.click(screen.getByRole('button', { name: '로그아웃' }))
+
+    expect(await screen.findByRole('button', { name: 'Google로 시작하기' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+  })
+
   it('자기소개서 초안 호출·비용을 기능별로 보여주고 기능 필터로 따로 조회한다', async () => {
     window.history.replaceState({}, '', '/admin/ai-usage')
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(session('ADMIN'))
