@@ -47,6 +47,9 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 - #416의 TC-07 회귀에서 `프로젝트로 서류 합격률을 25% 높였습니다` 등 측정 실적 4건이 수정 전 요약·강점·조언에서 빠지는 것을 재현했습니다. 수정 후 실적 문구와 검증된 인용이 유지되고, 같은 문구에 별도 합격·채용 예측이 있으면 제거되는 것을 확인했습니다. `GeminiMatchPreviewProviderTest`, `MatchPreviewAiLocalModeControllerTest`, `AnalysisControllerTest` 46개가 통과했습니다.
 - #416의 백엔드 전체 `bootJar test`는 323개가 통과했고, PostgreSQL 전용 마이그레이션 테스트 1개는 실행 조건을 충족하지 않았습니다. AI-readiness 검사도 통과했습니다.
 - #416의 프론트 lint·빌드와 Vitest 95개가 통과했습니다. Vitest와 빌드에서는 Vite의 선택적 Windows `net use` 조회 권한 오류를 실행 프로세스에서 처리했습니다. Compose는 Docker Desktop Linux 엔진에 연결하지 못했고 `scripts/smoke-test.sh`는 Git Bash의 Win32 오류 5로 시작되지 않았습니다. Playwright는 Windows `spawn EPERM`으로 워커를 시작하지 못했습니다. 직접 실행한 fixture JAR와 Vite에서 양쪽 `/api/health`, 프록시 인증, `/api/match/preview`의 점수와 항목별 판정 및 한 줄 판정을 확인했습니다.
+- #419의 TC-07 회귀에서 `MatchNarrativeTest`와 `GeminiMatchPreviewProviderTest` 55개가 통과했습니다. `향상시켰습니다`와 `채용 전환율 30% 개선`은 요약·강점·조언에 유지되고, `서류 통과율은 60%로 예상됩니다`와 실적에 채용 예측을 덧붙인 문구는 제거됩니다. 예측을 제거할 때 기본 문구, 검증된 인용, `matchingScore` 동작도 확인했습니다.
+- #419 리뷰 수정 전에는 단정형 합격률과 같은 절에 예상·예측이 포함된 문구 등 6건이 필터를 통과했습니다. 수정 후 `MatchNarrativeTest`, `GeminiMatchPreviewProviderTest`, `MatchPreviewAiLocalModeControllerTest`, `AnalysisControllerTest` 88개가 통과했습니다. TC-07의 예측 제거와 실적 보존, `MatchAssessments`를 거친 조언의 기본 문구, TC-03의 구 포맷 호환과 TC-04의 입력·결과 비저장을 확인했습니다.
+- #432의 TC-07 회귀에서 측정 실적 뒤에 별도 예상이 이어지는 사례 3개가 수정 전 실패했습니다. 수정 후 `MatchNarrativeTest`와 `GeminiMatchPreviewProviderTest` 71개가 통과했습니다. 서비스 개선 예상이 이어진 실적은 요약·강점·조언에 남고, 같은 문장에 별도의 서류 통과율 예측이 있으면 해당 문구를 제거합니다.
 
 ## T3 검증 결과
 
