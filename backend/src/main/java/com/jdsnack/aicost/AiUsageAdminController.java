@@ -2,6 +2,7 @@ package com.jdsnack.aicost;
 
 import com.jdsnack.common.ApiResponse;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,9 +42,26 @@ public class AiUsageAdminController {
             @RequestParam(required = false) String to,
             @RequestParam(required = false) String feature,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String userRef,
             @RequestParam(required = false) String page,
             @RequestParam(required = false) String size
     ) {
-        return ApiResponse.success(service.calls(from, to, feature, status, page, size));
+        return ApiResponse.success(service.calls(from, to, feature, status, userRef, page, size));
+    }
+
+    @GetMapping("/users")
+    public ApiResponse<AiUsageAdminResponses.UserPage> users(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String page,
+            @RequestParam(required = false) String size
+    ) {
+        return ApiResponse.success(service.users(from, to, q, page, size));
+    }
+
+    @GetMapping("/users/{userRef}")
+    public ApiResponse<AiUsageAdminResponses.UserDetail> user(@PathVariable String userRef) {
+        return ApiResponse.success(service.user(userRef));
     }
 }

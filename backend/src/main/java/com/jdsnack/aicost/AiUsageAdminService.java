@@ -3,6 +3,7 @@ package com.jdsnack.aicost;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -23,7 +24,9 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** 관리자 AI 사용량 조회. 날짜 경계와 파라미터는 Asia/Seoul 기준이다. */
 @Service
@@ -33,19 +36,27 @@ public class AiUsageAdminService {
     static final int MAX_RANGE_DAYS = 92;
     static final int DEFAULT_PAGE_SIZE = 50;
     static final int MAX_PAGE_SIZE = 100;
+    private static final int USER_PAGE_SIZE = 20;
+    private static final int MAX_USER_PAGE_SIZE = 50;
 
     private final AiCallLogRepository repository;
+    private final AiUsageUserRepository userRepository;
     private final AiCostProperties properties;
+    private final int dailyLimit;
     private final Clock clock;
 
     @Autowired
-    public AiUsageAdminService(AiCallLogRepository repository, AiCostProperties properties) {
-        this(repository, properties, Clock.systemUTC());
+    public AiUsageAdminService(AiCallLogRepository repository, AiUsageUserRepository userRepository,
+                               AiCostProperties properties, @Value("${jdsnack.ai.usage.daily-limit:20}") int dailyLimit) {
+        this(repository, userRepository, properties, dailyLimit, Clock.systemUTC());
     }
 
-    AiUsageAdminService(AiCallLogRepository repository, AiCostProperties properties, Clock clock) {
+    AiUsageAdminService(AiCallLogRepository repository, AiUsageUserRepository userRepository, AiCostProperties properties,
+                        int dailyLimit, Clock clock) {
         this.repository = repository;
+        this.userRepository = userRepository;
         this.properties = properties;
+        this.dailyLimit = dailyLimit;
         this.clock = clock;
     }
 
@@ -64,6 +75,7 @@ public class AiUsageAdminService {
                 sumCost(rows),
                 properties.krwPerUsd(),
                 rows.size(),
+                rows.stream().map(AiCallLogRow::userId).filter(Objects::nonNull).distinct().count(),
                 failures,
                 rows.isEmpty() ? 0.0 : (double) failures / rows.size(),
                 rows.stream().filter(row -> row.estimatedCostUsd() == null).count(),
@@ -103,6 +115,7 @@ public class AiUsageAdminService {
             String toParam,
             String featureParam,
             String statusParam,
+            String userRef,
             String pageParam,
             String sizeParam
     ) {
@@ -112,20 +125,99 @@ public class AiUsageAdminService {
         String status = enumName(statusParam, AiCallStatus.values());
         int page = integer(pageParam, 0, 0, Integer.MAX_VALUE / MAX_PAGE_SIZE);
         int size = integer(sizeParam, DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
+        String userId = userRef == null ? null : resolveUser(userRef).userId();
 
         List<AiUsageAdminResponses.CallItem> items = repository
-                .findPage(range.startInstant(), range.endInstant(), feature, status, page * size, size)
+                .findPage(range.startInstant(), range.endInstant(), feature, status, userId, page * size, size)
                 .stream()
                 .map(this::item)
                 .toList();
-        long total = repository.count(range.startInstant(), range.endInstant(), feature, status);
+        long total = repository.count(range.startInstant(), range.endInstant(), feature, status, userId);
         return new AiUsageAdminResponses.CallPage(items, page, size, total);
+    }
+
+    public AiUsageAdminResponses.UserPage users(String from, String to, String q, String pageParam, String sizeParam) {
+        LocalDate today = today();
+        DateRange range = range(from, to, today.minusDays(29), today);
+        if (q != null && !q.matches("[0-9a-f]{1,8}")) {
+            throw invalid();
+        }
+        int page = integer(pageParam, 0, 0, Integer.MAX_VALUE);
+        int size = integer(sizeParam, USER_PAGE_SIZE, 1, MAX_USER_PAGE_SIZE);
+
+        var usageByUser = userRepository.periodUsage(range.startInstant(), range.endInstant()).stream()
+                .collect(Collectors.toMap(AiUsageUserRepository.PeriodUsage::userId, Function.identity()));
+        var quotaByUser = userRepository.quotas(today, today, null).stream()
+                .collect(Collectors.toMap(AiUsageUserRepository.Quota::userId, Function.identity()));
+        List<AiUsageAdminResponses.UserUsage> matches = userRepository.accounts().stream()
+                .filter(account -> q != null || usageByUser.containsKey(account.userId()))
+                .map(account -> userUsage(account, usageByUser.get(account.userId()), quotaByUser.get(account.userId())))
+                .filter(item -> q == null || item.userRef().startsWith(q))
+                .sorted(Comparator.comparingLong(AiUsageAdminResponses.UserUsage::callCount).reversed()
+                        .thenComparing(AiUsageAdminResponses.UserUsage::lastCalledAt,
+                                Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(AiUsageAdminResponses.UserUsage::userRef)
+                        .thenComparing(AiUsageAdminResponses.UserUsage::joinedAt))
+                .toList();
+        return new AiUsageAdminResponses.UserPage(
+                matches.stream().skip((long) page * size).limit(size).toList(), page, size, matches.size());
+    }
+
+    private AiUsageAdminResponses.UserUsage userUsage(AiUsageUserRepository.Account account,
+                                                       AiUsageUserRepository.PeriodUsage usage,
+                                                       AiUsageUserRepository.Quota quota) {
+        return new AiUsageAdminResponses.UserUsage(
+                userRef(account.userId()), account.role(), displayTime(account.joinedAt()),
+                quota == null ? 0 : quota.usedCount(), quota == null ? dailyLimit : quota.dailyLimit(),
+                usage == null ? 0 : usage.callCount(), usage == null ? 0 : usage.failureCount(),
+                usage == null ? BigDecimal.ZERO : usage.costUsd(),
+                usage == null ? null : displayTime(usage.lastCalledAt())
+        );
+    }
+
+    public AiUsageAdminResponses.UserDetail user(String ref) {
+        var account = resolveUser(ref);
+        LocalDate today = today();
+        DateRange recent = new DateRange(today.minusDays(6), today);
+        var quotas = userRepository.quotas(recent.from(), recent.to(), account.userId()).stream()
+                .collect(Collectors.toMap(AiUsageUserRepository.Quota::date, Function.identity()));
+        var todayQuota = quotas.get(today);
+        List<AiUsageAdminResponses.AnalysisDay> days = recent.from().datesUntil(today.plusDays(1))
+                .map(date -> new AiUsageAdminResponses.AnalysisDay(date.toString(),
+                        quotas.containsKey(date) ? quotas.get(date).usedCount() : 0))
+                .toList();
+        var features = byFeature(repository.findBetween(recent.startInstant(), recent.endInstant(), account.userId()))
+                .stream().map(row -> new AiUsageAdminResponses.UserFeatureUsage(row.feature(), row.callCount(), row.costUsd()))
+                .toList();
+        return new AiUsageAdminResponses.UserDetail(
+                ref, account.role(), displayTime(account.joinedAt()),
+                todayQuota == null ? 0 : todayQuota.usedCount(),
+                todayQuota == null ? dailyLimit : todayQuota.dailyLimit(), days, features
+        );
+    }
+
+    private AiUsageUserRepository.Account resolveUser(String ref) {
+        if (!ref.matches("[0-9a-f]{8}")) {
+            throw invalid();
+        }
+        var matches = userRepository.accounts().stream()
+                .filter(account -> ref.equals(userRef(account.userId())))
+                .limit(2)
+                .toList();
+        if (matches.size() > 1) {
+            throw new ApiException(ErrorCode.AMBIGUOUS_USER_REF);
+        }
+        return matches.stream().findFirst().orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private static String displayTime(Instant instant) {
+        return instant.atZone(SERVICE_ZONE).toOffsetDateTime().toString();
     }
 
     private AiUsageAdminResponses.CallItem item(AiCallLogRow row) {
         return new AiUsageAdminResponses.CallItem(
                 row.callId(),
-                row.createdAt().atZone(SERVICE_ZONE).toOffsetDateTime().toString(),
+                displayTime(row.createdAt()),
                 row.feature(),
                 row.modelName(),
                 row.promptVersion(),
@@ -243,7 +335,7 @@ public class AiUsageAdminService {
         }
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(userId.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash).substring(0, 8);
+            return HexFormat.of().formatHex(hash, 0, 4);
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException(exception);
         }

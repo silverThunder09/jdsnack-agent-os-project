@@ -8,6 +8,7 @@
 - `backend-architecture.md`: Spring Boot 백엔드 구조
 - `frontend-architecture.md`: React 프론트엔드 구조
 - `integration-architecture.md`: 프론트/백엔드 통합 흐름
+- `admin-ai-usage-api-spec.md`는 관리자 AI 사용량 요약·사용자 검색·호출 로그 계약입니다.
 
 ## 관련 문서
 

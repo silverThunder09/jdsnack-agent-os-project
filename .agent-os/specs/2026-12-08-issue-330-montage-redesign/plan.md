@@ -1,6 +1,6 @@
 # 실행 계획
 
-- 구현 상태: `active`
+- 구현 상태: `completed`
 - 마지막 수정일은 2026-12-10입니다.
 - [#329 구현과 검증](../../archive/specs/2026-12-08-issue-329/plan.md)은 완료됐습니다. 각 티켓을 구현할 때 해당 [분석 UI 계약](../../../docs/architecture/analysis-ui-spec.md)과 관련 정본을 함께 갱신합니다.
 - 범위와 완료 기준은 [요구사항](requirements.md), [수용 기준](acceptance-criteria.md), [추적성](traceability.md)을 따릅니다. 각 티켓은 데스크톱 1280·폰 375 레이아웃, 키보드·대비 검증, Vitest와 Playwright 시나리오를 포함합니다.
@@ -47,9 +47,10 @@
 
 ### T6. W10 관리자 화면과 사용자 검색
 
-- 상태: `ready`
+- 상태: `completed`
 - 의존성: T1. #329와 무관하게 T2~T5와 병렬로 진행할 수 있습니다.
 - 범위: REQ-10, REQ-11, REQ-09. 관리자 사용자별 사용량 API 2개와 호출 로그 `userRef` 필터(백엔드, 마이그레이션 없음), W10 화면 재배치와 사용자 검색·상세·로그 필터를 구현합니다. 관리자 API 계약 문서를 함께 갱신합니다.
 - 완료 조건: AC-12, AC-14와 W10의 AC-10~AC-11, TC-12, TC-14, TC-10, TC-11 통과. 마지막으로 머지되는 티켓에서 전체 수용 기준을 다시 검증합니다.
+- 결과: W10 기간 선택·요약·사용자 검색·상세·호출 로그 필터와 관리자 API를 구현했습니다. Gradle 392건, Vitest 118건(전체 117건과 실패 항목 재실행 1건), ESLint, 빌드, 직접 실행 health·인가를 검증했습니다. Playwright·Compose 실행 제약과 PostgreSQL 조건부 제외는 [T6 검증 기록](traceability.md#t6-검증-기록)에 적었습니다.
 
 구현 티켓에서 프론트 테스트·lint·빌드와 Playwright를 실행합니다. 코드 변경의 런타임 검증은 [완료 정의](../../standards/definition-of-done.md)와 [브라우저 스모크 기준](../../operations/browser-smoke-checks.md)을 따릅니다.
