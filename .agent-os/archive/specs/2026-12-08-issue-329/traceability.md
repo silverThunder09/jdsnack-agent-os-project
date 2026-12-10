@@ -50,6 +50,7 @@ T2·T3는 각 티켓 완료 시 TC-03(구 포맷 호환)과 TC-04(무저장)를 
 - #419의 TC-07 회귀에서 `MatchNarrativeTest`와 `GeminiMatchPreviewProviderTest` 55개가 통과했습니다. `향상시켰습니다`와 `채용 전환율 30% 개선`은 요약·강점·조언에 유지되고, `서류 통과율은 60%로 예상됩니다`와 실적에 채용 예측을 덧붙인 문구는 제거됩니다. 예측을 제거할 때 기본 문구, 검증된 인용, `matchingScore` 동작도 확인했습니다.
 - #419 리뷰 수정 전에는 단정형 합격률과 같은 절에 예상·예측이 포함된 문구 등 6건이 필터를 통과했습니다. 수정 후 `MatchNarrativeTest`, `GeminiMatchPreviewProviderTest`, `MatchPreviewAiLocalModeControllerTest`, `AnalysisControllerTest` 88개가 통과했습니다. TC-07의 예측 제거와 실적 보존, `MatchAssessments`를 거친 조언의 기본 문구, TC-03의 구 포맷 호환과 TC-04의 입력·결과 비저장을 확인했습니다.
 - #432의 TC-07 회귀에서 측정 실적 뒤에 별도 예상이 이어지는 사례 3개가 수정 전 실패했습니다. 수정 후 `MatchNarrativeTest`와 `GeminiMatchPreviewProviderTest` 71개가 통과했습니다. 서비스 개선 예상이 이어진 실적은 요약·강점·조언에 남고, 같은 문장에 별도의 서류 통과율 예측이 있으면 해당 문구를 제거합니다.
+- #437의 TC-07 회귀에서 `80%가 될 거라고` 예측이 남고 한 문장에 나열한 과거 합격률·채용 전환율이 제거되는 문제를 재현했습니다. 수정 후 `MatchNarrativeTest`와 `GeminiMatchPreviewProviderTest` 82개가 통과했습니다. 쉼표로 나열한 실적은 보존하며, 같은 문장에서 이번 지원이나 지원자의 통과율로 바뀌면 해당 예측을 제거합니다. 다음 문장의 비율은 그 문장의 문맥으로 판정합니다.
 
 ## T3 검증 결과
 

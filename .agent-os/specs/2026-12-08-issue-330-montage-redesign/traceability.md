@@ -49,6 +49,7 @@
 | 범위 | 실행 경로와 결과 |
 |---|---|
 | TC-06·11 · W4 기능 | `App.test.tsx`에서 새 응답의 한 줄 판정·근거·조언, 구 응답과 빈 탭, 키보드 탭 전환, 양방향 부분 실패, 첨삭 목록 포커스, Markdown과 인쇄 호출을 검증했습니다. 기존 면접 화면과 자기소개서 초안 연결도 확인했습니다. |
+| TC-06 · #459 백엔드 회귀 | 과거 합격률 뒤에 같은 문장의 `지원자의 서류 통과율은 70%입니다`가 이어지는 사례는 수정 전 예측으로 감지되지 않았습니다. 수정 후 `MatchNarrativeTest` 53건이 통과했으며, 과거 시점이 명시된 지원자 실적도 유지됨을 확인했습니다. |
 | Vitest·lint·빌드 | `npm test -- --configLoader native --pool threads` 전체 108건이 통과했습니다. ESLint와 TypeScript가 통과했고, Windows 기본 설정 로더의 프로세스 생성 오류 때문에 Vite 프로덕션 빌드는 `native` 로더와 `preserveSymlinks`로 재실행해 통과했습니다. |
 | 백엔드 회귀·빌드 | 기본 캐시 잠금 파일의 접근 오류로 설치된 Gradle 9.4.1과 작업 폴더의 임시 Gradle 홈을 사용해 `gradle.bat test bootJar --offline --quiet`를 실행했습니다. 386건 중 385건이 통과했고 PostgreSQL URL이 필요한 기존 마이그레이션 1건은 조건부 제외됐습니다. `bootJar` 빌드 뒤 Gradle `--stop`으로 데몬을 종료하고 임시 Gradle 홈을 정리했습니다. |
 | TC-06·10·11 · W4 브라우저 | `upload-and-jd-preview.spec.ts`에 1280×800·390×844·375×667에서 고정 영역과 스크롤 범위, 키보드·텍스트 대비, 경고·부분 실패·내보내기·인쇄를 확인하는 시나리오를 반영했습니다. `npm run test:e2e`는 총 35건을 수집한 뒤 Windows 워커 생성 오류 `spawn EPERM`으로 중단됐습니다. 별도 Chromium 실행도 Windows 권한 오류로 종료됐고 Codex 브라우저 연결은 열리지 않았습니다. |

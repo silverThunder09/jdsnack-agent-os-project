@@ -15,8 +15,8 @@ final class MatchNarrative {
                     + "|" + PERCENTAGE + "\\s*(?:(?:의\\s*)?" + CHANCE + "|" + ENGLISH_CHANCE + ")"
                     + "|" + ENGLISH_CHANCE
                     + "\\s*(?:(?:is|are|of|at|about|around)\\s+|[:=]\\s*)*" + PERCENTAGE);
-    // A decimal point inside a percentage does not end the clause.
-    private static final Pattern CLAUSE_BOUNDARY = Pattern.compile("(?<!\\d)\\.|\\.(?!\\d)|[!?。！？,;]|\\R");
+    // A decimal point inside a percentage does not end the sentence.
+    private static final Pattern SENTENCE_BOUNDARY = Pattern.compile("(?<!\\d)\\.|\\.(?!\\d)|[!?。！？]|\\R");
     private static final Pattern RATE_VALUE = Pattern.compile("(?iu)" + RATE + VALUE_SEPARATOR + PERCENTAGE);
     private static final Pattern FORECAST_RATE_PREFIX = Pattern.compile(
             "(?:예상(?:되는)?|추정(?:되는)?|향후|앞으로)\\s*(?:서류\\s*)?$");
@@ -29,12 +29,14 @@ final class MatchNarrative {
     private static final Pattern FORECAST_RATE_SUFFIX = Pattern.compile(
             RATE_PARTICLE + "[가-힣]*(?:겠|\\s*(?:가능성|확률))");
     private static final Pattern FUTURE_RATE_MODIFIER = Pattern.compile(
-            RATE_PARTICLE + "[가-힣]*(?<modifierEnd>[가-힣])\\s*(?:수\\s*있(?:습|어|을|겠|다)|것|듯)");
+            RATE_PARTICLE + "[가-힣]*(?<modifierEnd>[가-힣])\\s*"
+                    + "(?:수\\s*있(?:습|어|을|겠|다)|것|듯|거(?:라고|라|예요|고)?(?=[^가-힣]|$))");
     private static final Pattern RATE_ASSERTION = Pattern.compile(
-            "\\s*(?:정도\\s*)?(?:(?:입니다|이다|이에요|예요)(?=\\s|\\p{Punct}|$)|$)");
+            "\\s*(?:정도\\s*)?(?:(?:입니다|이다|이에요|예요)(?=\\s|\\p{Punct}|$)|(?=[,;]|$))");
     private static final Pattern MEASURED_RATE_CONTEXT = Pattern.compile(
             "(?<![가-힣])(?:지난|작년|재작년|전년|직전|이전|과거|당시|실적|집계|측정)");
     private static final Pattern CURRENT_APPLICATION = Pattern.compile("이번\\s*지원(?:에서)?의?\\s*(?:서류\\s*)?$");
+    private static final Pattern APPLICANT_RATE_PREFIX = Pattern.compile("(?:귀하|지원자)의\\s*(?:서류\\s*)?$");
 
     private MatchNarrative() {}
 
@@ -42,27 +44,30 @@ final class MatchNarrative {
         if (EXPLICIT_FORECAST.matcher(text).find()) {
             return true;
         }
-        for (String clause : CLAUSE_BOUNDARY.split(text)) {
-            if (hasRateForecast(clause)) {
+        for (String sentence : SENTENCE_BOUNDARY.split(text)) {
+            if (hasRateForecast(sentence)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean hasRateForecast(String clause) {
-        Matcher rate = RATE_VALUE.matcher(clause);
+    private static boolean hasRateForecast(String sentence) {
+        Matcher rate = RATE_VALUE.matcher(sentence);
         int previousRateEnd = 0;
+        boolean measuredContext = false;
         while (rate.find()) {
-            String prefix = clause.substring(previousRateEnd, rate.start());
-            String suffix = clause.substring(rate.end());
+            String prefix = sentence.substring(previousRateEnd, rate.start());
+            String suffix = sentence.substring(rate.end());
             if (FORECAST_RATE_PREFIX.matcher(prefix).find() || RATE_EXPECTATION.matcher(suffix).lookingAt()
                     || FORECAST_RATE_SUFFIX.matcher(suffix).lookingAt() || hasFutureRateModifier(suffix)) {
                 return true;
             }
-            // A stated rate such as "합격률은 80%입니다" needs historical or measured context.
-            if (RATE_ASSERTION.matcher(suffix).lookingAt()
-                    && (CURRENT_APPLICATION.matcher(prefix).find() || !MEASURED_RATE_CONTEXT.matcher(prefix).find())) {
+            // Keep measured context across rates until the sentence switches to the applicant.
+            boolean measuredInPrefix = MEASURED_RATE_CONTEXT.matcher(prefix).find();
+            measuredContext = !CURRENT_APPLICATION.matcher(prefix).find()
+                    && (measuredInPrefix || (measuredContext && !APPLICANT_RATE_PREFIX.matcher(prefix).find()));
+            if (!measuredContext && RATE_ASSERTION.matcher(suffix).lookingAt()) {
                 return true;
             }
             previousRateEnd = rate.end();
@@ -75,7 +80,7 @@ final class MatchNarrative {
         if (!modifier.lookingAt()) {
             return false;
         }
-        // Before 수 있다, 것 or 듯, 높일 and 될 have ㄹ (coda index 8), while 개선한 does not.
+        // Before 수 있다, 것, 거 or 듯, 높일 and 될 have ㄹ (coda index 8), while 개선한 does not.
         return (modifier.group("modifierEnd").charAt(0) - '가') % 28 == 8;
     }
 }
