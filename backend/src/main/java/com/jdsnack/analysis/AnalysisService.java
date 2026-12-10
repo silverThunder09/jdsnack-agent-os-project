@@ -56,12 +56,12 @@ public class AnalysisService {
 
     public ResumeFileCheckResponse checkResumeFile(MultipartFile file) {
         try {
-            extractAndValidateResume(file);
-            return new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.READY);
+            String resumeText = extractAndValidateResume(file);
+            return new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.READY, resumeText.length());
         } catch (ApiException exception) {
             return switch (exception.errorCode()) {
                 case EMPTY_RESUME, TEXT_TOO_SHORT ->
-                        new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.LOW_EXTRACTABLE_TEXT);
+                        new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.LOW_EXTRACTABLE_TEXT, null);
                 default -> throw exception;
             };
         }

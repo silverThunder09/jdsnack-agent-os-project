@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { NetworkError, previewInterview } from '../services/api'
 import type { InterviewPreviewRequest, ResultState } from '../types/diagnosis'
 
@@ -17,17 +17,22 @@ const loadingState: ResultState = {
 export function useInterviewPreview() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [result, setResult] = useState<ResultState>(idleState)
+  const requestVersion = useRef(0)
 
   const resetResult = () => {
+    requestVersion.current += 1
+    setIsSubmitting(false)
     setResult(idleState)
   }
 
   const submit = async (request: InterviewPreviewRequest) => {
+    const version = ++requestVersion.current
     setIsSubmitting(true)
     setResult(loadingState)
 
     try {
       const outcome = await previewInterview(request)
+      if (version !== requestVersion.current) return
 
       if (outcome.kind === 'success') {
         setResult({
@@ -49,6 +54,7 @@ export function useInterviewPreview() {
         code: outcome.code,
       })
     } catch (error) {
+      if (version !== requestVersion.current) return
       setResult({
         status: 'error',
         title: '모의 면접 질문 생성을 완료하지 못했습니다',
@@ -58,7 +64,7 @@ export function useInterviewPreview() {
             : '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
       })
     } finally {
-      setIsSubmitting(false)
+      if (version === requestVersion.current) setIsSubmitting(false)
     }
   }
 

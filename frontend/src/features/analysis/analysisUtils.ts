@@ -41,12 +41,6 @@ export function inferJdSourceMetadata(value: string): JdSourceMetadata {
   return { inputType: 'TEXT', sourceSite: null }
 }
 
-export const ACCURACY_TIPS = [
-  '원본 JD 전체 내용을 제공해 주세요.',
-  '최신 이력서를 업로드해 주세요.',
-  '경력 및 성과는 구체적으로 작성된 이력서일수록 정확도가 높아집니다.',
-]
-
 function markdownList(items: string[] | null | undefined): string {
   return items?.length ? items.map((item) => `- ${item}`).join('\n') : '- (없음)'
 }
@@ -177,10 +171,11 @@ export function getAnalysisReadiness({ resumeFile, resumeText = '', jdText }: An
   }
 }
 
-export type AnalysisInputStep = 1 | 2
+export type AnalysisInputStep = 1 | 2 | 3
 export type AnalysisReadiness = ReturnType<typeof getAnalysisReadiness>
 
 export const ANALYSIS_FLOW_STEPS: { step: AnalysisInputStep; label: string }[] = [
-  { step: 1, label: '채용 공고 입력' },
-  { step: 2, label: '이력서 입력' },
+  { step: 1, label: '공고' },
+  { step: 2, label: '이력서' },
+  { step: 3, label: '분석 옵션' },
 ]

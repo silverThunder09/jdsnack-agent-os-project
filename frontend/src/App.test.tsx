@@ -38,8 +38,8 @@ function makeResumeFile() {
   return new File([resumeSourceText], 'resume.pdf', { type: 'application/pdf' })
 }
 
-function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY') {
-  return mockJsonResponse({ success: true, data: { status } })
+function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY', textLength?: number) {
+  return mockJsonResponse({ success: true, data: { status, textLength } })
 }
 
 function matchResult() {
@@ -88,8 +88,8 @@ function historyListPayload() {
 }
 
 async function fillJd(user: ReturnType<typeof userEvent.setup>, text = validJdText) {
-  await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-  await user.click(screen.getByLabelText('JD 내용 붙여넣기'))
+  await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+  await user.click(screen.getByLabelText('공고 내용'))
   await user.paste(text)
 }
 
@@ -100,7 +100,7 @@ async function goToResumeStep(user: ReturnType<typeof userEvent.setup>) {
 
 async function fillJdAndResume(user: ReturnType<typeof userEvent.setup>) {
   await goToResumeStep(user)
-  await user.upload(screen.getByLabelText('파일 선택'), makeResumeFile())
+  await user.upload(screen.getByLabelText('파일 고르기'), makeResumeFile())
 }
 
 function currentStepLabel() {
@@ -109,8 +109,8 @@ function currentStepLabel() {
 }
 
 async function renderAuthenticatedApp() {
-  render(<App />)
-  await screen.findByRole('heading', { name: '새로운 분석 시작' })
+  await act(async () => { render(<App />) })
+  await screen.findByRole('heading', { name: '새 분석' })
 }
 
 describe('새로운 분석 시작 페이지', () => {
@@ -133,9 +133,9 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByLabelText('주요 내비게이션')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: '모의 면접' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '새로운 분석 시작' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '새 분석' })).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: '분석 단계' })).toBeInTheDocument()
-    expect(currentStepLabel()).toContain('채용 공고 입력')
+    expect(currentStepLabel()).toContain('공고')
     expect(screen.getByRole('button', { name: '다음' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '분석 시작하기' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '이전' })).not.toBeInTheDocument()
@@ -149,7 +149,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     expect(screen.getByLabelText('품질 점수 프로토타입 변형 선택')).toBeInTheDocument()
     expect(screen.getByText('일부 확인 필요')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '새로운 분석 시작' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '새 분석' })).not.toBeInTheDocument()
   })
 
   it('AC-03 비로그인 사용자는 공개 홈과 예시를 보고, 한도 값이 없으면 무료 문구를 숨긴다', async () => {
@@ -164,8 +164,8 @@ describe('새로운 분석 시작 페이지', () => {
     expect(within(screen.getByRole('region', { name: '분석 결과 예시' })).getByText('예시')).toBeInTheDocument()
     expect(screen.queryByText(/하루 .*회까지 무료/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '모의 면접' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '새로운 분석 시작' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('채용 공고 URL')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '새 분석' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('공고 주소')).not.toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/auth/session', expect.objectContaining({ credentials: 'include' }))
   })
@@ -193,7 +193,7 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(nav.getByRole('button', { name: '분석 기록' }))
     expect(await screen.findByRole('heading', { name: '지난 분석을 다시 확인하세요' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'JDSnack 홈' }))
-    expect(screen.getByRole('heading', { name: '새로운 분석 시작' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '새 분석' })).toBeInTheDocument()
   })
 
   it('분석 내역 메뉴에서 최신 이력 목록을 불러온다', async () => {
@@ -222,23 +222,94 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByText('프로 플랜')).not.toBeInTheDocument()
   })
 
-  it('JD 탭 전환·글자수·이력서 업로드 칩이 동작한다', async () => {
+  it('TC-05 JD 탭 전환·글자수·이력서 업로드 칩이 동작한다', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload())
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload('READY', 72))
     await renderAuthenticatedApp()
 
-    expect(screen.getByLabelText('채용 공고 URL')).toBeInTheDocument()
+    expect(screen.getByLabelText('공고 주소')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    const jdArea = screen.getByLabelText('JD 내용 붙여넣기')
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+    const jdArea = screen.getByLabelText('공고 내용')
     await user.type(jdArea, '백엔드')
     expect(screen.getByText('3 / 10,000')).toBeInTheDocument()
     await user.clear(jdArea)
     await user.paste(validJdText)
     await user.click(screen.getByRole('button', { name: '다음' }))
 
-    await user.upload(screen.getByLabelText('파일 선택'), makeResumeFile())
-    expect(screen.getByText('resume.pdf')).toBeInTheDocument()
+    await user.upload(screen.getByLabelText('파일 고르기'), makeResumeFile())
+    expect(within(screen.getByRole('region', { name: '내 이력서' })).getByText('resume.pdf')).toBeInTheDocument()
+    expect(screen.getByText('읽은 분량 72자')).toBeInTheDocument()
+    expect(screen.getByText('읽었어요')).toBeInTheDocument()
+    expect(screen.getByText(/서버에 저장하지 않아요/)).toBeInTheDocument()
+  })
+
+  it.each([true, false])('AC-05 / TC-05 분석 전에 가져온 제목과 섹션 개수(지원 여부 %s)를 표시한다', async (hasCounts) => {
+    const user = userEvent.setup()
+    const sourceUrl = 'https://www.wanted.co.kr/wd/123456'
+    const fetchMock = vi.mocked(globalThis.fetch).mockResolvedValueOnce(mockJsonResponse({
+      success: true,
+      data: {
+        jdText: validJdText, title: '백엔드 개발자', sourceUrl, sourceSite: 'wanted', fetchMode: 'static-html',
+        ...(hasCounts ? { sectionCounts: { responsibilities: 2, requirements: 0, preferred: 1, techStack: 3 } } : {}),
+      },
+    }))
+    await renderAuthenticatedApp()
+    await user.type(screen.getByLabelText('공고 주소'), sourceUrl)
+    await user.click(screen.getByRole('button', { name: '불러오기' }))
+
+    const posting = within(screen.getByRole('region', { name: '지원할 공고' }))
+    expect(await posting.findByText('백엔드 개발자')).toBeInTheDocument()
+    expect(posting.getByText('원티드')).toBeInTheDocument()
+    if (hasCounts) {
+      for (const label of ['주요업무 2개', '자격요건 0개', '우대사항 1개', '기술 3개']) {
+        expect(posting.getByText(label)).toBeInTheDocument()
+      }
+    } else {
+      expect(posting.queryByText('공고에서 이렇게 나눠 읽었어요')).not.toBeInTheDocument()
+    }
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/session', '/api/jd/fetch'])
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    await user.click(screen.getByRole('button', { name: '이전' }))
+    expect(within(screen.getByRole('region', { name: '지원할 공고' })).getByText('불러왔어요')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+    expect(screen.getByLabelText('공고 내용')).toHaveValue(validJdText)
+  })
+
+  it('TC-05 선택한 면접 질문을 분석 결과가 도착한 뒤 한 번 요청한다', async () => {
+    const user = userEvent.setup()
+    let resolveAnalysis: (value: Response) => void = () => {}
+    const fetchMock = vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveAnalysis = resolve }))
+      .mockResolvedValueOnce(mockJsonResponse({
+        success: true,
+        data: {
+          questions: [{ question: 'API 운영 경험을 설명해 주세요.', category: 'technical', keypoints: '장애 대응' }],
+          strategy: '운영 근거를 설명하세요.',
+          summary: '면접 질문을 준비했습니다.',
+        },
+      }))
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    await user.click(screen.getByRole('checkbox', { name: '면접 예상 질문' }))
+    await user.click(screen.getByRole('button', { name: '이전' }))
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    expect(screen.getByRole('checkbox', { name: '면접 예상 질문' })).toBeChecked()
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/session', '/api/analysis/resume-file-check', '/api/analysis'])
+
+    await act(async () => { resolveAnalysis(analysisPayload()) })
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    const [url, options] = fetchMock.mock.calls[3]
+    expect(url).toBe('/api/interview/preview')
+    expect(JSON.parse(String(options?.body))).toMatchObject({
+      resumeSource: { type: 'FILE', value: resumeSourceText }, jdText: validJdText,
+      analysisContext: { gaps: matchResult().gaps, missingKeywords: matchResult().missingKeywords },
+    })
+    await user.click(screen.getByRole('button', { name: '모의 면접' }))
+    expect(await screen.findByText('API 운영 경험을 설명해 주세요.')).toBeInTheDocument()
   })
 
   it('기존 이력서 텍스트를 직접 입력할 수 있다', async () => {
@@ -246,7 +317,7 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
     await goToResumeStep(user)
 
-    await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
     await user.click(screen.getByLabelText('이력서 내용'))
     await user.paste(resumeSourceText)
 
@@ -273,12 +344,13 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    expect(screen.getByText('2 / 2단계')).toBeInTheDocument()
+    expect(screen.getByText(/2 \/ 3단계/)).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /맞춤 첨삭/ })).not.toBeInTheDocument()
     for (const item of ['이력서 관리', '요금제']) {
       expect(screen.queryByRole('button', { name: item })).not.toBeInTheDocument()
     }
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText('79점')).toBeInTheDocument()
@@ -330,6 +402,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText(/남은 횟수: 0\/20회/)).toBeInTheDocument()
@@ -348,6 +421,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByRole('heading', { name: '일부 분석을 완료하지 못했습니다' })).toBeInTheDocument()
@@ -367,6 +441,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
     expect(await screen.findByText('첨삭할 문장이 없습니다.')).toBeInTheDocument()
@@ -374,16 +449,16 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('heading', { name: '기본 조건' })).not.toBeInTheDocument()
   })
 
-  it('필수 입력이 없으면 분석 시작 버튼이 비활성화되어 실행되지 않는다', async () => {
+  it('필수 입력이 없으면 다음 버튼이 비활성화되어 실행되지 않는다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
 
     await goToResumeStep(user)
-    const start = screen.getByRole('button', { name: '분석 시작하기' })
+    const start = screen.getByRole('button', { name: '다음' })
     await user.click(start)
 
     expect(screen.getByText('이력서 파일을 올리거나 내용을 입력해 주세요.')).toBeInTheDocument()
-    expect(currentStepLabel()).toContain('이력서 입력')
+    expect(currentStepLabel()).toContain('이력서')
     expect(start).toBeDisabled()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
@@ -396,22 +471,25 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '다음' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('JD 내용이 너무 짧습니다. 핵심 자격요건이 드러나도록 더 입력해주세요.')
-    expect(currentStepLabel()).toContain('채용 공고 입력')
-    expect(screen.queryByLabelText('파일 선택')).not.toBeInTheDocument()
+    expect(currentStepLabel()).toContain('공고')
+    expect(screen.queryByLabelText('파일 고르기')).not.toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('이전 저장 옵션이 모두 꺼져 있어도 텍스트 이력서를 옵션 없이 한 번 제출한다', async () => {
+  it('TC-05 / TC-13 텍스트를 옵션 없이 한 번 제출하고 브라우저 저장소에 기록하지 않는다', async () => {
     const user = userEvent.setup()
     window.localStorage.setItem('jdsnack.analysis-input', JSON.stringify({
       options: { jdMatch: false, ats: false, keyword: false, sentence: false },
     }))
+    const previousLocalStorage = { ...window.localStorage }
+    const previousSessionStorage = { ...window.sessionStorage }
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(analysisPayload())
     await renderAuthenticatedApp()
     await goToResumeStep(user)
-    await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
     await user.click(screen.getByLabelText('이력서 내용'))
     await user.paste(resumeSourceText)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
@@ -421,6 +499,8 @@ describe('새로운 분석 시작 페이지', () => {
       method: 'POST',
       body: JSON.stringify({ jdText: validJdText, resumeText: resumeSourceText }),
     }))
+    expect({ ...window.localStorage }).toEqual(previousLocalStorage)
+    expect({ ...window.sessionStorage }).toEqual(previousSessionStorage)
   })
 
   it('분석 후 모의 면접 뷰에서 질문을 생성한다', async () => {
@@ -447,6 +527,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText('79점')
 
@@ -494,6 +575,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText('79점')
 
@@ -537,6 +619,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText(edits[0].improved)
 
@@ -566,6 +649,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByText('79점')
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
@@ -593,33 +677,33 @@ describe('새로운 분석 시작 페이지', () => {
   it('JD 입력은 새로고침 후 복원되지 않는다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
-    await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    await user.click(screen.getByLabelText('JD 내용 붙여넣기'))
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+    await user.click(screen.getByLabelText('공고 내용'))
     await user.paste(validJdText)
 
     cleanup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(authSessionPayload())
     await renderAuthenticatedApp()
-    await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue('')
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+    expect(screen.getByLabelText('공고 내용')).toHaveValue('')
   })
 
-  it('두 단계를 오가도 JD와 이력서 파일을 보존하고 단계 제목으로 포커스를 옮긴다', async () => {
+  it('AC-05 / TC-05 단계를 오가도 JD와 이력서 파일을 보존하고 단계 제목으로 포커스를 옮긴다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload())
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    expect(currentStepLabel()).toContain('이력서 입력')
-    expect(screen.getByText('resume.pdf')).toBeInTheDocument()
+    expect(currentStepLabel()).toContain('이력서')
+    expect(within(screen.getByRole('region', { name: '내 이력서' })).getByText('resume.pdf')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '이전' }))
-    expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
-    expect(screen.getByRole('heading', { name: /채용 공고 \(JD\) 입력/ })).toHaveFocus()
+    expect(screen.getByLabelText('공고 내용')).toHaveValue(validJdText)
+    expect(screen.getByRole('heading', { name: '지원할 공고' })).toHaveFocus()
 
-    await user.click(screen.getByRole('button', { name: /이력서 입력/ }))
-    expect(currentStepLabel()).toContain('이력서 입력')
-    expect(screen.getByRole('heading', { name: /이력서 업로드/ })).toHaveFocus()
-    expect(screen.getByText('resume.pdf')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /이력서/ }))
+    expect(currentStepLabel()).toContain('이력서')
+    expect(screen.getByRole('heading', { name: '내 이력서' })).toHaveFocus()
+    expect(within(screen.getByRole('region', { name: '내 이력서' })).getByText('resume.pdf')).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
   })
 
@@ -627,13 +711,13 @@ describe('새로운 분석 시작 페이지', () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
 
-    expect(screen.queryByRole('button', { name: /이력서 입력/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /이력서/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '다음' }))
     expect(screen.getByRole('alert')).toHaveTextContent('JD')
-    expect(currentStepLabel()).toContain('채용 공고 입력')
+    expect(currentStepLabel()).toContain('공고')
   })
 
-  it('이력서 단계에서 분석을 시작하고 중복 제출을 막는다', async () => {
+  it('분석 옵션에서 분석을 시작하고 중복 제출을 막는다', async () => {
     const user = userEvent.setup()
     let resolveAnalysis: (value: Response) => void = () => {}
     vi.mocked(globalThis.fetch)
@@ -642,6 +726,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     const start = screen.getByRole('button', { name: '분석 시작하기' })
     await user.dblClick(start)
 
@@ -653,8 +738,8 @@ describe('새로운 분석 시작 페이지', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
 
     await user.click(within(screen.getByRole('region', { name: '분석 결과' })).getByRole('button', { name: '새 분석' }))
-    expect(currentStepLabel()).toContain('채용 공고 입력')
-    expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue(validJdText)
+    expect(currentStepLabel()).toContain('공고')
+    expect(screen.getByLabelText('공고 내용')).toHaveValue(validJdText)
   })
 
   it('분석 결과 화면에서 추출된 이력서 본문으로 자기소개서 초안을 만들고 새 분석에서 비운다', async () => {
@@ -678,6 +763,7 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     expect(await screen.findByText('79점')).toBeInTheDocument()
 
@@ -705,21 +791,21 @@ describe('새로운 분석 시작 페이지', () => {
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
-    const input = screen.getByLabelText('파일 선택')
-    const submit = screen.getByRole('button', { name: '분석 시작하기' })
+    const input = screen.getByLabelText('파일 고르기')
+    const next = screen.getByRole('button', { name: '다음' })
     expect(input).toHaveAccessibleDescription('파일에서 읽을 수 있는 텍스트를 확인하고 있습니다.')
-    expect(submit).toBeDisabled()
-    await user.click(submit)
+    expect(next).toBeDisabled()
+    await user.click(next)
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
 
     await user.upload(input, new File(['replacement'], 'replacement.docx'))
-    expect(submit).toBeEnabled()
+    expect(next).toBeEnabled()
     await act(async () => { resolveFirstCheck(fileCheckPayload('LOW_EXTRACTABLE_TEXT')) })
 
     expect(input).not.toHaveAttribute('aria-invalid')
-    expect(screen.getByText('replacement.docx')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '내 이력서' })).getByText('replacement.docx')).toBeInTheDocument()
     expect(screen.queryByText(/파일에서 텍스트를 충분히 읽지 못했습니다/)).not.toBeInTheDocument()
-    expect(submit).toBeEnabled()
+    expect(next).toBeEnabled()
   })
 
   it.each(['파일 교체', '텍스트 입력'])('추출 텍스트가 부족하면 경고하고 %s 후 분석할 수 있다', async (recovery) => {
@@ -728,26 +814,27 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
 
-    const input = screen.getByLabelText('파일 선택')
-    const submit = screen.getByRole('button', { name: '분석 시작하기' })
+    const input = screen.getByLabelText('파일 고르기')
+    const next = screen.getByRole('button', { name: '다음' })
     expect(input).toHaveAccessibleDescription(/파일에서 텍스트를 충분히 읽지 못했습니다/)
     expect(input).toHaveAttribute('aria-invalid', 'true')
-    expect(submit).toBeDisabled()
+    expect(next).toBeDisabled()
     expect(fetchMock).toHaveBeenCalledTimes(2)
 
     if (recovery === '파일 교체') {
       fetchMock.mockResolvedValueOnce(fileCheckPayload())
       await user.upload(input, new File(['replacement'], 'replacement.docx'))
     } else {
-      await user.click(screen.getByRole('tab', { name: '텍스트 입력' }))
+      await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
       await user.click(screen.getByLabelText('이력서 내용'))
       await user.paste(resumeSourceText)
     }
 
     expect(screen.queryByText(/파일에서 텍스트를 충분히 읽지 못했습니다/)).not.toBeInTheDocument()
-    expect(submit).toBeEnabled()
+    expect(next).toBeEnabled()
     fetchMock.mockResolvedValueOnce(analysisPayload())
-    await user.click(submit)
+    await user.click(next)
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     expect(await screen.findByText('79점')).toBeInTheDocument()
     expect(screen.getByText(edits[0].improved)).toBeInTheDocument()
   })
@@ -759,14 +846,14 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
 
-    await user.click(screen.getByRole(action === '텍스트 입력' ? 'tab' : 'button', { name: action }))
+    await user.click(screen.getByRole(action === '텍스트 입력' ? 'tab' : 'button', { name: action === '텍스트 입력' ? '직접 붙여넣기' : action }))
     await act(async () => { resolveCheck(fileCheckPayload()) })
 
     const [, request] = vi.mocked(globalThis.fetch).mock.calls[1]
     expect(request?.signal?.aborted).toBe(true)
     expect(screen.queryByText(/파일에서 읽을 수 있는 텍스트를 확인/)).not.toBeInTheDocument()
     if (action === '입력 초기화') await goToResumeStep(user)
-    expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
     expect(screen.queryByText('resume.pdf')).not.toBeInTheDocument()
   })
 
@@ -777,25 +864,25 @@ describe('새로운 분석 시작 페이지', () => {
     await renderAuthenticatedApp()
     await goToResumeStep(user)
 
-    const input = screen.getByLabelText('파일 선택')
-    const submit = screen.getByRole('button', { name: '분석 시작하기' })
+    const input = screen.getByLabelText('파일 고르기')
+    const next = screen.getByRole('button', { name: '다음' })
     await user.upload(input, file)
     expect(input).toHaveAccessibleDescription(/네트워크 연결을 확인해 주세요.*파일을 다시 선택하거나/)
     expect(input).toHaveAttribute('aria-invalid', 'true')
-    expect(submit).toBeDisabled()
+    expect(next).toBeDisabled()
 
     await user.upload(input, file)
     expect(input).not.toHaveAttribute('aria-invalid')
-    expect(submit).toBeEnabled()
+    expect(next).toBeEnabled()
   })
 
   it('입력 초기화는 JD 본문을 비운다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()
-    await user.click(screen.getByRole('tab', { name: 'JD 내용 붙여넣기' }))
-    await user.click(screen.getByLabelText('JD 내용 붙여넣기'))
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+    await user.click(screen.getByLabelText('공고 내용'))
     await user.paste(validJdText)
     await user.click(screen.getByRole('button', { name: '입력 초기화' }))
-    expect(screen.getByLabelText('JD 내용 붙여넣기')).toHaveValue('')
+    expect(screen.getByLabelText('공고 내용')).toHaveValue('')
   })
 })

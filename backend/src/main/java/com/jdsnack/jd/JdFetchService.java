@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
+import com.jdsnack.match.JdSectionParser;
+import com.jdsnack.match.JdSections;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -96,6 +98,17 @@ public class JdFetchService {
     }
 
     public JdFetchResponse fetch(JdFetchRequest request) {
+        JdFetchResponse content = fetchContent(request);
+        JdSections sections = JdSectionParser.fromHeadings(content.jdText());
+        return new JdFetchResponse(
+                content.jdText(), content.sourceUrl(), content.title(), content.fetchMode(), content.sourceSite(),
+                new JdFetchResponse.SectionCounts(
+                        sections.responsibilities().size(), sections.requirements().size(),
+                        sections.preferred().size(), sections.techStack().size())
+        );
+    }
+
+    private JdFetchResponse fetchContent(JdFetchRequest request) {
         URI uri = validateUrl(request);
         String jdUrl = uri.toString();
         String sourceSite = sourceSiteFor(uri);

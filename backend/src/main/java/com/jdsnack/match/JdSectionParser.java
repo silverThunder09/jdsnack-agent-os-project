@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-final class JdSectionParser {
+public final class JdSectionParser {
     private static final int MAX_ITEMS = 10;
     private static final Pattern MARKER = Pattern.compile(
             "^(?:[-*•●○▪■□▶▷◆◇·]|\\d+[.)]|[\\p{So}\\uFE0F])+\\s*");
@@ -64,7 +64,7 @@ final class JdSectionParser {
     private JdSectionParser() {
     }
 
-    static JdSections fromHeadings(String jdText) {
+    public static JdSections fromHeadings(String jdText) {
         return build(parseHeadings(jdText), JdSections.Source.HEADING);
     }
 

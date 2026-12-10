@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { fetchJdFromUrl, NetworkError, previewMatch } from '../services/api'
 import type {
   ApiErrorCode,
@@ -36,6 +36,7 @@ export interface JdFetchState {
   status: JdFetchStatus
   title: string
   message: string
+  result?: JdFetchResult
 }
 
 const jdFetchIdleState: JdFetchState = {
@@ -114,6 +115,7 @@ export function useMatchPreview() {
   const [jdUrlError, setJdUrlError] = useState('')
   const [result, setResult] = useState<ResultState>(idleState)
   const [jdFetchState, setJdFetchState] = useState<JdFetchState>(jdFetchIdleState)
+  const jdFetchVersion = useRef(0)
 
   const clearErrors = () => {
     setJdTextError('')
@@ -125,6 +127,8 @@ export function useMatchPreview() {
   }
 
   const resetJdFetchState = () => {
+    jdFetchVersion.current += 1
+    setIsFetchingJd(false)
     setJdFetchState(jdFetchIdleState)
   }
 
@@ -234,9 +238,11 @@ export function useMatchPreview() {
       onBeforeChange?: () => void
     },
   ) => {
+    const version = ++jdFetchVersion.current
     const nextUrlError = validateJdUrl(jdUrl)
 
     if (nextUrlError) {
+      setIsFetchingJd(false)
       setJdUrlError(nextUrlError)
       setJdFetchState({
         status: 'fetch-error',
@@ -253,12 +259,14 @@ export function useMatchPreview() {
 
     try {
       const outcome = await fetchJdFromUrl(jdUrl.trim())
+      if (version !== jdFetchVersion.current) return
 
       if (outcome.kind === 'success') {
         handlers.onFetched(outcome.result)
         const fetchedWithOcr = outcome.result.fetchMode === 'image-ocr'
         setJdFetchState({
           status: 'fetched',
+          result: outcome.result,
           title: 'JD 본문을 불러왔습니다',
           message: fetchedWithOcr
             ? '이미지형 채용 공고를 OCR로 인식해 본문을 채웠습니다. 인식 결과를 확인·수정한 뒤 비교를 진행해 주세요.'
@@ -283,13 +291,14 @@ export function useMatchPreview() {
           ? error.message
           : 'JD 링크를 읽는 중 서버 오류가 발생했습니다. 직접 붙여넣기로 이어서 진행해 주세요.'
 
+      if (version !== jdFetchVersion.current) return
       setJdFetchState({
         status: 'fetch-error',
         title: 'JD 링크에서 본문을 가져오지 못했습니다',
         message,
       })
     } finally {
-      setIsFetchingJd(false)
+      if (version === jdFetchVersion.current) setIsFetchingJd(false)
     }
   }
 

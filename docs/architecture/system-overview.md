@@ -8,8 +8,8 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 ## 시스템 구성
 
 - 사용자 브라우저에서 React SPA 실행
-- React가 JD와 텍스트 또는 이력서 파일을 두 단계에서 입력받아 `/api/analysis`로 한 번에 전송
-- 파일 선택 시 `/api/analysis/resume-file-check`에서 분석 제출과 같은 추출·검증을 사용해 파일 상태를 먼저 확인
+- React가 공고, 이력서, 분석 옵션의 세 단계를 거쳐 공고와 이력서를 `/api/analysis`로 한 번에 전송
+- 공고 링크는 `/api/jd/fetch`에서 본문과 제목 기준 섹션별 개수를 반환하고, 이력서 파일은 `/api/analysis/resume-file-check`에서 파일 상태와 읽기 성공 시 글자 수를 반환
 - 프론트 컨테이너가 SPA를 제공
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
@@ -26,7 +26,7 @@ flowchart LR
   Browser["Browser"] --> Frontend["React frontend\ncomponents → hooks → services"]
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
-  Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status only"]
+  Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status, READY text length"]
   Backend -->|"/api/analysis"| Bundle["Validate input → consume daily quota"]
   Bundle --> Analysis["JD match + sentence editing"]
   Backend --> Preview["Independent preview APIs"]
@@ -36,6 +36,7 @@ flowchart LR
   Analysis -->|"JD 적합도 결과: 공고 섹션 · 판정과 인용 · 경력 비교 · 기술 스택 · Gap · 누락 키워드"| Frontend
   Frontend -->|"모의 면접: 이력서 · JD · 선택적 분석 근거"| Preview
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
+  Jd -->|"최종 공고 본문 · 제목 기준 섹션별 개수"| Frontend
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Backend --> Legacy["Existing history\nowner read and delete · legacy JSON"]
