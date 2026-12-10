@@ -55,3 +55,16 @@
 | TC-11 · 색상 토큰 | 코드에 정의한 글자색과 배경색으로 대비를 계산했습니다. 성공 5.01:1, 주의 5.60:1, 오류 5.29:1, 보조 문구 6.68:1입니다. |
 | 문서 | `python scripts/check-ai-readiness.py`, `python scripts/autonomous_spec_loop.py validate`, `git diff --check`가 통과했습니다. `scripts/docs-harness.sh`는 Git Bash 신호 파이프 오류로 시작하지 못했습니다. |
 | 런타임 | `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 파이프 접근 거부로 실패했습니다. 8080과 5173의 health 요청은 시간 초과됐고 `scripts/smoke-test.sh`는 Git Bash 신호 파이프 오류로 시작하지 못했습니다. |
+
+## T4 검증 기록
+
+| 범위 | 실행 경로와 결과 |
+|---|---|
+| TC-07·11·13 · W5 기능 | `App.test.tsx`와 `SentenceWorkspace.test.tsx`에서 팝업 차단 복구, 발신 창·출처·경로 검사와 일회 전달, 직접 접근·시간 초과, 구 응답, 번호·필터·반영·건너뛰기·복사와 저장소 미기록을 검증했습니다. 원문 위치가 모호하거나 클립보드 쓰기에 실패하는 경우도 확인했습니다. |
+| TC-06 · W4 회귀 | `App.test.tsx`에서 적합도 부분 실패와 구 응답에서도 첨삭을 열 수 있고 성공 결과를 내보낼 수 있는지 확인했습니다. W4 인쇄와 Markdown의 브라우저 회귀 시나리오는 새 창 흐름으로 전환했습니다. |
+| Vitest·lint·빌드 | `npm test -- --configLoader native --pool threads --maxWorkers=2 --reporter=dot` 전체 113건이 통과했습니다. 원문 강조 렌더의 ESLint 오류를 수정한 뒤 `npm run lint -- --quiet`와 `npx vitest run src/features/analysis/SentenceWorkspace.test.tsx --configLoader native --pool threads --reporter=dot` 5건이 통과했습니다. `npx tsc -b --pretty false`와 Vite `native` 로더·`preserveSymlinks` 빌드가 통과했습니다. |
+| 백엔드 회귀 | Gradle 9.4.1의 `gradle.bat test --offline --quiet`에서 386건 중 385건이 통과했습니다. `JDSNACK_DB_URL`에 PostgreSQL URL이 필요한 `PostgresMigrationTest` 한 건은 기존 실행 조건으로 제외됐습니다. Gradle `--stop`으로 데몬을 종료하고 임시 Gradle 홈을 삭제했습니다. |
+| TC-07·10·11·13 · 브라우저 | Playwright 시나리오에 1280×800·390×844·375×667, 첨삭 3개·20개, 두 창의 저장소 미기록과 직접 주소 접근을 포함했습니다. `npm run test:e2e -- --reporter=dot`가 Windows `spawn EPERM`으로 중단됐습니다. `npm run test:e2e -- --list`에서 총 39건을 수집했고, 실제 브라우저 검증은 남아 있습니다. W5 주요 텍스트의 토큰 대비 계산값은 5.50:1~17.90:1입니다. |
+| 런타임·문서 | Compose 재빌드·기동 및 `ps`는 Docker Desktop 파이프 접근 거부로 실패했고 두 health 요청은 시간 초과됐습니다. Git Bash 신호 파이프 오류로 `scripts/smoke-test.sh`와 `scripts/docs-harness.sh`를 시작하지 못했습니다. `python scripts/check-ai-readiness.py`, `python scripts/autonomous_spec_loop.py validate`, `git diff --check`는 통과했습니다. |
+
+T5의 모의 면접 답변 피드백은 [API 계약](api-spec.md#기존-계약-재사용)이 선행되어야 합니다. 완료된 T1에 의존하는 T6를 다음 `ready` 티켓으로 지정했습니다.

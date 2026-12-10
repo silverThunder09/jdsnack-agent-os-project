@@ -34,6 +34,7 @@ flowchart LR
   Backend -->|"/api/analysis/cover-letter"| CoverLetter["Cover letter draft (same daily quota)"]
   CoverLetter --> Gemini
   Analysis -->|"JD 적합도 결과: 공고 섹션 · 판정과 인용 · 경력 비교 · 기술 스택 · Gap · 누락 키워드"| Frontend
+  Frontend -->|"동일 출처 창 메시지: 이력서 원문 · 첨삭 목록 · 표시 이름"| SentenceWorkspace["문장 첨삭 새 창 · 메모리에서 반영과 복사"]
   Frontend -->|"모의 면접: 이력서 · JD · 선택적 분석 근거"| Preview
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Jd -->|"최종 공고 본문 · 제목 기준 섹션별 개수"| Frontend
