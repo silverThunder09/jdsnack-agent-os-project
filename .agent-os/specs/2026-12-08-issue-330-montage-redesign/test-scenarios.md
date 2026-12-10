@@ -8,6 +8,8 @@ T2는 `JdFetchServiceTest`와 `JdFetchControllerTest`에서 가져오기 본문�
 
 T3는 `App.test.tsx`와 `upload-and-jd-preview.spec.ts`에서 TC-06과 TC-10·11의 W4 범위를 검증합니다. 인쇄는 인쇄 미디어로 전환하여 선택하지 않았던 탭과 닫힌 첨삭 목록도 출력되는지 확인합니다. 후속 화면은 T3의 기존 동작을 검증합니다.
 
+T4는 `App.test.tsx`와 `SentenceWorkspace.test.tsx`에서 새 창 차단, 부분 실패에서의 첨삭 열기, 메시지 출처·발신 창·경로 검사, 시간 초과, 구 응답과 원문 반영·복사를 검증합니다. `upload-and-jd-preview.spec.ts`에서 실제 팝업, 3개·20개 카드 높이, 키보드·대비·스크롤, 원문과 반영본, 직접 주소·저장소 미기록을 확인합니다(TC-07·10·11·13). W4의 Markdown·인쇄는 TC-06 회귀로 확인합니다.
+
 | ID | 계층 및 입력 | 기대 결과 |
 |---|---|---|
 | TC-01 | Playwright에서 홈·새 분석·결과 화면의 본문, 주요 버튼, 카드, 칩의 계산된 스타일을 읽는다. `page.addStyleTag`로 포인트 색 변수만 다른 값으로 바꾼다. Vitest에서 화면 문구의 이모지·화살표 문자와 영문 대문자 라벨을 검사한다. | 글꼴 Pretendard, 16px/24px, radius 12px·6px, 배경 `rgb(247, 247, 248)`, `keep-all`이 적용된다. 변수 변경이 주요 버튼·선택 상태·포커스 표시에 반영된다. 그라디언트 배경, `text-transform: uppercase`, 버튼 내 화살표, 이모지가 없다. |
