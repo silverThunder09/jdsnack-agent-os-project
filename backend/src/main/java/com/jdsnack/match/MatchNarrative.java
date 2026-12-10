@@ -36,7 +36,7 @@ final class MatchNarrative {
     private static final Pattern MEASURED_RATE_CONTEXT = Pattern.compile(
             "(?<![가-힣])(?:지난|작년|재작년|전년|직전|이전|과거|당시|실적|집계|측정)");
     private static final Pattern CURRENT_APPLICATION = Pattern.compile("이번\\s*지원(?:에서)?의?\\s*(?:서류\\s*)?$");
-    private static final Pattern APPLICANT_RATE_PREFIX = Pattern.compile("귀하의\\s*(?:서류\\s*)?$");
+    private static final Pattern APPLICANT_RATE_PREFIX = Pattern.compile("(?:귀하|지원자)의\\s*(?:서류\\s*)?$");
 
     private MatchNarrative() {}
 
