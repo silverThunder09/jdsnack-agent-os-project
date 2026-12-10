@@ -856,7 +856,7 @@ Feature Spec 문서, \`.agent-os/standards/index.yml\`, \`.agent-os/product/spec
 BODY
 )"
   git -C "$worktree" commit -m "$promotion_title"
-  "$REPO/scripts/publish-codex-branch.sh" --worktree "$worktree" --branch "$branch" --base-sha "$base_sha" --create-only
+  "$REPO/scripts/publish-codex-branch.sh" --worktree "$worktree" --branch "$branch" --base-sha "$base_sha" --create-only --sync-main
   repository="${GITHUB_REPOSITORY:-$("$GH_BIN" repo view --json nameWithOwner --jq .nameWithOwner)}"
   pr_url="$("$GH_BIN" pr create --repo "$repository" --base main --head "$branch" --title "$promotion_title" --body "$promotion_body")"
   pr_number="$("$GH_BIN" pr view "$pr_url" --repo "$repository" --json number --jq .number)"
