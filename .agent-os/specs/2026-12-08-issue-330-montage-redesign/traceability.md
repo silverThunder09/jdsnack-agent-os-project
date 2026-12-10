@@ -43,3 +43,15 @@
 | TC-05·10·11·13 · 브라우저 | `npm run test:e2e`는 Windows `spawn EPERM`으로 중단됐습니다. Playwright가 전체 31건을 수집했고, Vite를 별도로 띄운 W3 관련 파일 19건도 워커 생성 시 같은 오류로 중단됐습니다. 1280×800·375×667·390×844 고정 영역, 키보드·대비의 실제 브라우저 검증은 남아 있습니다. |
 | 전체 백엔드·프론트 회귀 | Gradle `test bootJar --quiet`는 386건 중 385건 통과, PostgreSQL 테스트 설정이 필요한 기존 1건 조건부 제외로 완료됐습니다. `npm run lint`와 TypeScript 빌드가 통과했습니다. Vite 빌드는 기본 설정 로더의 Windows 프로세스 제약 때문에 `native` 로더와 `preserveSymlinks`로 재실행해 성공했습니다. |
 | 런타임 | Docker Desktop 파이프 접근 거부로 `docker compose -f compose.local.yaml up -d --build`와 `ps`가 실패했습니다. 두 health endpoint가 응답하지 않았고, `scripts/smoke-test.sh`는 Git Bash 신호 파이프 오류로 시작하지 못했습니다. |
+
+## T3 검증 기록
+
+| 범위 | 실행 경로와 결과 |
+|---|---|
+| TC-06·11 · W4 기능 | `App.test.tsx`에서 새 응답의 한 줄 판정·근거·조언, 구 응답과 빈 탭, 키보드 탭 전환, 양방향 부분 실패, 첨삭 목록 포커스, Markdown과 인쇄 호출을 검증했습니다. 기존 면접 화면과 자기소개서 초안 연결도 확인했습니다. |
+| Vitest·lint·빌드 | `npm test -- --configLoader native --pool threads` 전체 108건이 통과했습니다. ESLint와 TypeScript가 통과했고, Windows 기본 설정 로더의 프로세스 생성 오류 때문에 Vite 프로덕션 빌드는 `native` 로더와 `preserveSymlinks`로 재실행해 통과했습니다. |
+| 백엔드 회귀·빌드 | 기본 캐시 잠금 파일의 접근 오류로 설치된 Gradle 9.4.1과 작업 폴더의 임시 Gradle 홈을 사용해 `gradle.bat test bootJar --offline --quiet`를 실행했습니다. 386건 중 385건이 통과했고 PostgreSQL URL이 필요한 기존 마이그레이션 1건은 조건부 제외됐습니다. `bootJar` 빌드 뒤 Gradle `--stop`으로 데몬을 종료하고 임시 Gradle 홈을 정리했습니다. |
+| TC-06·10·11 · W4 브라우저 | `upload-and-jd-preview.spec.ts`에 1280×800·390×844·375×667에서 고정 영역과 스크롤 범위, 키보드·텍스트 대비, 경고·부분 실패·내보내기·인쇄를 확인하는 시나리오를 반영했습니다. `npm run test:e2e`는 총 35건을 수집한 뒤 Windows 워커 생성 오류 `spawn EPERM`으로 중단됐습니다. 별도 Chromium 실행도 Windows 권한 오류로 종료됐고 Codex 브라우저 연결은 열리지 않았습니다. |
+| TC-11 · 색상 토큰 | 코드에 정의한 글자색과 배경색으로 대비를 계산했습니다. 성공 5.01:1, 주의 5.60:1, 오류 5.29:1, 보조 문구 6.68:1입니다. |
+| 문서 | `python scripts/check-ai-readiness.py`, `python scripts/autonomous_spec_loop.py validate`, `git diff --check`가 통과했습니다. `scripts/docs-harness.sh`는 Git Bash 신호 파이프 오류로 시작하지 못했습니다. |
+| 런타임 | `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 파이프 접근 거부로 실패했습니다. 8080과 5173의 health 요청은 시간 초과됐고 `scripts/smoke-test.sh`는 Git Bash 신호 파이프 오류로 시작하지 못했습니다. |

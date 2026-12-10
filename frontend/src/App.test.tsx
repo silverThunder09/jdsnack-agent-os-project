@@ -308,7 +308,7 @@ describe('새로운 분석 시작 페이지', () => {
       resumeSource: { type: 'FILE', value: resumeSourceText }, jdText: validJdText,
       analysisContext: { gaps: matchResult().gaps, missingKeywords: matchResult().missingKeywords },
     })
-    await user.click(screen.getByRole('button', { name: '모의 면접' }))
+    await user.click(await screen.findByRole('button', { name: '면접 예상 질문 1개' }))
     expect(await screen.findByText('API 운영 경험을 설명해 주세요.')).toBeInTheDocument()
   })
 
@@ -325,7 +325,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText(`${resumeSourceText.length} / 10,000`)).toBeInTheDocument()
   })
 
-  it('파일 한 건을 제출해 JD 적합도와 문장 첨삭을 함께 표시한다', async () => {
+  it('AC-06 · TC-06 파일 한 건을 제출해 주요업무 탭, 구 조건 데이터, 문장 첨삭을 표시한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
       match: { result: {
@@ -353,7 +353,8 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    expect(await screen.findByText('79점')).toBeInTheDocument()
+    const overview = await screen.findByRole('region', { name: '한눈에 보기' })
+    expect(within(overview).getByText('79점')).toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
     const [checkUrl, checkRequest] = vi.mocked(globalThis.fetch).mock.calls[1]
     expect(checkUrl).toBe('/api/analysis/resume-file-check')
@@ -365,20 +366,26 @@ describe('새로운 분석 시작 페이지', () => {
     }))
     expect(screen.queryByRole('region', { name: 'AI 분석 품질' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /ATS|키워드 분석/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '누락 키워드' }).closest('.preview-panel')).toHaveTextContent('JD 적합도')
-    expect(screen.getByRole('heading', { name: '주요업무' }).closest('.preview-panel')).toHaveTextContent('서비스 운영 지표 개선')
-    expect(screen.getByText('주요업무 1개 중 1개는 해 본 일이에요')).toBeInTheDocument()
-    expect(screen.getByText('(해 봤음)')).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel', { name: /주요업무/ })).toHaveTextContent('서비스 운영 지표 개선')
+    expect(screen.getByRole('heading', { level: 1, name: '주요업무 1개 중 1개는 해 본 일이에요' })).toBeVisible()
+    expect(screen.getByText('해 봤음')).toBeVisible()
     expect(screen.getByText('운영 지표를 개선했습니다.')).toBeInTheDocument()
     expect(screen.getByText('개선 수치를 추가해 보세요.')).toBeInTheDocument()
-    expect(screen.getByText('정규직')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /조건·기술/ }))
+    expect(screen.getByRole('tabpanel', { name: /조건·기술/ })).toHaveTextContent('Java 경험')
+    expect(screen.getByRole('heading', { name: '누락 키워드' })).toBeVisible()
+    expect(screen.getByText('정규직')).toBeVisible()
     expect(screen.getAllByText('공고에 없음')).toHaveLength(2)
     expect(screen.queryByRole('heading', { name: '우대사항' })).not.toBeInTheDocument()
     expect(screen.getAllByText('Kubernetes')).toHaveLength(1)
-    expect(screen.getByText('Spring Boot 운영 경험이 JD와 맞습니다.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'false')
-    expect(screen.getByText(edits[0].improved)).toBeInTheDocument()
+    expect(screen.getByText('서비스 운영 지표 개선')).not.toBeVisible()
+    expect(screen.queryByRole('region', { name: '분석 진행 상태' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '문장 첨삭 보기' }))
+    expect(screen.getByText(edits[0].improved)).toBeVisible()
+    const sentence = screen.getByRole('region', { name: '문장 첨삭' })
+    expect(sentence).toHaveFocus()
+    await user.click(within(sentence).getByRole('button', { name: '닫기' }))
+    expect(screen.getByRole('button', { name: '문장 첨삭 보기' })).toHaveFocus()
   })
 
   it('quota 초과 시 결과 없이 남은 횟수와 초기화 시각을 표시한다', async () => {
@@ -412,7 +419,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('button', { name: '내보내기' })).not.toBeInTheDocument()
   })
 
-  it.each(['match', 'sentence'] as const)('%s 분석이 실패해도 성공한 결과를 표시한다', async (failedTask) => {
+  it.each(['match', 'sentence'] as const)('TC-06 %s 분석이 실패해도 성공한 결과를 표시한다', async (failedTask) => {
     const user = userEvent.setup()
     const failureMessage = '요청을 처리하지 못했습니다.'
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
@@ -424,15 +431,20 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    expect(await screen.findByRole('heading', { name: '일부 분석을 완료하지 못했습니다' })).toBeInTheDocument()
-    const title = failedTask === 'match' ? 'JD 적합도' : '문장 첨삭'
-    expect(screen.getByRole('heading', { name: title }).closest('.preview-panel')).toHaveTextContent(failureMessage)
-    expect(screen.getByText(failedTask === 'match' ? edits[0].improved : '79점')).toBeInTheDocument()
+    expect(await screen.findByText(/일부 분석을 완료하지 못했습니다/)).toHaveAttribute('role', 'status')
+    expect(screen.getByRole('alert')).toHaveTextContent(failureMessage)
+    if (failedTask === 'match') {
+      await user.click(screen.getByRole('button', { name: '문장 첨삭 보기' }))
+      expect(screen.getByText(edits[0].improved)).toBeVisible()
+    } else {
+      expect(within(screen.getByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
+    }
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '인쇄' })).toBeEnabled()
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
   })
 
-  it('누락 키워드와 문장 첨삭 결과가 비어 있으면 각각 빈 상태를 표시한다', async () => {
+  it('TC-06 구 응답의 요약과 빈 목록을 표시하고 TC-11 키보드로 세 탭을 이동한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
       match: { result: { ...matchResult(), missingKeywords: [] }, error: null },
@@ -444,9 +456,25 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    expect(await screen.findByText('첨삭할 문장이 없습니다.')).toBeInTheDocument()
-    expect(screen.getByText('누락 키워드가 없습니다.')).toBeInTheDocument()
+    const duties = await screen.findByRole('tab', { name: /주요업무/ })
+    expect(screen.getByRole('heading', { name: matchResult().summary, level: 1 })).toBeVisible()
+    expect(screen.getByText('표시할 주요업무가 없어요.')).toBeVisible()
+    duties.focus()
+    await user.keyboard('{ArrowRight}')
+    const preferred = screen.getByRole('tab', { name: /우대사항/ })
+    expect(preferred).toHaveFocus()
+    expect(preferred).toHaveAttribute('aria-selected', 'true')
+    expect(duties).toHaveAttribute('tabindex', '-1')
+    expect(screen.getByText('표시할 우대사항이 없어요.')).toBeVisible()
+    await user.keyboard('{End}')
+    expect(screen.getByRole('tab', { name: /조건·기술/ })).toHaveFocus()
+    expect(screen.getByText('누락 키워드가 없습니다.')).toBeVisible()
+    expect(screen.getByText('표시할 조건과 기술 스택이 없어요.')).toBeVisible()
     expect(screen.queryByRole('heading', { name: '기본 조건' })).not.toBeInTheDocument()
+    await user.keyboard('{ArrowRight}')
+    expect(duties).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: '문장 첨삭 보기' }))
+    expect(screen.getByText('첨삭할 문장이 없습니다.')).toBeVisible()
   })
 
   it('필수 입력이 없으면 다음 버튼이 비활성화되어 실행되지 않는다', async () => {
@@ -493,7 +521,8 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    expect(await screen.findByText(edits[0].improved)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '문장 첨삭 보기' }))
+    expect(screen.getByText(edits[0].improved)).toBeVisible()
     expect(globalThis.fetch).toHaveBeenCalledTimes(2)
     expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({
       method: 'POST',
@@ -529,7 +558,7 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-    await screen.findByText('79점')
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: '모의 면접' }))
     await user.type(screen.getByLabelText('대상 직무'), '백엔드 개발자')
@@ -577,9 +606,9 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-    await screen.findByText('79점')
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
 
-    await user.click(screen.getByRole('button', { name: '면접 질문 준비' }))
+    await user.click(screen.getByRole('button', { name: '면접 예상 질문' }))
     expect(screen.getByText(/Gap 1개 · 누락 키워드 1개 반영/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
 
@@ -621,7 +650,8 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-    await screen.findByText(edits[0].improved)
+    await user.click(await screen.findByRole('button', { name: '문장 첨삭 보기' }))
+    expect(screen.getByText(edits[0].improved)).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: '모의 면접' }))
     expect(screen.getByText(/없음 \(이력서·JD 기준으로 생성\)/)).toBeInTheDocument()
@@ -651,7 +681,7 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-    await screen.findByText('79점')
+    await screen.findByRole('region', { name: '한눈에 보기' })
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '내보내기' }))
@@ -734,7 +764,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'true')
     expect(within(screen.getByRole('region', { name: '분석 결과' })).getByRole('button', { name: '새 분석' })).toBeDisabled()
     resolveAnalysis(await analysisPayload())
-    expect(await screen.findByText('79점')).toBeInTheDocument()
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
     expect(globalThis.fetch).toHaveBeenCalledTimes(3)
 
     await user.click(within(screen.getByRole('region', { name: '분석 결과' })).getByRole('button', { name: '새 분석' }))
@@ -765,8 +795,9 @@ describe('새로운 분석 시작 페이지', () => {
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-    expect(await screen.findByText('79점')).toBeInTheDocument()
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
 
+    await user.click(screen.getByText('자기소개서 초안', { selector: 'summary' }))
     const section = screen.getByRole('region', { name: '자기소개서 초안' })
     await user.type(within(section).getByLabelText('1번 문항'), '협업 경험')
     await user.clear(within(section).getByLabelText('1번 글자 수 제한'))
@@ -835,8 +866,9 @@ describe('새로운 분석 시작 페이지', () => {
     fetchMock.mockResolvedValueOnce(analysisPayload())
     await user.click(next)
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
-    expect(await screen.findByText('79점')).toBeInTheDocument()
-    expect(screen.getByText(edits[0].improved)).toBeInTheDocument()
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '문장 첨삭 보기' }))
+    expect(screen.getByText(edits[0].improved)).toBeVisible()
   })
 
   it.each(['파일 제거', '텍스트 입력', '입력 초기화'])('%s 후 늦게 도착한 검사 응답을 무시한다', async (action) => {

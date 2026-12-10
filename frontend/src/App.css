@@ -1101,19 +1101,6 @@
   color: var(--muted);
 }
 
-/* result page */
-.result-page__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 1.25rem;
-}
-
-.result-page__head h1 {
-  margin: 0;
-  font-size: 1.6rem;
-}
-
 @media (max-width: 1024px) {
   .start-layout {
     grid-template-columns: 1fr;
@@ -1123,13 +1110,6 @@
     position: static;
   }
 
-}
-
-/* ===== result actions + input reset (result-ux) ===== */
-.result-actions {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
 }
 
 .text-button {
@@ -1172,8 +1152,6 @@
 .summary-card strong { margin: 0; color: var(--text); font-size: clamp(1.8rem, 4vw, 2.25rem); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .summary-card p { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
 .summary-card__meter { height: 0.32rem; }
-.result-page__head { margin-bottom: 1rem; }
-.result-page__head h1 { font-size: var(--size-title); line-height: var(--leading-title); }
 .preview-panel, .detail-card, .rail-card { border-radius: var(--radius-card); box-shadow: none; }
 .preview-panel { padding: 1.1rem; }
 .preview-panel__header span { font-size: 0.72rem; letter-spacing: 0.04em; }
@@ -1212,7 +1190,6 @@
   .file-select-button { width: 100%; }
   .match-detail { grid-template-columns: minmax(0, 1fr); }
   .match-detail__suggestions { grid-column: auto; }
-  .result-page__head { align-items: flex-start; flex-direction: column; gap: 0.75rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
@@ -1785,7 +1762,6 @@ button.analysis-stepper__target:focus-visible { outline: 3px solid var(--primary
 .step-nav .cta-button { width: auto; min-width: 10rem; padding: 0.75rem 1.4rem; }
 .step-nav .ghost-button { min-height: 3rem; padding: 0.75rem 1.2rem; }
 .jd-recover-button { margin-top: 0.6rem; }
-.analysis-flow-result { min-width: 0; }
 @media (width < 640px) {
   .analysis-stepper__list { gap: 0.35rem; }
   .jd-link-controls { flex-direction: column; align-items: stretch; }
@@ -1794,24 +1770,6 @@ button.analysis-stepper__target:focus-visible { outline: 3px solid var(--primary
 .jd-conditions { margin: 0; }
 .jd-conditions div { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 0.5rem; }
 .jd-conditions dd { margin: 0; overflow-wrap: anywhere; }
-
-@media print {
-  .saas-shell:has(.result-page) {
-    display: block;
-    height: auto;
-  }
-
-  .saas-shell:has(.result-page) .saas-topbar,
-  .result-page .result-actions,
-  .result-page .analysis-progress {
-    display: none;
-  }
-
-  .saas-shell:has(.result-page) .saas-content {
-    overflow: visible;
-    padding: 0;
-  }
-}
 
 /* 자기소개서 초안 (#310) */
 .cover-letter { margin-top: 1.5rem; }

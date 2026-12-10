@@ -51,7 +51,7 @@ async function pasteJdAndUpload(page: Page, file = fixturePdf, text = jdText) {
   await page.locator('#resume-file').setInputFiles(file)
 }
 
-async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], match?: Partial<MatchPreviewResult>) {
+async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], match?: Partial<MatchPreviewResult> | null) {
   await page.route('**/api/auth/session', async (route) => {
     await route.fulfill({
       status: 200,
@@ -79,7 +79,9 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], mat
         data: {
           resumeText: 'Experienced backend engineer with Spring Boot REST API development and test automation delivery.',
           analysisQuality,
-          match: { result: {
+          match: match === null
+            ? { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: '공고 분석 요청 시간이 초과됐어요.' } }
+            : { result: {
             matchingScore: 76,
             summary: 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.',
             strengths: ['Spring Boot 관련 표현이 JD와 겹칩니다.'],
@@ -177,14 +179,16 @@ test('PDF 업로드 + JD 붙여넣기 후 JD 적합도 결과를 확인한다', 
   await next(page)
   await page.getByRole('button', { name: '분석 시작하기' }).click()
 
-  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
+  await page.getByRole('tab', { name: /조건·기술/ }).click()
   await expect(page.getByText('Spring Boot 관련 표현이 JD와 겹칩니다.')).toBeVisible()
   await expect(page.getByRole('heading', { name: '누락 키워드' })).toBeVisible()
   await expect(page.getByText('Kubernetes', { exact: true })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
   await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
   await expect(page.getByText('Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.')).toBeVisible()
-  await expect(page.getByRole('region', { name: '분석 점수 요약' })).toBeVisible()
+  await expect(page.getByRole('region', { name: '한눈에 보기' })).toBeVisible()
 })
 
 test('TC-05·10·11 데스크톱 세 단계의 입력 보존, 키보드 포커스와 대비를 확인한다', async ({ page }) => {
@@ -303,7 +307,8 @@ for (const viewport of [{ width: 375, height: 667 }, { width: 390, height: 844 }
     await noOverflow()
     await page.getByRole('button', { name: '분석 시작하기' }).click()
 
-    await expect(page.getByText('76점')).toBeVisible()
+    await page.getByRole('tab', { name: /조건·기술/ }).click()
+    await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
     await expect(page.getByRole('region', { name: '분석 점수 요약' })).toBeVisible()
     const dimensions = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth }))
     expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.viewport)
@@ -321,14 +326,16 @@ for (const missingKeywords of [['Kubernetes'], []]) {
 
     const result = page.getByRole('region', { name: '분석 결과' })
     const missing = missingKeywords[0] ?? '누락 키워드가 없습니다.'
+    const duties = result.getByRole('tabpanel', { name: /주요업무/ })
+    if (hasSections) await expect(duties.getByText('운영 지표 개선', { exact: true })).toBeVisible()
+    else await expect(duties.getByText('표시할 주요업무가 없어요.')).toBeVisible()
+    await result.getByRole('tab', { name: /조건·기술/ }).click()
     await expect(result.getByRole('heading', { name: '누락 키워드' })).toHaveCount(1)
     await expect(result.getByText(missing, { exact: true })).toBeVisible()
-    await expect(result.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
+    await expect(result.getByRole('button', { name: '문장 첨삭 보기' })).toBeVisible()
     await expect(result.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
     await expect(result).not.toContainText(qualityText)
-    await expect(result.getByRole('heading', { name: '주요업무' })).toHaveCount(hasSections ? 1 : 0)
     if (hasSections) {
-      await expect(result.getByText('운영 지표 개선', { exact: true })).toBeVisible()
       await expect(result.getByText('공고에 없음', { exact: true })).toBeVisible()
       await expect(result.getByRole('heading', { name: '우대사항' })).toHaveCount(0)
     }
@@ -353,7 +360,7 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     }
 
     const progress = result.locator('.analysis-progress')
-    await expect(progress).toBeVisible()
+    await expect(progress).toBeHidden()
     await page.emulateMedia({ media: 'print' })
     await expect(result.getByRole('heading', { name: '누락 키워드' })).toHaveCount(1)
     await expect(result.getByText(missing, { exact: true })).toBeVisible()
@@ -410,22 +417,39 @@ for (const historyResult of [false, true]) {
     }
 
     const result = page.getByRole('region', { name: historyResult ? '분석 이력 상세' : '분석 결과' })
-    await expect(result.getByText('76점')).toBeVisible()
+    await expect(result.getByText('76점').filter({ visible: true })).toBeVisible()
     await expect(result.getByText(assessments.headline)).toBeVisible()
     await expect(result.getByRole('heading', { name: '주요업무' })).toHaveCount(1)
-    for (const label of ['해 봤음', '비슷함', '근거 없음', '있음', '일부', '없음']) {
-      await expect(result.getByText(`(${label})`, { exact: true })).toBeVisible()
-    }
     await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
     await expect(result).not.toContainText(/합격 가능성/)
-
-    await expect(result.getByText(warning, { exact: true })).toHaveAttribute('role', 'status')
-    await expect(result.getByText('(충족)', { exact: true })).toBeVisible()
+    const warningStatus = result.getByRole('status').filter({ hasText: warning })
+    await expect(warningStatus).toBeVisible()
+    if (historyResult) {
+      for (const label of ['해 봤음', '비슷함', '근거 없음', '있음', '일부', '없음', '충족']) {
+        await expect(result.getByText(`(${label})`, { exact: true })).toBeVisible()
+      }
+      for (const label of ['일치', '비슷함', '없음']) {
+        await expect(result.getByRole('heading', { name: label, exact: true })).toBeVisible()
+      }
+    } else {
+      await expect(result.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
+      await expect(warningStatus.getByText('확인 필요')).toBeVisible()
+      const duties = result.getByRole('tabpanel', { name: /주요업무/ })
+      for (const label of ['해 봤음', '비슷함', '근거 없음', '이력서에서 찾지 못했어요']) {
+        await expect(duties.getByText(label, { exact: true })).toBeVisible()
+      }
+      await result.getByRole('tab', { name: /우대사항/ }).click()
+      const preferred = result.getByRole('tabpanel', { name: /우대사항/ })
+      for (const label of ['갖춤', '비슷함', '근거 없음', '테스트를 자동화했습니다.']) {
+        await expect(preferred.getByText(label, { exact: true })).toBeVisible()
+      }
+      await result.getByRole('tab', { name: /조건·기술/ }).click()
+      await expect(result.getByText('충족', { exact: true })).toBeVisible()
+      await expect(result.getByText('1개 중 1개 충족')).toBeVisible()
+      await expect(result.locator('.result-tech dt')).toHaveText(['일치', '비슷함', '없음'])
+    }
     await expect(result.getByText('Java로 API를 개발했습니다.')).toBeVisible()
-    await expect(result.getByRole('heading', { name: '일치', exact: true })).toBeVisible()
-    await expect(result.getByRole('heading', { name: '비슷함', exact: true })).toBeVisible()
-    await expect(result.getByRole('heading', { name: '없음', exact: true })).toBeVisible()
     await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
 
     const downloadEvent = page.waitForEvent('download')
@@ -443,9 +467,10 @@ for (const historyResult of [false, true]) {
     await expect(result.getByText(assessments.headline)).toBeVisible()
     await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
-    await expect(result.getByText('(일부)', { exact: true })).toBeVisible()
-    await expect(result.getByText(warning, { exact: true })).toBeVisible()
-    await expect(result.getByText('(충족)', { exact: true })).toBeVisible()
+    const preferred = historyResult ? result : result.getByRole('tabpanel', { name: /우대사항/ })
+    await expect(preferred.getByText(historyResult ? '(일부)' : '비슷함', { exact: true })).toBeVisible()
+    await expect(warningStatus).toBeVisible()
+    await expect(result.getByText(historyResult ? '(충족)' : '충족', { exact: true })).toBeVisible()
     await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
   })
 }
@@ -460,10 +485,128 @@ test('TC-13 경력을 판단할 수 없으면 경고 없이 결과와 인쇄에 
   await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   const result = page.getByRole('region', { name: '분석 결과' })
+  await result.getByRole('tab', { name: /조건·기술/ }).click()
   await expect(result.getByText('경력 조건 판단 불가')).toBeVisible()
   await expect(result).not.toContainText(/경력이 공고의.*(?:미달|초과)/)
   await page.emulateMedia({ media: 'print' })
   await expect(result.getByText('경력 조건 판단 불가')).toBeVisible()
+})
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 375, height: 667 }]) {
+  test(`TC-06·10·11 W4 ${viewport.width}px에서 탭만 스크롤하고 키보드로 이동한다`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    const warning = '이력서에서 확인한 경력이 공고의 최대 경력 3년을 초과합니다.'
+    await mockFixtureFlow(page, undefined, {
+      ...assessments,
+      experience: { resumeMonths: 48, requiredMinYears: 2, requiredMaxYears: 3, status: 'ABOVE', warning },
+      responsibilities: Array.from({ length: 10 }, (_, index) => ({
+        ...assessments.responsibilities[index % 3],
+        item: `업무 ${index + 1} ${'배포 시스템 운영과 지표 분석을 담당합니다. '.repeat(4)}`,
+      })),
+      headline: '주요업무 10개 중 4개는 이미 해 본 일이에요',
+    })
+    await mockJdFetchSuccess(page, true)
+    await page.goto('/')
+    await page.getByLabel('공고 주소').fill('https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1')
+    await page.getByRole('button', { name: '불러오기' }).click()
+    await expect(page.getByRole('tabpanel').getByText('백엔드 엔지니어 채용')).toBeVisible()
+    await next(page)
+    await page.locator('#resume-file').setInputFiles(fixturePdf)
+    await next(page)
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
+
+    const result = page.getByRole('region', { name: '분석 결과' })
+    const title = result.getByRole('heading', { level: 1, name: '주요업무 10개 중 4개는 이미 해 본 일이에요' })
+    await expect(title).toBeVisible()
+    await expect(result).not.toContainText(/백엔드 엔지니어 채용|사람인|합격 가능성|채용 확률/)
+    const tabs = result.getByRole('tablist')
+    const actions = result.getByRole('region', { name: '다음 할 일' })
+    const header = page.getByRole('banner')
+    const fixed = [header, title, tabs, actions]
+    const before = await Promise.all(fixed.map((element) => element.boundingBox()))
+    await expect(actions).toBeInViewport({ ratio: 1 })
+    const scroll = result.locator('.result-page__scroll')
+    const overflow = await scroll.evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+      const root = document.documentElement
+      return {
+        scrolled: element.scrollTop,
+        width: root.scrollWidth - root.clientWidth,
+        height: root.scrollHeight - root.clientHeight,
+        tabWidth: element.scrollWidth - element.clientWidth,
+        windowY: window.scrollY,
+      }
+    })
+    expect(overflow).toMatchObject({ width: 0, height: 0, tabWidth: 0, windowY: 0 })
+    expect(overflow.scrolled).toBeGreaterThan(0)
+    expect(await Promise.all(fixed.map((element) => element.boundingBox()))).toEqual(before)
+
+    const duties = tabs.getByRole('tab', { name: /주요업무/ })
+    const preferred = tabs.getByRole('tab', { name: /우대사항/ })
+    const conditions = tabs.getByRole('tab', { name: /조건·기술/ })
+    await expect(duties).toHaveAccessibleName(viewport.width < 640 ? '주요업무 10개 중 4개' : '주요업무 4/10')
+    await duties.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(preferred).toBeFocused()
+    await expect(preferred).toHaveAttribute('aria-selected', 'true')
+    await expect(result.getByRole('tabpanel')).toHaveAccessibleName(/우대사항/)
+    expect(await scroll.evaluate((element) => element.scrollTop)).toBe(0)
+    expect(await preferred.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe('solid')
+    for (const chip of await result.getByRole('tabpanel').locator('.result-chip').all()) {
+      const ratio = await chip.evaluate((element) => {
+        const context = document.createElement('canvas').getContext('2d')!
+        const luminance = (color: string) => {
+          context.fillStyle = color
+          context.fillRect(0, 0, 1, 1)
+          const channels = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((channel) => {
+            const srgb = channel / 255
+            return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+          })
+          return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+        }
+        const style = getComputedStyle(element)
+        const text = luminance(style.color)
+        const background = luminance(style.backgroundColor)
+        return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)
+      })
+      expect(ratio).toBeGreaterThanOrEqual(4.5)
+    }
+    await page.keyboard.press('End')
+    await expect(conditions).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(result.getByRole('tabpanel', { name: /조건·기술/ })).toBeFocused()
+    await expect(result.getByText('76점').filter({ visible: true })).toBeVisible()
+    await conditions.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(duties).toBeFocused()
+  })
+}
+
+test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 인쇄를 사용한다', async ({ page }) => {
+  await mockFixtureFlow(page, undefined, null)
+  await page.goto('/')
+  await pasteJdAndUpload(page)
+  await next(page)
+  await page.getByRole('button', { name: '분석 시작하기' }).click()
+
+  const result = page.getByRole('region', { name: '분석 결과' })
+  await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
+  await result.getByRole('button', { name: '문장 첨삭 보기' }).click()
+  const sentence = result.getByRole('region', { name: '문장 첨삭' })
+  await expect(sentence).toBeFocused()
+  await expect(sentence.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
+  await sentence.getByRole('button', { name: '닫기' }).click()
+  const downloadEvent = page.waitForEvent('download')
+  await result.getByRole('button', { name: '내보내기' }).click()
+  const markdown = await readFile(await (await downloadEvent).path(), 'utf8')
+  expect(markdown).toContain('## 문장 첨삭')
+  expect(markdown).not.toContain('## JD 적합도 점수')
+  await page.evaluate(() => { window.print = () => { document.body.dataset.printRequested = 'true' } })
+  await result.getByRole('button', { name: '인쇄' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-print-requested', 'true')
+  await page.emulateMedia({ media: 'print' })
+  await expect(sentence.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
+  await expect(result.getByRole('alert')).toHaveCount(0)
 })
 
 test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다', async ({ page }) => {
@@ -528,7 +671,8 @@ test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 �
   await expect(page.getByText(shortResumeWarning)).toHaveCount(0)
   await nextButton.click()
   await page.getByRole('button', { name: '분석 시작하기' }).click()
-  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
+  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
   await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
 })
 
@@ -546,7 +690,8 @@ test('본문이 짧은 DOCX에서 경고를 표시하고 텍스트로 바꾸면 
   await expect(page.getByText(shortResumeWarning)).toHaveCount(0)
   await nextButton.click()
   await page.getByRole('button', { name: '분석 시작하기' }).click()
-  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
+  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
   await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
 })
 
@@ -576,7 +721,7 @@ test('분석 후 모의 면접 목적지에서 질문을 생성한다', async ({
   await pasteJdAndUpload(page, fixtureDocx)
   await next(page)
   await page.getByRole('button', { name: '분석 시작하기' }).click()
-  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
 
   await page.getByRole('button', { name: '모의 면접' }).click()
   await page.getByLabel('대상 직무').fill('백엔드 개발자')
@@ -621,7 +766,7 @@ for (const withCounts of [true, false]) {
     await page.locator('#resume-file').setInputFiles(fixturePdf)
     await next(page)
     await page.getByRole('button', { name: '분석 시작하기' }).click()
-    await expect(page.getByText('76점')).toBeVisible()
+    await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
     expect(analysisRequests).toEqual(['POST'])
   })
 }
@@ -643,7 +788,7 @@ test('JD 링크 실패 후 직접 붙여넣기로 복구한다', async ({ page }
   await pasteJdAndUpload(page)
   await next(page)
   await page.getByRole('button', { name: '분석 시작하기' }).click()
-  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
 })
 
 test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스트 이력서를 한 번 제출한다', async ({ page }) => {
@@ -678,7 +823,7 @@ test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스�
   const stepper = page.getByRole('navigation', { name: '분석 단계' })
   await expect(page.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeVisible()
   await expect(stepper).toHaveCount(0)
-  await expect(page.getByText('76점')).toBeVisible()
+  await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
   expect(analysisRequests).toEqual([{ jdText, resumeText }])
   const storage = await page.evaluate(() => ({
     local: { ...window.localStorage },
