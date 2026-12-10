@@ -5,6 +5,7 @@ import type { AnalysisProgressState } from './analysisProgressState'
 import { CoverLetterSection } from './CoverLetterSection'
 import { ConditionsPanel, MatchCountLabel, MatchItems } from './ResultMatchContent'
 import { matchResultCounts, type MatchCount } from './jdSectionContent'
+import { openSentenceWorkspace, type SentenceWorkspaceData } from './sentenceWorkspaceTransfer'
 import './AnalysisResultView.css'
 
 const resultTabs = [
@@ -24,6 +25,7 @@ interface AnalysisResultViewProps {
   interviewQuestionCount?: number
   analysisProgress: AnalysisProgressState
   resumeText?: string
+  analysisLabels: Pick<SentenceWorkspaceData, 'jobTitle' | 'resumeName'>
 }
 
 function SummaryCount({ count }: { count: MatchCount }) {
@@ -32,14 +34,13 @@ function SummaryCount({ count }: { count: MatchCount }) {
 
 export function AnalysisResultView({
   previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis,
-  handlePrepareInterview, interviewQuestionCount, analysisProgress, resumeText,
+  handlePrepareInterview, interviewQuestionCount, analysisProgress, resumeText, analysisLabels,
 }: AnalysisResultViewProps) {
   const [activeTab, setActiveTab] = useState(0)
-  const [showSentence, setShowSentence] = useState(false)
+  const [popupBlocked, setPopupBlocked] = useState(false)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
-  const sentenceRef = useRef<HTMLElement>(null)
-  const sentenceButtonRef = useRef<HTMLButtonElement>(null)
+  const stopSentenceTransfer = useRef<(() => void) | null>(null)
   const viewId = useId()
   const match = previewResult.matchPreview
   const sentence = sentenceResult.sentencePreview
@@ -51,7 +52,14 @@ export function AnalysisResultView({
   const tabCounts = counts && [counts.responsibilities, counts.preferred, counts.requirements.total ? counts.requirements : counts.tech]
 
   useEffect(() => { scrollRef.current?.scrollTo?.({ top: 0 }) }, [activeTab])
-  useEffect(() => { if (showSentence) sentenceRef.current?.focus() }, [showSentence])
+  useEffect(() => () => { stopSentenceTransfer.current?.() }, [])
+
+  function showSentenceWorkspace() {
+    if (!sentence) return
+    stopSentenceTransfer.current?.()
+    stopSentenceTransfer.current = openSentenceWorkspace({ ...analysisLabels, resumeText: resumeText ?? '', edits: sentence.edits })
+    setPopupBlocked(!stopSentenceTransfer.current)
+  }
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const length = resultTabs.length
@@ -115,18 +123,8 @@ export function AnalysisResultView({
                 </details>}
               </section>
             ))}
-            {sentence && <section
-              className="result-sentences" id={`${viewId}-sentences`} hidden={!showSentence} tabIndex={-1}
-              ref={sentenceRef}
-              aria-label="문장 첨삭"
-            >
-              <div className="result-sentences__head">
-                <h2>문장 첨삭</h2>
-                <button type="button" className="ghost-button" onClick={() => {
-                  setShowSentence(false)
-                  sentenceButtonRef.current?.focus()
-                }}>닫기</button>
-              </div>
+            {sentence && <section className="result-sentences" hidden aria-label="문장 첨삭">
+              <h2>문장 첨삭</h2>
               {sentence.edits.length ? (
                 <div className="sentence-edit-list" aria-label="문장 첨삭 결과">
                   {sentence.edits.map((edit, index) => (
@@ -159,18 +157,17 @@ export function AnalysisResultView({
           <section className="result-card result-next" aria-label="다음 할 일">
             <h2>다음 할 일</h2>
             <div className="result-next__primary">
-              {sentence && <button type="button" className="cta-button" ref={sentenceButtonRef}
-                aria-controls={`${viewId}-sentences`} aria-expanded={showSentence}
-                onClick={() => {
-                  if (showSentence) sentenceRef.current?.focus()
-                  else setShowSentence(true)
-                }}
-              >문장 첨삭 보기</button>}
-              {sentence && <p className="result-next__note">고칠 문장 {sentence.edits.length}개</p>}
+              {sentence && <>
+                <button type="button" className="cta-button" aria-describedby={`${viewId}-sentence-window`}
+                  onClick={showSentenceWorkspace}>문장 첨삭 보기</button>
+                <span id={`${viewId}-sentence-window`} hidden>새 창에서 열립니다.</span>
+              </>}
+              {sentence && <p className="result-next__note">새 창에서 이력서와 나란히 열려요 · 고칠 문장 {sentence.edits.length}개</p>}
               {handlePrepareInterview && !pending && <button type="button" className="ghost-button" onClick={handlePrepareInterview}>
                 {interviewQuestionCount === undefined ? '면접 예상 질문' : `면접 예상 질문 ${interviewQuestionCount}개`}
               </button>}
             </div>
+            {popupBlocked && <p className="result-error" role="alert">새 창을 열지 못했어요. 팝업을 허용하고 다시 시도해 주세요.</p>}
             {hasResults && sentenceResult.status === 'error' && <p className="result-error" role="alert">
               문장 첨삭을 완료하지 못했어요. {sentenceResult.message}
             </p>}

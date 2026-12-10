@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { readFile } from 'node:fs/promises'
-import type { MatchJdSections, MatchPreviewResult } from '../src/types/diagnosis'
+import type { MatchJdSections, MatchPreviewResult, SentenceEdit } from '../src/types/diagnosis'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
 const fixturePdf = path.resolve(currentDir, 'fixtures/resume-fixture.pdf')
@@ -51,7 +51,21 @@ async function pasteJdAndUpload(page: Page, file = fixturePdf, text = jdText) {
   await page.locator('#resume-file').setInputFiles(file)
 }
 
-async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], match?: Partial<MatchPreviewResult> | null) {
+async function openSentenceWindow(page: Page) {
+  const popupEvent = page.waitForEvent('popup')
+  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
+  const popup = await popupEvent
+  await expect(popup.getByRole('heading', { name: '문장 첨삭', exact: true })).toBeVisible()
+  await expect(popup.getByRole('heading', { name: /고칠 문장|첨삭할 문장이 없습니다/ })).toBeVisible()
+  return popup
+}
+
+async function mockFixtureFlow(
+  page: Page,
+  missingKeywords = ['Kubernetes'],
+  match?: Partial<MatchPreviewResult> | null,
+  sentenceFixture?: { resumeText: string; edits: SentenceEdit[] },
+) {
   await page.route('**/api/auth/session', async (route) => {
     await route.fulfill({
       status: 200,
@@ -77,7 +91,7 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], mat
       json: {
         success: true,
         data: {
-          resumeText: 'Experienced backend engineer with Spring Boot REST API development and test automation delivery.',
+          resumeText: sentenceFixture?.resumeText ?? 'Experienced backend engineer with Spring Boot REST API development and test automation delivery.',
           analysisQuality,
           match: match === null
             ? { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: '공고 분석 요청 시간이 초과됐어요.' } }
@@ -92,7 +106,7 @@ async function mockFixtureFlow(page: Page, missingKeywords = ['Kubernetes'], mat
             missingKeywords,
             ...match,
           } },
-          sentence: { result: { edits: [{
+          sentence: { result: { edits: sentenceFixture?.edits ?? [{
             original: 'Spring Boot 기반 API를 개발했습니다.',
             improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.',
             reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
@@ -185,9 +199,8 @@ test('PDF 업로드 + JD 붙여넣기 후 JD 적합도 결과를 확인한다', 
   await expect(page.getByRole('heading', { name: '누락 키워드' })).toBeVisible()
   await expect(page.getByText('Kubernetes', { exact: true })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: /ATS|키워드 분석/ })).toHaveCount(0)
-  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
-  await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
-  await expect(page.getByText('Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.')).toBeVisible()
+  const popup = await openSentenceWindow(page)
+  await expect(popup.getByText('Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.')).toBeVisible()
   await expect(page.getByRole('region', { name: '한눈에 보기' })).toBeVisible()
 })
 
@@ -591,11 +604,12 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
 
   const result = page.getByRole('region', { name: '분석 결과' })
   await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
-  await result.getByRole('button', { name: '문장 첨삭 보기' }).click()
+  const popup = await openSentenceWindow(page)
+  await expect(popup.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
+  const closed = popup.waitForEvent('close')
+  await popup.getByRole('button', { name: '창 닫기' }).click()
+  await closed
   const sentence = result.getByRole('region', { name: '문장 첨삭' })
-  await expect(sentence).toBeFocused()
-  await expect(sentence.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
-  await sentence.getByRole('button', { name: '닫기' }).click()
   const downloadEvent = page.waitForEvent('download')
   await result.getByRole('button', { name: '내보내기' }).click()
   const markdown = await readFile(await (await downloadEvent).path(), 'utf8')
@@ -607,6 +621,112 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
   await page.emulateMedia({ media: 'print' })
   await expect(sentence.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
   await expect(result.getByRole('alert')).toHaveCount(0)
+})
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 375, height: 667 }]) {
+  test(`TC-07·10·11·13 W5 ${viewport.width}×${viewport.height} 문장 수와 관계없이 패널을 고정한다`, async ({ page, context }) => {
+    await page.setViewportSize(viewport)
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const phone = viewport.width < 640
+    let firstHeights: number[] | undefined
+    for (const count of [3, 20]) {
+      const edits = Array.from({ length: count }, (_, index) => ({
+        original: `작업 ${index + 1}을 완료했습니다.`,
+        improved: `서비스 작업 ${index + 1}을 완료했습니다.`,
+        reason: '작업 대상을 명확히 했어요. ' + '기존 업무의 맥락을 설명합니다. '.repeat(20),
+        responsibility: index % 2 === 0 ? '서비스 운영' : '배포',
+      }))
+      const resumeText = [...edits.map((edit) => edit.original), '서비스 운영 기록을 정리했습니다.\n'.repeat(80)].join('\n\n')
+      await mockFixtureFlow(page, undefined, undefined, { resumeText, edits })
+      await page.goto('/')
+      await pasteJdAndUpload(page)
+      await next(page)
+      await page.getByRole('button', { name: '분석 시작하기' }).click()
+
+      const popup = await openSentenceWindow(page)
+      await popup.setViewportSize(viewport)
+      await expect(popup).toHaveURL(/\/analysis\/sentence$/)
+      await expect(popup.getByText('채용 공고 · resume-fixture.pdf')).toBeVisible()
+      const editor = popup.getByRole('tabpanel', { name: '문장 카드' })
+      const content = editor.getByLabel('첨삭 내용')
+      const heights = [(await editor.boundingBox())!.height, (await content.boundingBox())!.height]
+      firstHeights ??= heights
+      expect(heights).toEqual(firstHeights)
+
+      const original = popup.getByRole('tabpanel', { name: '내 이력서' })
+      if (phone) {
+        await popup.getByRole('tab', { name: '문장 카드' }).focus()
+        await popup.keyboard.press('ArrowRight')
+        await expect(popup.getByRole('tab', { name: '내 이력서' })).toBeFocused()
+      }
+      await expect(original.locator('mark').first()).toHaveText(edits[0].original)
+      const originalText = original.locator('.sentence-resume__text')
+      await originalText.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      expect(await originalText.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      await original.getByRole('button', { name: '1번 카드로 이동' }).click()
+      await expect(editor.getByRole('heading', { name: `고칠 문장 ${count}개 중 1번` })).toBeFocused()
+
+      const footer = editor.locator('footer')
+      const footerTop = (await footer.boundingBox())!.y
+      const headerTop = (await popup.locator('header').boundingBox())!.y
+      await content.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      expect((await footer.boundingBox())!.y).toBe(footerTop)
+      expect((await popup.locator('header').boundingBox())!.y).toBe(headerTop)
+      expect(await popup.evaluate(() => ({
+        x: document.documentElement.scrollWidth - innerWidth,
+        y: document.documentElement.scrollHeight - innerHeight,
+      }))).toEqual({ x: 0, y: 0 })
+
+      const contrast = await editor.locator('.sentence-editor__chip').evaluate((chip) => {
+        function luminance(color: string) {
+          const rgb = color.match(/[\d.]+/g)!.slice(0, 3).map((value) => Number(value) / 255)
+          return rgb.reduce((sum, value, index) => sum + [0.2126, 0.7152, 0.0722][index]
+            * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4), 0)
+        }
+        const style = getComputedStyle(chip)
+        const colors = [luminance(style.color), luminance(style.backgroundColor)]
+        return (Math.max(...colors) + 0.05) / (Math.min(...colors) + 0.05)
+      })
+      expect(contrast).toBeGreaterThanOrEqual(4.5)
+
+      await editor.getByRole('button', { name: `배포 ${Math.floor(count / 2)}` }).click()
+      await expect(editor.getByText('주요업무 · 배포')).toBeVisible()
+      await editor.getByRole('button', { name: `전체 ${count}` }).click()
+      await editor.getByRole('button', { name: `${count}번 문장`, exact: true }).press('Enter')
+      await expect(editor.getByRole('button', { name: '다음 문장' })).toBeDisabled()
+      await editor.getByRole('button', { name: '이전 문장' }).press('Enter')
+      await editor.getByRole('button', { name: '건너뛰기' }).click()
+      await expect(editor.getByRole('heading', { name: `고칠 문장 ${count}개 중 ${count}번` })).toBeVisible()
+      await editor.getByRole('button', { name: '복사', exact: true }).click()
+      await expect(popup.getByRole('status')).toHaveText('문장을 복사했어요.')
+      expect(await popup.evaluate(() => navigator.clipboard.readText())).toBe(edits.at(-1)?.improved)
+      await editor.getByRole('button', { name: '이 문장 반영' }).click()
+      if (phone) await popup.getByRole('tab', { name: '고친 이력서' }).click()
+      else await popup.getByRole('button', { name: '고친 이력서 보기' }).click()
+      await expect(popup.getByRole('tabpanel', { name: '고친 이력서' })).toContainText(edits.at(-1)!.improved)
+      await popup.getByRole('button', { name: '이력서 전체 복사' }).click()
+      await expect(popup.getByRole('status')).toHaveText('이력서 전체를 복사했어요.')
+      expect(await popup.evaluate(() => navigator.clipboard.readText())).toBe(resumeText.replace(edits.at(-1)!.original, edits.at(-1)!.improved))
+
+      for (const windowPage of [page, popup]) {
+        expect(await windowPage.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })))
+          .toEqual({ local: {}, session: {} })
+      }
+      const closed = popup.waitForEvent('close')
+      await popup.getByRole('button', { name: '창 닫기' }).click()
+      await closed
+    }
+  })
+}
+
+test('TC-07·13 W5 주소를 직접 열면 API 호출 없이 결과 화면으로 안내한다', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/api/')) requests.push(request.url())
+  })
+  await page.goto('/analysis/sentence')
+  await expect(page.getByRole('status')).toHaveText('분석 결과 화면에서 문장 첨삭을 다시 열어 주세요.')
+  expect(requests).toEqual([])
 })
 
 test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다', async ({ page }) => {
@@ -672,8 +792,7 @@ test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 �
   await nextButton.click()
   await page.getByRole('button', { name: '분석 시작하기' }).click()
   await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
-  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
-  await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
+  await openSentenceWindow(page)
 })
 
 test('본문이 짧은 DOCX에서 경고를 표시하고 텍스트로 바꾸면 분석한다', async ({ page }) => {
@@ -691,8 +810,7 @@ test('본문이 짧은 DOCX에서 경고를 표시하고 텍스트로 바꾸면 
   await nextButton.click()
   await page.getByRole('button', { name: '분석 시작하기' }).click()
   await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
-  await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
-  await expect(page.getByRole('heading', { name: '문장 첨삭' })).toBeVisible()
+  await openSentenceWindow(page)
 })
 
 test('짧은 JD에서는 분석 시작 전 업로드와 매칭 요청을 차단한다', async ({ page }) => {
