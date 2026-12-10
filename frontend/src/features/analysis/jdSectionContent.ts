@@ -12,6 +12,27 @@ const requirementLabels: Record<MatchRequirement['status'], string> = {
 
 type SectionItem = { text: string; verdict?: string; evidence?: string[]; advice?: string }
 
+export type MatchCount = { total: number; met?: number }
+
+export function matchResultCounts(match: MatchPreviewResult): Record<'responsibilities' | 'preferred' | 'requirements' | 'tech', MatchCount> {
+  const tech = match.techStack
+  const techTotal = tech ? tech.matched.length + tech.similar.length + tech.missing.length : 0
+  return {
+    responsibilities: match.responsibilities?.length
+      ? { total: match.responsibilities.length, met: match.responsibilities.filter(({ verdict }) => verdict === 'DONE').length }
+      : { total: match.jdSections?.responsibilities?.length ?? 0 },
+    preferred: match.preferred?.length
+      ? { total: match.preferred.length, met: match.preferred.filter(({ verdict }) => verdict === 'MET').length }
+      : { total: match.jdSections?.preferred?.length ?? 0 },
+    requirements: match.requirements?.length
+      ? { total: match.requirements.length, met: match.requirements.filter(({ status }) => status === 'MET').length }
+      : { total: match.jdSections?.requirements?.length ?? 0 },
+    tech: tech && techTotal
+      ? { total: techTotal, met: tech.matched.length }
+      : { total: match.jdSections?.techStack?.length ?? 0 },
+  }
+}
+
 export function jdSectionContent(match: MatchPreviewResult) {
   const sections = match.jdSections
   const basics = sections?.basics

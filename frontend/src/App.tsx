@@ -319,9 +319,13 @@ function AuthenticatedApp() {
           <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep, includeInterview, setIncludeInterview }} />
         </>
       ) : currentView === 'result' ? (
-          <div className="analysis-flow-result">
-            <AnalysisResultView {...{ previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult: () => window.print(), handleNewAnalysis, analysisProgress, handlePrepareInterview: hasResumeSource ? handlePrepareInterview : undefined, resumeText: analysisResult?.resumeText ?? '' }} />
-          </div>
+        <AnalysisResultView
+          {...{ previewResult, sentenceResult, resultRef, handleExportResult, handleNewAnalysis, analysisProgress }}
+          handlePrintResult={() => window.print()}
+          handlePrepareInterview={hasResumeSource ? handlePrepareInterview : undefined}
+          interviewQuestionCount={interviewResult.interviewPreview?.questions.length}
+          resumeText={analysisResult?.resumeText}
+        />
       ) : currentView === 'admin' ? (
         <AiUsageDashboard onGoHome={() => navigate('home')} />
       ) : currentView === 'interview' ? (

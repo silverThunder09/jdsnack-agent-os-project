@@ -6,6 +6,8 @@
 
 W4의 `match.result` 필드와 구 응답 호환 규칙은 [완료된 #329 API 계약](../../archive/specs/2026-12-08-issue-329/api-spec.md)을 따릅니다. 탭에 표시할 필드와 대체 표시는 [W4 UI 계약](ui-spec.md#w4-분석-결과)에 둡니다.
 
+W4는 기존 `POST /api/analysis`의 작업별 `result`와 `error`를 읽습니다. 성공한 작업의 결과만 Markdown과 인쇄에 사용합니다. 첨삭과 면접 질문 개수는 받은 `sentence.result.edits`와 면접 예상 질문 응답의 `questions`에서 각각 구합니다.
+
 ## 공고 가져오기 응답 확장
 
 `POST /api/jd/fetch` 성공 응답의 `data.sectionCounts`에 `{ responsibilities, requirements, preferred, techStack }`를 추가합니다. 각 값은 최종 `jdText`를 #329의 제목 규칙으로 나눈 항목 수입니다. 중복을 제거한 뒤 섹션별 최대 10개이며 찾지 못한 섹션은 0입니다. HTML과 OCR 응답에 같은 규칙을 적용하고 개수 산출에는 AI를 호출하지 않습니다. 기존 요청 형식과 가져오기 실패 처리를 유지합니다. W3는 이 응답이 오면 별도 분석 요청 없이 개수를 표시하며, 구 응답에서 필드가 생략되면 개수 영역을 숨깁니다. 이후 분석에서 AI가 섹션을 보완하면 W4는 분석 응답의 값을 사용합니다.
