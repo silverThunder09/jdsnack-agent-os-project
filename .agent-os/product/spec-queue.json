@@ -199,11 +199,22 @@
       "slug": "issue-329",
       "title": "[Feature] JD 적합도를 주요업무 중심 매칭으로 개편",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-08-issue-329",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-08-issue-329",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 329
+    },
+    {
+      "id": "issue-330",
+      "slug": "issue-330",
+      "title": "[Feature] 전체 화면 디자인 개편 (데스크톱·폰, 관리자 포함)",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/2026-12-08-issue-330-montage-redesign",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 330
     }
   ]
 }

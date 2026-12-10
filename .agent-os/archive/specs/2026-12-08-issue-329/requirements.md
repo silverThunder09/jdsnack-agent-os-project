@@ -36,7 +36,7 @@ JD 본문을 주요업무, 자격요건(필수), 우대사항, 기술 스택, �
 
 - 새 필드는 기존 `match.result` 필드에 추가합니다. 기존 필드(`matchingScore`, `summary`, `strengths`, `gaps`, `suggestions`, 키워드 3종)는 유지합니다.
 - 새 필드가 없는 이전 분석 이력(구 응답 포맷)도 소유자가 목록·상세·내보내기를 오류 없이 열 수 있습니다. 저장 데이터는 변환·백필하지 않습니다.
-- 이력서 본문과 인용은 서버 DB에 저장하지 않습니다([#251](https://github.com/silverThunder09/jdsnack-agent-os-project/pull/251) 무저장 전환, [DECISION-011](../../product/decisions.md) 유지). AI 호출 로그는 기존처럼 숫자·식별 메타데이터만 기록합니다.
+- 이력서 본문과 인용은 서버 DB에 저장하지 않습니다([#251](https://github.com/silverThunder09/jdsnack-agent-os-project/pull/251) 무저장 전환, [DECISION-011](../../../product/decisions.md) 유지). AI 호출 로그는 기존처럼 숫자·식별 메타데이터만 기록합니다.
 - 기본 `test`·CI·Compose smoke가 쓰는 fixture 모드도 새 필드를 결정적으로 반환합니다.
 
-분석 제출·한도·부분 실패·이력 API의 공통 규칙은 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)이 정본입니다. 문장 첨삭, JD 수집(`/api/jd/fetch`) 추출 방식, 모의 면접과 화면 전면 개편은 범위에서 제외합니다.
+분석 제출·한도·부분 실패·이력 API의 공통 규칙은 [분석 API 계약](../../../../docs/architecture/analysis-api-spec.md)이 정본입니다. 문장 첨삭, JD 수집(`/api/jd/fetch`) 추출 방식, 모의 면접과 화면 전면 개편은 범위에서 제외합니다.

@@ -12,7 +12,9 @@
 | REQ-06 | AC-07 | TC-07 | ui-spec.md | T4 |
 | REQ-06 | AC-13 | TC-13 | ui-spec.md | T4 |
 | REQ-07 | AC-08 | TC-08 | ui-spec.md, api-spec.md | T5 |
+| REQ-07 | AC-13 | TC-13 | ui-spec.md, api-spec.md | T5 |
 | REQ-08 | AC-09 | TC-09 | ui-spec.md, api-spec.md | T5 |
+| REQ-08 | AC-13 | TC-13 | ui-spec.md, api-spec.md | T5 |
 | REQ-09 | AC-10 | TC-10 | ui-spec.md | T1~T6 |
 | REQ-09 | AC-11 | TC-11 | ui-spec.md | T1~T6 |
 | REQ-10 | AC-12 | TC-12 | ui-spec.md | T1, T6 |
