@@ -230,7 +230,7 @@ export function AnalysisInputView({
                 </li>
               </ul>
               <p className="field-help">분석에는 30초쯤 걸려요. 분석 1회가 차감돼요.</p>
-              {includeInterview && <p className="field-help">분석 뒤에 질문을 생성해요. 모의 면접에서 확인할 수 있어요.</p>}
+              {includeInterview && <p className="field-help">분석 뒤에 질문을 생성해요. 분석 결과에서 확인할 수 있어요.</p>}
             </>
           )}
           {formError && <p className="form-error" role="alert">{formError}</p>}

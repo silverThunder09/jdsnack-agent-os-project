@@ -9,8 +9,7 @@
   border: 0;
 }
 
-.home-shell,
-.interview-shell {
+.home-shell {
   display: grid;
   gap: 1.5rem;
 }
@@ -20,10 +19,7 @@
 .results-card,
 .preview-panel,
 .summary-card,
-.detail-card,
-.context-note,
-.strategy-card,
-.question-card {
+.detail-card {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -75,8 +71,7 @@
   line-height: 1.7;
 }
 
-.analysis-grid,
-.interview-layout {
+.analysis-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.04fr) minmax(320px, 0.96fr);
   gap: 1.5rem;
@@ -123,19 +118,14 @@
 }
 
 .section-title-row h2,
-.context-note h3,
-.detail-card h3,
-.question-card h3 {
+.detail-card h3 {
   margin: 0;
   color: var(--primary);
 }
 
 .section-title-row span,
-.context-note ul,
 .detail-card ul,
-.question-card p,
 .summary-card p,
-.strategy-card,
 .resume-helper,
 .resume-output {
   color: var(--muted);
@@ -167,8 +157,7 @@
 }
 
 .resume-input-group,
-.jd-input-group,
-.interview-form {
+.jd-input-group {
   display: grid;
   gap: 0.85rem;
 }
@@ -675,33 +664,6 @@
   font-size: 0.82rem;
 }
 
-.context-note,
-.strategy-card {
-  padding: 1rem 1.1rem;
-}
-
-.question-grid {
-  display: grid;
-  gap: 0.9rem;
-  margin-top: 1rem;
-}
-
-.question-card {
-  padding: 1rem 1.1rem;
-}
-
-.question-card span {
-  color: var(--primary);
-  font-size: 0.82rem;
-  font-weight: 900;
-}
-
-.question-card__evidence {
-  padding: 0.5rem 0.7rem;
-  border-left: 3px solid var(--primary);
-  background: rgba(0, 0, 0, 0.03);
-}
-
 @keyframes loading-slide {
   0% {
     transform: translateX(-120%);
@@ -722,7 +684,6 @@
 
 @media (max-width: 1180px) {
   .analysis-grid,
-  .interview-layout,
   .workspace-card__body,
   .detail-list-grid,
   .detail-list-grid--triple,

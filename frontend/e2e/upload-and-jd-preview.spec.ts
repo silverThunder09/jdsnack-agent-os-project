@@ -845,11 +845,106 @@ test('분석 후 모의 면접 목적지에서 질문을 생성한다', async ({
   await page.getByLabel('대상 직무').fill('백엔드 개발자')
   await page.getByRole('button', { name: '면접 질문 생성' }).click()
 
-  await expect(page.getByText('Spring Boot API 설계 경험을 설명해 주세요.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Spring Boot API 설계 경험을 설명해 주세요.' })).toBeVisible()
   await expect(
     page.getByText('기술 질문은 의사결정 근거와 검증 방법 중심으로 답변하세요.'),
   ).toBeVisible()
 })
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 375, height: 667 }]) {
+  test(`TC-08~11·13 예상 질문과 모의 면접 ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await mockFixtureFlow(page, ['Kubernetes'], assessments)
+    const questions = [
+      { question: '보안 점검을 어떻게 시작하겠어요?', evidence: { type: 'GAP', text: '보안 점검' } },
+      { question: 'REST API의 운영 경험을 설명해 주세요.', evidence: { type: 'RESUME', text: 'REST API를 운영했습니다.' } },
+      ...Array.from({ length: 10 }, (_, index) => ({ question: `질문 ${index + 3}: 배포 검증 경험을 설명해 주세요.` })),
+    ].map((question) => ({ ...question, category: 'technical', keypoints: '상황과 본인의 역할을 구체적으로 말하세요.' }))
+    await page.route('**/api/interview/preview', (route) => route.fulfill({ json: {
+      success: true, data: { questions, summary: '질문을 만들었어요.', strategy: '구체적인 경험을 설명하세요.' },
+    } }))
+    await page.route('**/api/interview/feedback', async (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({ question: questions[1].question, answer: '운영 지표를 확인했습니다.', jdText })
+      await route.fulfill({ json: { success: true, data: { good: '역할을 짚었어요.', add: '어떤 지표였는지 추가해 보세요.', caution: '개인 기여를 구분해 보세요.' } } })
+    })
+
+    await page.goto('/')
+    const storage = () => page.evaluate(() => [{ ...localStorage }, { ...sessionStorage }])
+    const beforeStorage = await storage()
+    await pasteJdAndUpload(page)
+    await next(page)
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
+    await page.getByRole('button', { name: '면접 예상 질문' }).click()
+    const dialog = page.getByRole('dialog', { name: '면접 예상 질문' })
+    const start = dialog.getByRole('button', { name: '이 질문으로 모의 면접 하기' })
+    const close = dialog.getByRole('button', { name: '닫기', exact: true }).first()
+    await expect(start).toBeEnabled()
+    await expect(close).toBeFocused()
+    const dialogBox = await dialog.boundingBox()
+    expect(dialogBox).not.toBeNull()
+    if (viewport.width < 640) {
+      expect(dialogBox!.y + dialogBox!.height).toBeCloseTo(viewport.height, 0)
+      expect(dialogBox!.height).toBeLessThanOrEqual(viewport.height * 0.92 + 1)
+    } else {
+      expect(dialogBox!.x + dialogBox!.width / 2).toBeCloseTo(viewport.width / 2, 0)
+    }
+    await page.keyboard.press('Shift+Tab')
+    await expect(start).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(close).toBeFocused()
+    expect(await close.evaluate((button) => getComputedStyle(button).outlineStyle)).toBe('solid')
+    const footerBeforeScroll = await start.boundingBox()
+    expect(await dialog.locator('.interview-dialog__body').evaluate((body) => {
+      body.scrollTop = body.scrollHeight
+      return body.scrollTop
+    })).toBeGreaterThan(0)
+    expect(await start.boundingBox()).toEqual(footerBeforeScroll)
+    await page.keyboard.press('Escape')
+    const trigger = page.getByRole('button', { name: '면접 예상 질문 12개' })
+    await expect(trigger).toBeFocused()
+    await trigger.press('Enter')
+    await dialog.getByRole('button', { name: '약점 확인 1' }).click()
+    await expect(dialog.getByText('보안 점검', { exact: false }).last()).toBeVisible()
+    await dialog.getByRole('button', { name: '강점 확인 1' }).click()
+    await dialog.getByText('답변 포인트', { exact: true }).press('Enter')
+    await expect(dialog.getByText('상황과 본인의 역할을 구체적으로 말하세요.')).toBeVisible()
+    await start.press('Enter')
+
+    const practice = page.getByRole('region', { name: '모의 면접 화면' })
+    await expect(practice.getByRole('heading', { name: questions[1].question })).toBeFocused()
+    expect(await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0])
+    const answer = practice.getByRole('textbox', { name: '내 답변' })
+    const send = practice.getByRole('button', { name: '피드백 받기' })
+    await answer.fill('가'.repeat(1_001))
+    await expect(send).toBeDisabled()
+    await answer.fill('운영 지표를 확인했습니다.')
+    await send.press('Enter')
+    await expect(practice.getByRole('heading', { name: '피드백' })).toBeFocused()
+    await expect(practice.getByText('좋아요')).toBeInViewport({ ratio: 1 })
+    await expect(practice.getByText('역할을 짚었어요.')).toBeInViewport({ ratio: 1 })
+    await expect(practice.getByText('1개 답함')).toBeVisible()
+    const contrasts = await practice.locator('.interview-practice__feedback dl > div').evaluateAll((cards) => {
+      const luminance = (color: string) => {
+        const rgb = color.startsWith('color(srgb')
+          ? color.match(/[\d.]+/g)!.slice(0, 3).map(Number)
+          : color.match(/[\d.]+/g)!.slice(0, 3).map((value) => Number(value) / 255)
+        const linear = rgb.map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+        return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+      }
+      return cards.map((card) => {
+        const style = getComputedStyle(card)
+        return (luminance(style.backgroundColor) + 0.05) / (luminance(style.color) + 0.05)
+      })
+    })
+    expect(contrasts).toHaveLength(3)
+    for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5)
+    await practice.getByRole('button', { name: '다시 답하기' }).press('Enter')
+    await expect(answer).toHaveFocus()
+    await expect(answer).toHaveValue('운영 지표를 확인했습니다.')
+    expect(await storage()).toEqual(beforeStorage)
+  })
+}
 
 for (const withCounts of [true, false]) {
   test(`TC-05 공고 응답의 개수 지원 여부(${withCounts})와 관계없이 분석으로 이어진다`, async ({ page }) => {

@@ -163,7 +163,7 @@ export function AnalysisResultView({
                 <span id={`${viewId}-sentence-window`} hidden>새 창에서 열립니다.</span>
               </>}
               {sentence && <p className="result-next__note">새 창에서 이력서와 나란히 열려요 · 고칠 문장 {sentence.edits.length}개</p>}
-              {handlePrepareInterview && !pending && <button type="button" className="ghost-button" onClick={handlePrepareInterview}>
+              {handlePrepareInterview && !pending && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={handlePrepareInterview}>
                 {interviewQuestionCount === undefined ? '면접 예상 질문' : `면접 예상 질문 ${interviewQuestionCount}개`}
               </button>}
             </div>

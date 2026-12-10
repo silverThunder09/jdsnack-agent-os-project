@@ -35,7 +35,7 @@ flowchart LR
   CoverLetter --> Gemini
   Analysis -->|"JD 적합도 결과: 공고 섹션 · 판정과 인용 · 경력 비교 · 기술 스택 · Gap · 누락 키워드"| Frontend
   Frontend -->|"동일 출처 창 메시지: 이력서 원문 · 첨삭 목록 · 표시 이름"| SentenceWorkspace["문장 첨삭 새 창 · 메모리에서 반영과 복사"]
-  Frontend -->|"모의 면접: 이력서 · JD · 선택적 분석 근거"| Preview
+  Frontend -->|"예상 질문: 이력서 · JD · 분석 근거 / 피드백: 질문 · 답변 · 이력서 · JD"| Preview
   Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC\nimage OCR"]
   Jd -->|"최종 공고 본문 · 제목 기준 섹션별 개수"| Frontend
   Analysis --> Gemini["Gemini provider\nserver-side only"]
@@ -91,5 +91,5 @@ flowchart LR
 - Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
-- 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 모의 면접 요청으로 이어집니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
+- 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨우고, 디스패처는 한 번에 하나의 `loop:queued` 작업 항목만 만듭니다. Codex 실행(Spec 승격·티켓·버그)은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.

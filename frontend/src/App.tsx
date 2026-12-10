@@ -13,7 +13,8 @@ import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { SentenceWorkspace } from './features/analysis/SentenceWorkspace'
 import { SENTENCE_WORKSPACE_PATH } from './features/analysis/sentenceWorkspaceTransfer'
-import { InterviewWorkspace } from './features/analysis/InterviewWorkspace'
+import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
+import { InterviewQuestionsDialog } from './features/analysis/InterviewQuestionsDialog'
 import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
@@ -30,7 +31,7 @@ import {
 } from './features/analysis/analysisUtils'
 import { ANALYSIS_FEATURE_TASK_KEYS, type AnalysisTaskKey } from './features/analysis/analysisProgressState'
 import { quotaExceededMessage } from './features/analysis/quotaMessage'
-import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, ResultState } from './types/diagnosis'
+import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, InterviewPreviewRequest, ResultState } from './types/diagnosis'
 import './App.css'
 
 const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
@@ -81,6 +82,9 @@ function AuthenticatedApp() {
   const [isDragging, setIsDragging] = useState(false)
   const [formError, setFormError] = useState('')
   const [jobTitle, setJobTitle] = useState('')
+  const [interviewDialogOpen, setInterviewDialogOpen] = useState(false)
+  const [practiceStart, setPracticeStart] = useState(0)
+  const [analysisResumeType, setAnalysisResumeType] = useState<InterviewPreviewRequest['resumeSource']['type']>('TEXT')
   const resultRef = useRef<HTMLElement>(null)
 
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
@@ -97,6 +101,8 @@ function AuthenticatedApp() {
   const trimmedJd = jdText.trim()
   const hasResumeSource = Boolean(analysisResult?.resumeText)
   const interviewAnalysisContext = getInterviewContext(analysisResult?.match)
+  const interviewDuties = analysisResult?.match?.result?.responsibilities
+  const interviewPreview = interviewResult.interviewPreview
   const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
     const task = analysisProgress.tasks[key]
     if (task?.status === 'failed' || task?.status === 'skipped') {
@@ -127,6 +133,7 @@ function AuthenticatedApp() {
       || (view === 'interview' && !hasResumeSource)
     const nextView = needsAnalysis ? 'home' : view
     setNavigationMessage(needsAnalysis ? '먼저 새 분석을 시작해 주세요.' : '')
+    setInterviewDialogOpen(false)
     setCurrentView(nextView)
     syncViewPath(nextView)
     if (nextView === 'history') void loadHistories()
@@ -239,12 +246,15 @@ function AuthenticatedApp() {
     setFormError('')
     analysisRunStarted.current = true
     resetInterviewResult()
+    setPracticeStart(0)
+    setJobTitle('')
     setAnalysisResult(null)
     setAnalysisLabels({
       jobTitle: jdFetchState.result?.title || '채용 공고',
       resumeName: resumeInputTab === 'file' ? resumeFile?.name || '내 이력서' : '직접 입력한 이력서',
     })
     setAnalysisJdText(trimmedJd)
+    setAnalysisResumeType(resumeInputTab === 'file' ? 'FILE' : 'TEXT')
     const runId = startAnalysisProgress()
     setNavigationMessage('')
     setCurrentView('result')
@@ -301,17 +311,25 @@ function AuthenticatedApp() {
     resetAnalysisProgress()
   }
 
-  const handleInterviewSubmit = async () => {
-    const resumeSource = analysisResult?.resumeText ?? ''
-    await submitInterview({
-      resumeSource: { type: 'FILE', value: resumeSource },
-      jobTitle: jobTitle.trim(),
+  const handleInterviewSubmit = () => {
+    if (!analysisResult?.resumeText || isInterviewSubmitting) return
+    void submitInterview({
+      resumeSource: { type: analysisResumeType, value: analysisResult.resumeText },
+      jobTitle: jobTitle.trim() || (analysisLabels.jobTitle === '채용 공고' ? undefined : analysisLabels.jobTitle),
       jdText: analysisJdText,
       ...(interviewAnalysisContext ? { analysisContext: interviewAnalysisContext } : {}),
     })
   }
 
-  const handlePrepareInterview = () => navigate('interview')
+  const handlePrepareInterview = () => {
+    setInterviewDialogOpen(true)
+    if (interviewResult.status === 'idle') handleInterviewSubmit()
+  }
+
+  const handleStartPractice = (questionIndex: number) => {
+    setPracticeStart(questionIndex)
+    navigate('interview')
+  }
 
   return (
     <AppShell
@@ -326,18 +344,27 @@ function AuthenticatedApp() {
           <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep, includeInterview, setIncludeInterview }} />
         </>
       ) : currentView === 'result' ? (
-        <AnalysisResultView
-          {...{ previewResult, sentenceResult, resultRef, handleExportResult, handleNewAnalysis, analysisProgress }}
-          handlePrintResult={() => window.print()}
-          handlePrepareInterview={hasResumeSource ? handlePrepareInterview : undefined}
-          interviewQuestionCount={interviewResult.interviewPreview?.questions.length}
-          resumeText={analysisResult?.resumeText}
-          analysisLabels={analysisLabels}
-        />
+        <>
+          <AnalysisResultView
+            {...{ previewResult, sentenceResult, resultRef, handleExportResult, handleNewAnalysis, analysisProgress }}
+            handlePrintResult={() => window.print()}
+            handlePrepareInterview={hasResumeSource ? handlePrepareInterview : undefined}
+            interviewQuestionCount={interviewPreview?.questions.length}
+            resumeText={analysisResult?.resumeText}
+            analysisLabels={analysisLabels}
+          />
+          {interviewDialogOpen && <InterviewQuestionsDialog result={interviewResult} duties={interviewDuties}
+            onClose={() => setInterviewDialogOpen(false)} onGenerate={handleInterviewSubmit} onPractice={handleStartPractice} />}
+        </>
       ) : currentView === 'admin' ? (
         <AiUsageDashboard onGoHome={() => navigate('home')} />
       ) : currentView === 'interview' ? (
-        <InterviewWorkspace {...{ jobTitle, setJobTitle, hasResumeSource, trimmedJd: analysisJdText, analysisContext: interviewAnalysisContext, isInterviewSubmitting, handleInterviewSubmit, interviewResult }} />
+        interviewPreview?.questions.length && analysisResult?.resumeText
+          ? <InterviewWorkspace preview={interviewPreview} initialIndex={practiceStart}
+            jobTitle={analysisLabels.jobTitle === '채용 공고' ? jobTitle.trim() : analysisLabels.jobTitle}
+            resumeText={analysisResult.resumeText} jdText={analysisJdText} duties={interviewDuties} />
+          : <InterviewPreparation jobTitle={jobTitle} setJobTitle={setJobTitle} analysisContext={interviewAnalysisContext}
+            onGenerate={handleInterviewSubmit} result={interviewResult} />
       ) : (
         <AnalysisHistoryView
           histories={histories}
