@@ -91,3 +91,14 @@
 | TC-10·11·12·14 브라우저 | W10의 1280×800·390×844·375×667 시나리오를 추가했습니다. 관리자 7건과 전체 44건은 수집됐지만 Playwright가 Windows 워커를 만들지 못해 `spawn EPERM`으로 종료됐습니다. 별도 Chromium 연결도 실패해 브라우저에서 실제 배치와 대비를 확인하지 못했습니다. |
 | 런타임 | Compose 구문 검사는 통과했습니다. `docker compose -f compose.local.yaml up -d --build`와 `ps`는 Docker Desktop 파이프 접근 거부로 실패했습니다. `scripts/smoke-test.sh`는 Git Bash의 Windows 파이프 오류로 시작되지 않았습니다. 별도로 Spring Boot fixture JAR과 Vite 프록시에서 health 200 및 관리자 목록·상세·로그 필터의 401·403을 확인했습니다. |
 | 문서 | Python 문서·루프 검사와 `git diff --check`를 실행했습니다. `scripts/docs-harness.sh`는 Git Bash 시작 오류를 재현했습니다. |
+
+## W6·W7 시안 A 개편 검증 기록 (#461, ADR-035)
+
+| 범위 | 실행 경로와 결과 |
+|---|---|
+| TC-08 · W6 기능 | `App.test.tsx`에서 세그먼트 필터 개수와 목록, 상태 한 줄, 근거 표시, 행 펼침(`aria-expanded`)과 답변 포인트, `n번부터 연습 시작`·`이 질문부터 연습`, Tab·Shift+Tab·Esc와 포커스 복귀를 검증했습니다. |
+| TC-09·13 · W7 기능 | `InterviewWorkspace.test.tsx`에서 `질문 목록` 열고 닫기(Esc 포커스 복귀 포함), 진행 수, 1,000자 경계, 실패 후 재시도, 지연된 피드백, 다시 답하기, 답변 포인트 보기, 저장소 미기록을 검증했습니다. |
+| Vitest·lint·빌드 | `npm test` 전체 17개 파일 119건, `npm run lint`, `npm run build`가 통과했습니다. |
+| TC-08~11·13 · 브라우저 | `upload-and-jd-preview.spec.ts`의 1280×800·390×844·375×667 시나리오와 `분석 후 모의 면접 목적지` 시나리오 4건이 통과했습니다. 기존 `toHaveFocus` 사용으로 실패하던 단언을 `toBeFocused`로 고쳤습니다. 같은 파일의 W4 판정·W5 패널·TC-05 저장 옵션 5건은 변경 전 main에서도 실패했고 이번 범위 밖입니다. |
+| TC-11 · 대비 | 피드백 줄은 본문색(#171719)과 바탕(#f7f7f8)이라 대비 4.5:1 이상을 Playwright 계산으로 확인했습니다. 상태 글자 `이력서에 근거 없음`은 #8f5300(흰 바탕 6.2:1)입니다. |
+| 런타임 | 클라우드 실행 환경에 Docker 데몬이 없어 Compose 재빌드와 `scripts/smoke-test.sh`는 실행하지 못했습니다. API·백엔드 변경은 없습니다. |

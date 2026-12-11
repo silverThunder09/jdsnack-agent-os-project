@@ -19,3 +19,7 @@ export function interviewQuestionEvidence(question: InterviewQuestion, duties: M
   const labels = { GAP: 'Gap 근거', MISSING_KEYWORD: '누락 키워드', RESUME: '이력서 근거' }
   return { label: labels[evidence.type], text: evidence.text }
 }
+
+export function interviewKindLabel(kind: string) {
+  return kind === 'weakness' ? '이력서에 근거 없음' : '이력서에 있음'
+}
