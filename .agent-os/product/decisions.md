@@ -229,3 +229,9 @@
 - 결정: README는 처음 보는 사람 기준으로 기능·아키텍처·에이전트 개발 방식을 보여 주고, API·환경 변수·자동화 세부는 `docs/development.md`로 옮깁니다.
 - 상태: `accepted` (개발자 결정, 2026-12-10 Issue #454)
 - 상세: [adr-034-portfolio-readme](../adr/adr-034-portfolio-readme.md)
+
+## ADR-035 면접 화면은 조용한 목록·한 질문 집중
+
+- 결정: W6 팝업은 선으로 나눈 질문 목록과 펼침형 답변 포인트, W7은 가운데 한 열에서 질문 하나에 집중하고 피드백은 색 배경 없이 `잘한 점`·`보탤 점`·`조심할 점`으로 표시합니다.
+- 상태: `accepted` (개발자 결정, 2026-12-11 Issue #461)
+- 상세: [adr-035-interview-screen-quiet-list](../adr/adr-035-interview-screen-quiet-list.md)
