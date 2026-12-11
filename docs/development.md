@@ -9,7 +9,7 @@ README에서 옮긴 개발·운영 세부 정보입니다. 처음 보는 사람�
 - 기존 기록: `GET /api/analysis-histories`, `GET`/`DELETE /api/analysis-histories/{historyId}` (쓰기 API는 410)
 - JD 수집: `POST /api/jd/fetch`
 - 개별 미리보기: `POST /api/diagnose`, `/api/diagnose/file`, `/api/match/preview`, `/api/ats/preview`, `/api/sentence/preview`, `/api/interview/preview`
-- 관리자(`ADMIN` 역할 전용): `GET /api/admin/ai-usage/summary`, `/daily`, `/calls`
+- 관리자(`ADMIN` 역할 전용): `GET /api/admin/ai-usage/summary`, `/daily`, `/calls`, `/users`, `/users/{userRef}`
 
 요청·응답 계약은 [분석 API 계약](architecture/analysis-api-spec.md), [면접 API 계약](architecture/interview-api-spec.md)과 활성 spec의 `api-spec.md`를 따릅니다.
 
