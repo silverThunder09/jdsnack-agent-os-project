@@ -27,6 +27,7 @@ documents:
     - .agent-os/adr/adr-031-jd-fit-by-main-duties.md
     - .agent-os/adr/adr-032-admin-search-by-user-code.md
     - .agent-os/adr/adr-033-self-review-without-fix-round.md
+    - .agent-os/adr/adr-034-portfolio-readme.md
   harness:
     - .agent-os/standards/codex-harness.md
     - .agent-os/standards/doc-lifecycle.md
