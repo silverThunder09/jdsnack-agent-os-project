@@ -24,7 +24,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = "jdsnack.ai.usage.daily-limit=1")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
+        "jdsnack.ai.usage.daily-limit=1", "JDSNACK_AI_USAGE_JD_OCR_DAILY_LIMIT=2"
+})
 /** H2/Flyway-backed contract tests for the AI usage quota repository and service. */
 class AiUsageQuotaRepositoryTest {
     private static final LocalDate USAGE_DATE = LocalDate.of(2026, 9, 16);
@@ -67,7 +69,7 @@ class AiUsageQuotaRepositoryTest {
         }
     }
     @ParameterizedTest
-    @CsvSource({"ANALYSIS,0", "ANALYSIS,2", "INTERVIEW,0", "INTERVIEW,2"})
+    @CsvSource({"ANALYSIS,0", "ANALYSIS,2", "INTERVIEW,0", "INTERVIEW,2", "JD_OCR,0", "JD_OCR,2"})
     @DisplayName("AC-04 TC-07: 동시 요청은 처음이거나 잔여 1회일 때 상한까지 정확히 예약한다")
     void concurrentReservationsForOneUserNeverExceedTheDailyLimit(AiQuotaType type, int priorReservations) throws Exception {
         String userId = createUser();
@@ -77,7 +79,11 @@ class AiUsageQuotaRepositoryTest {
         CountDownLatch ready = new CountDownLatch(workerCount);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<AiUsageReservation>> futures = new ArrayList<>();
-        String endpoint = type == AiQuotaType.INTERVIEW ? "/api/interview/preview" : "/api/analysis";
+        String endpoint = switch (type) {
+            case ANALYSIS -> "/api/analysis";
+            case INTERVIEW -> "/api/interview/preview";
+            case JD_OCR -> "/api/jd/fetch";
+        };
         try {
             for (int index = 0; index < priorReservations; index++) {
                 assertThat(repository.consume(userId, USAGE_DATE, type, dailyLimit, endpoint, 60L, RESET_AT).reserved()).isTrue();
@@ -138,9 +144,9 @@ class AiUsageQuotaRepositoryTest {
         String anotherUser = createUser();
         try {
             Instant midnight = RESET_AT.toInstant();
-            var beforeReset = new AiUsageQuotaService(repository, 1, 1,
+            var beforeReset = new AiUsageQuotaService(repository, 1, 1, 1,
                     Clock.fixed(midnight.minusMillis(500), ZoneOffset.UTC));
-            var afterReset = new AiUsageQuotaService(repository, 1, 1, Clock.fixed(midnight, ZoneOffset.UTC));
+            var afterReset = new AiUsageQuotaService(repository, 1, 1, 1, Clock.fixed(midnight, ZoneOffset.UTC));
             reserve(beforeReset, type, userId);
             reserve(beforeReset, type, anotherUser);
             assertThatThrownBy(() -> reserve(beforeReset, type, userId))
@@ -188,11 +194,35 @@ class AiUsageQuotaRepositoryTest {
         }
     }
 
+    @Test
+    @DisplayName("AC-04 TC-07: OCR 설정값은 별도 카운터에 적용된다")
+    void ocrUsesItsConfiguredLimitIndependently() {
+        String userId = createUser();
+        try {
+            service.reserveJdOcr(userId);
+            service.reserveJdOcr(userId);
+            assertThatThrownBy(() -> service.reserveJdOcr(userId))
+                    .isInstanceOfSatisfying(AiQuotaExceededException.class, error ->
+                            assertThat(error.toDetail().metadata())
+                                    .containsEntry("quotaType", "JD_OCR")
+                                    .containsEntry("limit", 2)
+                                    .containsEntry("remaining", 0));
+            service.reserveAnalysis(userId, "/api/analysis");
+            service.reserveInterview(userId, "/api/interview/preview");
+            assertThat(jdbcTemplate.query("""
+                    SELECT quota_type, used_count FROM ai_usage_quota WHERE user_id = ?
+                    """, (row, index) -> Map.entry(row.getString("quota_type"), row.getInt("used_count")), userId))
+                    .containsExactlyInAnyOrder(Map.entry("JD_OCR", 2), Map.entry("ANALYSIS", 1), Map.entry("INTERVIEW", 1));
+        } finally {
+            deleteUser(userId);
+        }
+    }
+
     private void reserve(AiUsageQuotaService quotaService, AiQuotaType type, String userId) {
-        if (type == AiQuotaType.ANALYSIS) {
-            quotaService.reserveAnalysis(userId, "/api/analysis");
-        } else {
-            quotaService.reserveInterview(userId, "/api/interview/feedback");
+        switch (type) {
+            case ANALYSIS -> quotaService.reserveAnalysis(userId, "/api/analysis");
+            case INTERVIEW -> quotaService.reserveInterview(userId, "/api/interview/feedback");
+            case JD_OCR -> quotaService.reserveJdOcr(userId);
         }
     }
 

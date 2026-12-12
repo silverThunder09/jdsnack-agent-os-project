@@ -16,20 +16,23 @@ public class AiUsageQuotaService {
     private final AiUsageQuotaRepository repository;
     private final int analysisDailyLimit;
     private final int interviewDailyLimit;
+    private final int jdOcrDailyLimit;
     private final Clock clock;
 
     @Autowired
     public AiUsageQuotaService(AiUsageQuotaRepository repository,
                                @Value("${jdsnack.ai.usage.daily-limit}") int analysisDailyLimit,
-                               @Value("${jdsnack.ai.usage.interview-daily-limit}") int interviewDailyLimit) {
-        this(repository, analysisDailyLimit, interviewDailyLimit, Clock.systemUTC());
+                               @Value("${jdsnack.ai.usage.interview-daily-limit}") int interviewDailyLimit,
+                               @Value("${jdsnack.ai.usage.jd-ocr-daily-limit}") int jdOcrDailyLimit) {
+        this(repository, analysisDailyLimit, interviewDailyLimit, jdOcrDailyLimit, Clock.systemUTC());
     }
 
     AiUsageQuotaService(AiUsageQuotaRepository repository, int analysisDailyLimit, int interviewDailyLimit,
-                        Clock clock) {
+                        int jdOcrDailyLimit, Clock clock) {
         this.repository = repository;
         this.analysisDailyLimit = analysisDailyLimit;
         this.interviewDailyLimit = interviewDailyLimit;
+        this.jdOcrDailyLimit = jdOcrDailyLimit;
         this.clock = clock;
     }
 
@@ -39,6 +42,10 @@ public class AiUsageQuotaService {
 
     public void reserveInterview(String userId, String endpoint) {
         reserve(userId, endpoint, AiQuotaType.INTERVIEW, interviewDailyLimit);
+    }
+
+    public void reserveJdOcr(String userId) {
+        reserve(userId, "/api/jd/fetch", AiQuotaType.JD_OCR, jdOcrDailyLimit);
     }
 
     private void reserve(String userId, String endpoint, AiQuotaType quotaType, int dailyLimit) {

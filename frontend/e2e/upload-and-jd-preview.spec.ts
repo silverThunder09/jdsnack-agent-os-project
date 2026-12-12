@@ -1084,6 +1084,46 @@ test('JD 링크 실패 후 직접 붙여넣기로 복구한다', async ({ page }
   await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
 })
 
+test.describe('공고 이미지 읽기 한도', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test('AC-03 / TC-06 OCR 초과 뒤 링크를 유지하고 붙여넣기로 분석한다', async ({ page }) => {
+    await mockFixtureFlow(page)
+    await page.route('**/api/jd/fetch', (route) => route.fulfill({
+      status: 429,
+      json: {
+        success: false,
+        error: {
+          code: 'AI_QUOTA_EXCEEDED',
+          message: '공통 한도 오류',
+          metadata: { quotaType: 'JD_OCR', limit: 7, remaining: 0, resetAt: '2030-01-02T00:00:00+09:00' },
+        },
+      },
+    }))
+    await page.goto('/')
+    const imageUrl = 'https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123'
+    const link = page.getByLabel('공고 주소')
+    await link.fill(imageUrl)
+    await page.getByRole('button', { name: '불러오기' }).click()
+
+    const notice = page.getByRole('alert')
+    await expect(notice).toContainText('오늘 공고 이미지 읽기 한도를 모두 썼어요.')
+    await expect(notice).toContainText('남은 횟수 0/7회.')
+    await expect(notice).toContainText(/2030\. 1\. 2\. 오전 12:00 \(한국 시간\)/)
+    await expect(link).toHaveValue(imageUrl)
+
+    await page.getByRole('button', { name: '본문 직접 붙여넣기로 전환' }).click()
+    const jdInput = page.getByLabel('공고 내용')
+    await expect(jdInput).toBeFocused()
+    await jdInput.fill(jdText)
+    await next(page)
+    await page.locator('#resume-file').setInputFiles(fixturePdf)
+    await next(page)
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
+    await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
+  })
+})
+
 test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스트 이력서를 한 번 제출한다', async ({ page }) => {
   await mockFixtureFlow(page)
   const analysisRequests: unknown[] = []

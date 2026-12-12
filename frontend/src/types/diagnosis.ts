@@ -265,7 +265,7 @@ export interface ApiError {
   code: ApiErrorCode
   message: string
   metadata?: {
-    quotaType?: 'ANALYSIS' | 'INTERVIEW'
+    quotaType?: 'ANALYSIS' | 'INTERVIEW' | 'JD_OCR'
     retryAfter?: number
     limit?: number
     remaining?: number

@@ -455,6 +455,8 @@ export async function fetchJdFromUrl(jdUrl: string): Promise<JdFetchOutcome> {
 
   const payload = await parseJson<JdFetchResult>(response)
 
+  if (payload?.error?.code === 'AI_QUOTA_EXCEEDED') throw new ApiContractError(payload.error)
+
   if (payload?.success && payload.data) {
     return {
       kind: 'success',
