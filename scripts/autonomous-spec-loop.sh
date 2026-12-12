@@ -787,6 +787,12 @@ PROMPT
   "$PYTHON_BIN" "$worktree/scripts/check-ai-readiness.py"
   git -C "$worktree" diff --check
   git -C "$worktree" add .agent-os/product/spec-queue.json .agent-os/standards/index.yml .agent-os/specs .agent-os/archive/specs .agent-os/product/roadmap.md .agent-os/product/spec-backlog.md
+  # Archiving the finished spec moves its files, so the planner also fixes
+  # links to them in docs/. Those edits belong in the same promotion commit;
+  # left unstaged they block the push.
+  if [ -d "$worktree/docs" ]; then
+    git -C "$worktree" add docs
+  fi
   git -C "$worktree" diff --cached --quiet && {
     echo '{"status":"needs_human","reason":"spec_planner_created_no_changes"}'
     exit 20
