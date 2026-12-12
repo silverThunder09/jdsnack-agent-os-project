@@ -288,6 +288,32 @@ async function expectFixedInputNavigation(page: Page) {
   await expect(footer).toBeInViewport({ ratio: 1 })
 }
 
+test.describe('분석 한도 안내', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test('AC-01 TC-02 브라우저 시간대와 무관하게 서울 자정과 서버 한도를 표시한다', async ({ page }) => {
+    await mockFixtureFlow(page)
+    await page.route('**/api/analysis', (route) => route.fulfill({
+      status: 429,
+      json: { success: false, data: null, error: {
+        code: 'AI_QUOTA_EXCEEDED', message: '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다.',
+        metadata: { quotaType: 'ANALYSIS', limit: 5, remaining: 0, resetAt: '2026-12-13T00:00:00+09:00' },
+      } },
+    }))
+    await page.goto('/')
+    await page.getByRole('tab', { name: '직접 붙여넣기' }).click()
+    await page.getByLabel('공고 내용').fill(jdText)
+    await next(page)
+    await page.locator('#resume-file').setInputFiles(fixturePdf)
+    await next(page)
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
+
+    const notice = page.getByText(/오늘 분석 한도를 모두 썼어요/)
+    await expect(notice).toContainText('남은 횟수 0/5회')
+    await expect(notice).toContainText('2026. 12. 13. 오전 12:00 (한국 시간)')
+  })
+})
+
 for (const viewport of [{ width: 375, height: 667 }, { width: 390, height: 844 }]) {
   test(`TC-10 모바일 ${viewport.width}px에서 W3 본문만 스크롤하고 결과까지 진행한다`, async ({ page }) => {
     await page.setViewportSize(viewport)

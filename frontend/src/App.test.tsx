@@ -410,7 +410,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByText(edits[0].improved)).not.toBeVisible()
   })
 
-  it('quota 초과 시 결과 없이 남은 횟수와 초기화 시각을 표시한다', async () => {
+  it.each([5, 8])('AC-01 TC-02 분석 한도 %i회 초과 시 결과 없이 남은 횟수와 서울 초기화 시각을 표시한다', async (limit) => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(fileCheckPayload())
@@ -423,7 +423,7 @@ describe('새로운 분석 시작 페이지', () => {
           error: {
             code: 'AI_QUOTA_EXCEEDED',
             message: '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다.',
-            metadata: { limit: 20, remaining: 0, resetAt: '2026-09-18T00:00:00+09:00' },
+            metadata: { quotaType: 'ANALYSIS', limit, remaining: 0, resetAt: '2026-09-17T15:00:00Z' },
           },
           timestamp: '',
         }),
@@ -434,8 +434,9 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    expect(await screen.findByText(/남은 횟수: 0\/20회/)).toBeInTheDocument()
-    expect(screen.getByText(/다음 이용 가능 시각/)).toBeInTheDocument()
+    const notice = await screen.findByText(/오늘 분석 한도를 모두 썼어요/)
+    expect(notice).toHaveTextContent(`남은 횟수 0/${limit}회`)
+    expect(notice).toHaveTextContent(/다음 이용 가능 시각: 2026\. 9\. 18\. 오전 12:00 \(한국 시간\)/)
     expect(screen.queryByText('분석 결과를 분석 내역에 저장하지 못했습니다.')).not.toBeInTheDocument()
     expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({ body: expect.any(FormData) }))
     expect(screen.queryByRole('button', { name: '내보내기' })).not.toBeInTheDocument()

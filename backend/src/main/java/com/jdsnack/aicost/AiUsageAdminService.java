@@ -47,7 +47,7 @@ public class AiUsageAdminService {
 
     @Autowired
     public AiUsageAdminService(AiCallLogRepository repository, AiUsageUserRepository userRepository,
-                               AiCostProperties properties, @Value("${jdsnack.ai.usage.daily-limit:20}") int dailyLimit) {
+                               AiCostProperties properties, @Value("${jdsnack.ai.usage.daily-limit}") int dailyLimit) {
         this(repository, userRepository, properties, dailyLimit, Clock.systemUTC());
     }
 
@@ -168,7 +168,7 @@ public class AiUsageAdminService {
                                                        AiUsageUserRepository.Quota quota) {
         return new AiUsageAdminResponses.UserUsage(
                 userRef(account.userId()), account.role(), displayTime(account.joinedAt()),
-                quota == null ? 0 : quota.usedCount(), quota == null ? dailyLimit : quota.dailyLimit(),
+                quota == null ? 0 : quota.usedCount(), dailyLimit,
                 usage == null ? 0 : usage.callCount(), usage == null ? 0 : usage.failureCount(),
                 usage == null ? BigDecimal.ZERO : usage.costUsd(),
                 usage == null ? null : displayTime(usage.lastCalledAt())
@@ -192,7 +192,7 @@ public class AiUsageAdminService {
         return new AiUsageAdminResponses.UserDetail(
                 ref, account.role(), displayTime(account.joinedAt()),
                 todayQuota == null ? 0 : todayQuota.usedCount(),
-                todayQuota == null ? dailyLimit : todayQuota.dailyLimit(), days, features
+                dailyLimit, days, features
         );
     }
 

@@ -201,6 +201,7 @@ class AiUsageAdminControllerTest {
         String adminRef = AiUsageAdminService.userRef(adminId);
         LocalDate today = LocalDate.now(AiUsageAdminService.SERVICE_ZONE);
         insertQuota(userId, today, 4, 9);
+        insertQuota(userId, today, 6, 20, "LEGACY_INTERVIEW_FEEDBACK");
         insert("2026-12-01T01:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.1", userId);
         insert("2026-12-01T02:00:00Z", AiCallFeature.MATCH, AiCallStatus.FAILURE, null, userId);
         insert("2026-12-01T03:00:00Z", AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.3", adminId);
@@ -211,7 +212,7 @@ class AiUsageAdminControllerTest {
                 .andExpect(jsonPath("$.data.totalCount").value(2))
                 .andExpect(jsonPath("$.data.items[0].userRef").value(userRef))
                 .andExpect(jsonPath("$.data.items[0].todayUsedCount").value(4))
-                .andExpect(jsonPath("$.data.items[0].dailyLimit").value(9))
+                .andExpect(jsonPath("$.data.items[0].dailyLimit").value(5))
                 .andExpect(jsonPath("$.data.items[0].callCount").value(2))
                 .andExpect(jsonPath("$.data.items[0].failureCount").value(1))
                 .andExpect(jsonPath("$.data.items[0].costUsd").value(0.1))
@@ -244,6 +245,8 @@ class AiUsageAdminControllerTest {
         Instant first = today.minusDays(6).atStartOfDay(AiUsageAdminService.SERVICE_ZONE).toInstant();
         insertQuota(userId, today.minusDays(6), 3, 9);
         insertQuota(userId, today.minusDays(7), 5, 9);
+        insertQuota(userId, today, 6, 20, "LEGACY_INTERVIEW_FEEDBACK");
+        insertQuota(userId, today.minusDays(6), 4, 20, "LEGACY_INTERVIEW_FEEDBACK");
         insert(first.toString(), AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.1", userId);
         insert(first.minusSeconds(1).toString(), AiCallFeature.SENTENCE, AiCallStatus.SUCCESS, "0.4", userId);
         insert(first.plusSeconds(1).toString(), AiCallFeature.MATCH, AiCallStatus.SUCCESS, "0.2", adminId);
@@ -253,7 +256,7 @@ class AiUsageAdminControllerTest {
                 .andExpect(jsonPath("$.data.userRef").value(ref))
                 .andExpect(jsonPath("$.data.joinedAt").isString())
                 .andExpect(jsonPath("$.data.todayUsedCount").value(0))
-                .andExpect(jsonPath("$.data.dailyLimit").value(20))
+                .andExpect(jsonPath("$.data.dailyLimit").value(5))
                 .andExpect(jsonPath("$.data.lastSevenDays.length()").value(7))
                 .andExpect(jsonPath("$.data.lastSevenDays[0].date").value(today.minusDays(6).toString()))
                 .andExpect(jsonPath("$.data.lastSevenDays[0].analysisCount").value(3))
@@ -307,10 +310,14 @@ class AiUsageAdminControllerTest {
     }
 
     private void insertQuota(String id, LocalDate date, int count, int limit) {
+        insertQuota(id, date, count, limit, "ANALYSIS");
+    }
+
+    private void insertQuota(String id, LocalDate date, int count, int limit, String type) {
         jdbcTemplate.update("""
-                INSERT INTO ai_usage_quota (user_id, usage_date, daily_limit, used_count, endpoint, created_at, updated_at)
-                VALUES (?, ?, ?, ?, '/api/analysis', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, id, date, limit, count);
+                INSERT INTO ai_usage_quota (user_id, usage_date, quota_type, daily_limit, used_count, endpoint, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, '/api/analysis', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, id, date, type, limit, count);
     }
 
     private MockHttpSession session(String id) {

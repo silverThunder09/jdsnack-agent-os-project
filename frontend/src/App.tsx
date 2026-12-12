@@ -286,7 +286,7 @@ function AuthenticatedApp() {
     } catch (error) {
       const code = error instanceof ApiContractError ? error.code : undefined
       const message = error instanceof ApiContractError && code === 'AI_QUOTA_EXCEEDED'
-        ? quotaExceededMessage(error)
+        ? quotaExceededMessage(error, 'analysis')
         : (code && ANALYSIS_ERROR_GUIDANCE[code]) || (error instanceof Error ? error.message : '이력서를 분석하지 못했습니다.')
       updateAnalysisTask(runId, 'resume', 'failed', { message, code })
       for (const key of ANALYSIS_FEATURE_TASK_KEYS) {

@@ -235,3 +235,9 @@
 - 결정: W6 팝업은 선으로 나눈 질문 목록과 펼침형 답변 포인트, W7은 가운데 한 열에서 질문 하나에 집중하고 피드백은 색 배경 없이 `잘한 점`·`보탤 점`·`조심할 점`으로 표시합니다.
 - 상태: `accepted` (개발자 결정, 2026-12-11 Issue #461)
 - 상세: [adr-035-interview-screen-quiet-list](../adr/adr-035-interview-screen-quiet-list.md)
+
+## ADR-036 AI 사용 한도를 기능별로 예약
+
+- 결정: 계정·서울 날짜·한도 종류별로 제공자 호출 전에 예약하고, 분석과 자기소개서는 기존 사용량을 이어받아 기본 5회를 공유합니다.
+- 상태: `accepted` (2026-12-12 Issue #463 T1)
+- 상세: [adr-036-feature-specific-ai-quotas](../adr/adr-036-feature-specific-ai-quotas.md)

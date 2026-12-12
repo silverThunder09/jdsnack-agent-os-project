@@ -29,6 +29,7 @@ documents:
     - .agent-os/adr/adr-033-self-review-without-fix-round.md
     - .agent-os/adr/adr-034-portfolio-readme.md
     - .agent-os/adr/adr-035-interview-screen-quiet-list.md
+    - .agent-os/adr/adr-036-feature-specific-ai-quotas.md
   harness:
     - .agent-os/standards/codex-harness.md
     - .agent-os/standards/doc-lifecycle.md

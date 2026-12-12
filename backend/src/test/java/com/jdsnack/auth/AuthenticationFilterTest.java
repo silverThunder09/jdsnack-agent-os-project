@@ -67,7 +67,8 @@ class AuthenticationFilterTest {
     void authSessionEndpointRemainsPublic() throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get("/api/auth/session"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.authenticated").value(false));
+                .andExpect(jsonPath("$.data.authenticated").value(false))
+                .andExpect(jsonPath("$.data.dailyAnalysisLimit").value(5));
     }
 
     @Test
