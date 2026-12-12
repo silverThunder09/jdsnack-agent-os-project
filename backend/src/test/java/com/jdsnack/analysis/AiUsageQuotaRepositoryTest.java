@@ -3,7 +3,8 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,9 +67,9 @@ class AiUsageQuotaRepositoryTest {
         }
     }
     @ParameterizedTest
-    @ValueSource(ints = {0, 2})
+    @CsvSource({"ANALYSIS,0", "ANALYSIS,2", "INTERVIEW,0", "INTERVIEW,2"})
     @DisplayName("AC-04 TC-07: 동시 요청은 처음이거나 잔여 1회일 때 상한까지 정확히 예약한다")
-    void concurrentReservationsForOneUserNeverExceedTheDailyLimit(int priorReservations) throws Exception {
+    void concurrentReservationsForOneUserNeverExceedTheDailyLimit(AiQuotaType type, int priorReservations) throws Exception {
         String userId = createUser();
         int dailyLimit = 3;
         int workerCount = 12;
@@ -76,15 +77,16 @@ class AiUsageQuotaRepositoryTest {
         CountDownLatch ready = new CountDownLatch(workerCount);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<AiUsageReservation>> futures = new ArrayList<>();
+        String endpoint = type == AiQuotaType.INTERVIEW ? "/api/interview/preview" : "/api/analysis";
         try {
             for (int index = 0; index < priorReservations; index++) {
-                assertThat(consume(userId, dailyLimit).reserved()).isTrue();
+                assertThat(repository.consume(userId, USAGE_DATE, type, dailyLimit, endpoint, 60L, RESET_AT).reserved()).isTrue();
             }
             for (int index = 0; index < workerCount; index++) {
                 futures.add(executor.submit(() -> {
                     ready.countDown();
                     start.await();
-                    return consume(userId, dailyLimit);
+                    return repository.consume(userId, USAGE_DATE, type, dailyLimit, endpoint, 60L, RESET_AT);
                 }));
             }
             ready.await();
@@ -128,24 +130,25 @@ class AiUsageQuotaRepositoryTest {
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @EnumSource(AiQuotaType.class)
     @DisplayName("AC-04 TC-07: 서울 자정 및 계정 단위로 카운터가 분리된다")
-    void usesSeoulDateAndIsolatesAccounts() {
+    void usesSeoulDateAndIsolatesAccounts(AiQuotaType type) {
         String userId = createUser();
         String anotherUser = createUser();
         try {
             Instant midnight = RESET_AT.toInstant();
-            var beforeReset = new AiUsageQuotaService(repository, 1, 20,
+            var beforeReset = new AiUsageQuotaService(repository, 1, 1,
                     Clock.fixed(midnight.minusMillis(500), ZoneOffset.UTC));
-            var afterReset = new AiUsageQuotaService(repository, 1, 20, Clock.fixed(midnight, ZoneOffset.UTC));
-            beforeReset.reserveAnalysis(userId, "/api/analysis");
-            beforeReset.reserveAnalysis(anotherUser, "/api/analysis");
-            assertThatThrownBy(() -> beforeReset.reserveAnalysis(userId, "/api/analysis/cover-letter"))
+            var afterReset = new AiUsageQuotaService(repository, 1, 1, Clock.fixed(midnight, ZoneOffset.UTC));
+            reserve(beforeReset, type, userId);
+            reserve(beforeReset, type, anotherUser);
+            assertThatThrownBy(() -> reserve(beforeReset, type, userId))
                     .isInstanceOfSatisfying(AiQuotaExceededException.class, error ->
                             assertThat(error.toDetail().metadata()).containsExactlyInAnyOrderEntriesOf(Map.of(
-                                    "quotaType", "ANALYSIS", "limit", 1, "remaining", 0,
+                                    "quotaType", type.name(), "limit", 1, "remaining", 0,
                                     "resetAt", RESET_AT.toString(), "retryAfter", 1L)));
-            afterReset.reserveAnalysis(userId, "/api/analysis/cover-letter");
+            reserve(afterReset, type, userId);
             assertThat(jdbcTemplate.queryForList("""
                     SELECT usage_date FROM ai_usage_quota WHERE user_id = ? ORDER BY usage_date
                     """, LocalDate.class, userId)).containsExactly(USAGE_DATE, USAGE_DATE.plusDays(1));
@@ -175,9 +178,21 @@ class AiUsageQuotaRepositoryTest {
             assertThat(rejected).isEqualTo(new AiUsageReservation(false, 5, 7, 0, RESET_AT, 60L));
             var accepted = migrated.consume(userId, USAGE_DATE, AiQuotaType.ANALYSIS, 8, "/api/analysis", 60L, RESET_AT);
             assertThat(accepted).isEqualTo(new AiUsageReservation(true, 8, 8, 0, RESET_AT, 60L));
-            var feedback = migrated.consume(userId, USAGE_DATE, AiQuotaType.LEGACY_INTERVIEW_FEEDBACK,
-                    20, "/api/interview/feedback", 60L, RESET_AT);
-            assertThat(feedback.used()).isEqualTo(1);
+            jdbc.update("""
+                    INSERT INTO ai_usage_quota (user_id, usage_date, quota_type, daily_limit, used_count, endpoint, created_at, updated_at)
+                    VALUES (?, ?, 'LEGACY_INTERVIEW_FEEDBACK', 20, 20, '/api/interview/feedback', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """, userId, USAGE_DATE);
+            var interview = migrated.consume(userId, USAGE_DATE, AiQuotaType.INTERVIEW,
+                    30, "/api/interview/feedback", 60L, RESET_AT);
+            assertThat(interview).isEqualTo(new AiUsageReservation(true, 30, 1, 29, RESET_AT, 60L));
+        }
+    }
+
+    private void reserve(AiUsageQuotaService quotaService, AiQuotaType type, String userId) {
+        if (type == AiQuotaType.ANALYSIS) {
+            quotaService.reserveAnalysis(userId, "/api/analysis");
+        } else {
+            quotaService.reserveInterview(userId, "/api/interview/feedback");
         }
     }
 

@@ -62,11 +62,13 @@ class PostgresMigrationTest {
 
         quotaService.reserveAnalysis(userId, "/api/analysis");
         quotaService.reserveAnalysis(userId, "/api/analysis/cover-letter");
-        quotaService.reserveLegacyFeedback(userId, "/api/interview/feedback");
+        quotaService.reserveInterview(userId, "/api/interview/preview");
+        quotaService.reserveInterview(userId, "/api/interview/feedback");
 
-        assertThat(jdbcTemplate.queryForList("""
-                SELECT used_count FROM ai_usage_quota WHERE user_id = ? ORDER BY quota_type
-                """, Integer.class, userId)).containsExactly(2, 1);
+        assertThat(jdbcTemplate.query("""
+                SELECT quota_type, used_count FROM ai_usage_quota WHERE user_id = ? ORDER BY quota_type
+                """, (row, index) -> row.getString("quota_type") + ":" + row.getInt("used_count"), userId))
+                .containsExactly("ANALYSIS:2", "INTERVIEW:2");
     }
 
     private void assertMigrationHistory() {

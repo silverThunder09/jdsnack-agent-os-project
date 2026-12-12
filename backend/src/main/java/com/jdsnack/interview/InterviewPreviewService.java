@@ -1,5 +1,6 @@
 package com.jdsnack.interview;
 
+import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.DiagnosisMode;
@@ -13,25 +14,30 @@ public class InterviewPreviewService {
     private static final int MAX_RESUME_LENGTH = 10_000;
 
     private final DiagnosisMode diagnosisMode;
+    private final AiUsageQuotaService quotaService;
     private final InterviewPreviewProvider stubInterviewPreviewProvider;
     private final InterviewPreviewProvider fixtureInterviewPreviewProvider;
     private final InterviewPreviewProvider geminiInterviewPreviewProvider;
 
     public InterviewPreviewService(
             @Value("${jdsnack.diagnosis.mode:stub}") String diagnosisMode,
+            AiUsageQuotaService quotaService,
             StubInterviewPreviewProvider stubInterviewPreviewProvider,
             FixtureInterviewPreviewProvider fixtureInterviewPreviewProvider,
             GeminiInterviewPreviewProvider geminiInterviewPreviewProvider
     ) {
         this.diagnosisMode = DiagnosisMode.from(diagnosisMode);
+        this.quotaService = quotaService;
         this.stubInterviewPreviewProvider = stubInterviewPreviewProvider;
         this.fixtureInterviewPreviewProvider = fixtureInterviewPreviewProvider;
         this.geminiInterviewPreviewProvider = geminiInterviewPreviewProvider;
     }
 
-    public InterviewPreviewResponse preview(InterviewPreviewRequest request) {
+    public InterviewPreviewResponse preview(String userId, InterviewPreviewRequest request) {
         validateRequest(request);
-
+        if (diagnosisMode != DiagnosisMode.STUB) {
+            quotaService.reserveInterview(userId, "/api/interview/preview");
+        }
         return selectProvider().preview(request);
     }
 

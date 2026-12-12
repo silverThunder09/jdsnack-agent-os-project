@@ -3,7 +3,6 @@ package com.jdsnack.analysis;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class AiQuotaExceededException extends ApiException {
@@ -13,15 +12,12 @@ public class AiQuotaExceededException extends ApiException {
     }
 
     private static Map<String, Object> metadata(AiQuotaType quotaType, AiUsageReservation reservation) {
-        Map<String, Object> metadata = new LinkedHashMap<>(Map.of(
+        return Map.of(
+                "quotaType", quotaType.name(),
                 "retryAfter", reservation.retryAfterSeconds(),
                 "limit", reservation.limit(),
                 "remaining", reservation.remaining(),
                 "resetAt", reservation.resetAt().toString()
-        ));
-        if (quotaType == AiQuotaType.ANALYSIS) {
-            metadata.put("quotaType", quotaType.name());
-        }
-        return metadata;
+        );
     }
 }

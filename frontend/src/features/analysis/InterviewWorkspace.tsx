@@ -77,7 +77,8 @@ export function InterviewWorkspace({ preview, initialIndex, jobTitle, resumeText
   const completed = Object.values(attempts).filter(({ feedback }) => feedback).length
   const evidence = interviewQuestionEvidence(question, duties)
   const kind = interviewQuestionKind(question)
-  const feedback = attempt.editing ? undefined : attempt.feedback
+  const savedFeedback = attempt.feedback
+  const feedback = attempt.editing ? undefined : savedFeedback
   const tooLong = attempt.answer.length > ANSWER_LIMIT
   const canSubmit = !attempt.pending && !tooLong && Boolean(attempt.answer.trim())
 
@@ -108,7 +109,7 @@ export function InterviewWorkspace({ preview, initialIndex, jobTitle, resumeText
       updateAttempt(index, {
         pending: false,
         error: error instanceof ApiContractError && error.code === 'AI_QUOTA_EXCEEDED'
-          ? quotaExceededMessage(error)
+          ? quotaExceededMessage(error, 'interview')
           : error instanceof Error ? error.message : '피드백을 받지 못했어요. 다시 시도해 주세요.',
       })
     } finally {
@@ -117,6 +118,11 @@ export function InterviewWorkspace({ preview, initialIndex, jobTitle, resumeText
   }
 
   const isLast = index === questions.length - 1
+  const feedbackDetails = savedFeedback && <dl>
+    {feedbackRows.map(({ key, label }) => (
+      <div key={key}><dt>{label}</dt><dd>{savedFeedback[key]}</dd></div>
+    ))}
+  </dl>
   return (
     <section className="interview-practice" aria-label="모의 면접 화면">
       <h1 className="sr-only">모의 면접{jobTitle ? ` · ${jobTitle} 공고로 연습 중` : ''}</h1>
@@ -174,11 +180,7 @@ export function InterviewWorkspace({ preview, initialIndex, jobTitle, resumeText
               <section className="interview-practice__feedback" aria-labelledby="interview-feedback-title">
                 <details key={index}><summary>내 답변</summary><p>{attempt.answer}</p></details>
                 <h2 ref={feedbackRef} tabIndex={-1} id="interview-feedback-title">피드백</h2>
-                <dl>
-                  {feedbackRows.map(({ key, label }) => (
-                    <div key={key}><dt>{label}</dt><dd>{feedback[key]}</dd></div>
-                  ))}
-                </dl>
+                {feedbackDetails}
               </section>
             ) : (
               <div className="interview-practice__answer">
@@ -191,6 +193,9 @@ export function InterviewWorkspace({ preview, initialIndex, jobTitle, resumeText
                 {tooLong && <p id="interview-answer-limit">답변을 1,000자 이하로 줄여 주세요.</p>}
                 {attempt.pending && <p role="status">답변을 확인하고 있어요.</p>}
                 {attempt.error && <p role="alert">{attempt.error}</p>}
+                {savedFeedback && <details className="interview-practice__feedback" key={`feedback-${index}`}>
+                  <summary>이전 피드백 보기</summary>{feedbackDetails}
+                </details>}
                 {question.keypoints && <details className="interview-practice__hint" key={index}>
                   <summary>답변 포인트 보기</summary><p>{question.keypoints}</p>
                 </details>}

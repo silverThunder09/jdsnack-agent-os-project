@@ -502,6 +502,8 @@ export async function previewInterview(
 
   const payload = await parseJson<InterviewPreviewResult>(response)
 
+  if (payload?.error?.code === 'AI_QUOTA_EXCEEDED') throw new ApiContractError(payload.error)
+
   if (payload?.success && payload.data) {
     return {
       kind: 'success',

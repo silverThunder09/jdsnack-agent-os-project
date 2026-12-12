@@ -19,8 +19,11 @@ public class InterviewPreviewController {
     }
 
     @PostMapping("/api/interview/preview")
-    public ApiResponse<InterviewPreviewResponse> preview(@RequestBody(required = false) InterviewPreviewRequest request) {
-        return ApiResponse.success(interviewPreviewService.preview(request));
+    public ApiResponse<InterviewPreviewResponse> preview(
+            @SessionAttribute(GoogleAuthService.SESSION_USER_ID) String userId,
+            @RequestBody(required = false) InterviewPreviewRequest request
+    ) {
+        return ApiResponse.success(interviewPreviewService.preview(userId, request));
     }
 
     @PostMapping(value = "/api/interview/feedback", consumes = "application/json")
