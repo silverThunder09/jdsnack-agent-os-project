@@ -8,7 +8,7 @@
 
 ## 공고 섹션과 기본 조건
 
-`POST /api/jd/fetch`는 최종 공고 본문에 기존 제목 규칙을 적용한 개수 `data.sectionCounts`를 반환합니다. 키는 `responsibilities`, `requirements`, `preferred`, `techStack`이며 항목이 없는 섹션은 0이고 최대 10개입니다. 가져오기 응답용 계산은 AI 보완 없이 수행합니다. [화면 개편 API 계약](../../.agent-os/specs/2026-12-08-issue-330-montage-redesign/api-spec.md#공고-가져오기-응답-확장)
+`POST /api/jd/fetch`는 최종 공고 본문에 기존 제목 규칙을 적용한 개수 `data.sectionCounts`를 반환합니다. 키는 `responsibilities`, `requirements`, `preferred`, `techStack`이며 항목이 없는 섹션은 0이고 최대 10개입니다. 가져오기 응답용 계산은 AI 보완 없이 수행합니다. [화면 개편 API 계약](../../.agent-os/archive/specs/2026-12-08-issue-330-montage-redesign/api-spec.md#공고-가져오기-응답-확장)
 
 `match.result.jdSections`는 주요업무(`responsibilities`), 필수 자격요건(`requirements`), 우대사항(`preferred`), 기술 스택(`techStack`), 기본 조건(`basics`), 분리 방식(`source`)을 담습니다. 네 목록은 최대 10개이며 값이 없으면 빈 배열입니다. 기본 조건의 고용형태·경력 조건·근무지·마감일은 각각 없으면 `null`입니다. 경력 조건이 있으면 원문과 최소·최대 연차를 반환합니다.
 

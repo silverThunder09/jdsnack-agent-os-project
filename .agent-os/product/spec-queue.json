@@ -210,11 +210,22 @@
       "slug": "issue-330",
       "title": "[Feature] 전체 화면 디자인 개편 (데스크톱·폰, 관리자 포함)",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-08-issue-330-montage-redesign",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-08-issue-330-montage-redesign",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 330
+    },
+    {
+      "id": "issue-463",
+      "slug": "issue-463",
+      "title": "[Feature] AI 사용 한도를 분석 기준 하루 5회로 줄이고 한도 밖 Gemini 호출 막기",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/2026-12-12-issue-463",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 463
     }
   ]
 }

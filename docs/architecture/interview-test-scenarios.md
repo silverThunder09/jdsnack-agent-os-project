@@ -9,4 +9,4 @@
 | REQ-03 분석 결과 없이도 질문을 생성할 수 있다. | AC-03 분석 근거를 생략한 요청과 근거가 없는 기존 응답이 동작한다. | TC-03 컨트롤러와 Vitest에서 분석 결과 없는 요청을 보내고 기존 형식의 질문과 답변 포인트를 확인한다. | [API](interview-api-spec.md) · [UI](interview-ui-spec.md) |
 | REQ-04 변경된 프롬프트의 버전을 추적한다. | AC-04 Gemini 호출 로그에 새 버전이 기록된다. | TC-04 Gemini 호출 로그 테스트에서 성공과 실패 행의 `promptVersion`이 `interview-v2`인지 확인한다. | [API](interview-api-spec.md) |
 
-예상 질문 팝업과 모의 면접 답변 피드백은 [화면 개편 시나리오](../../.agent-os/specs/2026-12-08-issue-330-montage-redesign/test-scenarios.md)의 TC-08~11·13에서 검증합니다.
+예상 질문 팝업과 모의 면접 답변 피드백은 [화면 개편 시나리오](../../.agent-os/archive/specs/2026-12-08-issue-330-montage-redesign/test-scenarios.md)의 TC-08~11·13에서 검증합니다.

@@ -1,10 +1,10 @@
 # 화면 개편 API 계약
 
-공고 가져오기 응답과 관리자 사용량 API의 변경을 정의합니다. 인증, 응답 봉투, 입력 제한, 한도, 무저장 규칙은 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)과 [모의 면접 API 계약](../../../docs/architecture/interview-api-spec.md)을 따릅니다.
+공고 가져오기 응답과 관리자 사용량 API의 변경을 정의합니다. 인증, 응답 봉투, 입력 제한, 한도, 무저장 규칙은 [분석 API 계약](../../../../docs/architecture/analysis-api-spec.md)과 [모의 면접 API 계약](../../../../docs/architecture/interview-api-spec.md)을 따릅니다.
 
 ## #329 응답에서 소비하는 항목
 
-W4의 `match.result` 필드와 구 응답 호환 규칙은 [완료된 #329 API 계약](../../archive/specs/2026-12-08-issue-329/api-spec.md)을 따릅니다. 탭에 표시할 필드와 대체 표시는 [W4 UI 계약](ui-spec.md#w4-분석-결과)에 둡니다.
+W4의 `match.result` 필드와 구 응답 호환 규칙은 [완료된 #329 API 계약](../2026-12-08-issue-329/api-spec.md)을 따릅니다. 탭에 표시할 필드와 대체 표시는 [W4 UI 계약](ui-spec.md#w4-분석-결과)에 둡니다.
 
 W4는 기존 `POST /api/analysis`의 작업별 `result`와 `error`를 읽습니다. 성공한 작업의 결과만 Markdown과 인쇄에 사용합니다. 첨삭과 면접 질문 개수는 받은 `sentence.result.edits`와 면접 예상 질문 응답의 `questions`에서 각각 구합니다.
 
@@ -14,23 +14,23 @@ W4는 기존 `POST /api/analysis`의 작업별 `result`와 `error`를 읽습니�
 
 ## 이력서 파일 확인 응답 확장
 
-`POST /api/analysis/resume-file-check` 성공 응답에서 `data.status`가 `READY`이면 기존 검증에 쓴 본문의 글자 수를 `data.textLength`로 반환합니다. `LOW_EXTRACTABLE_TEXT` 응답은 상태만 반환합니다. 구 응답으로 파일 읽기에 성공하면 W3에 파일 크기와 읽기 성공 상태를 표시합니다. 인증·입력 제한·오류·무저장 규칙은 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md#업로드-파일-확인)을 따릅니다.
+`POST /api/analysis/resume-file-check` 성공 응답에서 `data.status`가 `READY`이면 기존 검증에 쓴 본문의 글자 수를 `data.textLength`로 반환합니다. `LOW_EXTRACTABLE_TEXT` 응답은 상태만 반환합니다. 구 응답으로 파일 읽기에 성공하면 W3에 파일 크기와 읽기 성공 상태를 표시합니다. 인증·입력 제한·오류·무저장 규칙은 [분석 API 계약](../../../../docs/architecture/analysis-api-spec.md#업로드-파일-확인)을 따릅니다.
 
 ## 기존 계약 재사용
 
-- 분석 제출과 문장 첨삭 결과는 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)을 사용합니다. 프론트는 분석 요청에 `options`를 보내지 않습니다. W3에서 면접 예상 질문을 선택하면 분석 응답의 이력서 본문과 입력 공고, 가능한 분석 근거로 질문 생성 API를 한 번 호출합니다. 분석 요청이 실패하거나 사용할 이력서 본문이 없으면 질문을 요청하지 않습니다.
-- 면접 예상 질문은 [모의 면접 API 계약](../../../docs/architecture/interview-api-spec.md)의 `POST /api/interview/preview`와 `evidence`를 사용합니다. 확인된 주요업무 연결이 있으면 해당 업무를 표시하고, 그 외에는 응답의 근거 유형과 본문을 사용합니다.
+- 분석 제출과 문장 첨삭 결과는 [분석 API 계약](../../../../docs/architecture/analysis-api-spec.md)을 사용합니다. 프론트는 분석 요청에 `options`를 보내지 않습니다. W3에서 면접 예상 질문을 선택하면 분석 응답의 이력서 본문과 입력 공고, 가능한 분석 근거로 질문 생성 API를 한 번 호출합니다. 분석 요청이 실패하거나 사용할 이력서 본문이 없으면 질문을 요청하지 않습니다.
+- 면접 예상 질문은 [모의 면접 API 계약](../../../../docs/architecture/interview-api-spec.md)의 `POST /api/interview/preview`와 `evidence`를 사용합니다. 확인된 주요업무 연결이 있으면 해당 업무를 표시하고, 그 외에는 응답의 근거 유형과 본문을 사용합니다.
 - 일일 한도 값과 남은 횟수는 서버에서 받은 값만 표시합니다. 현재 계약은 한도 도달 응답에서만 `limit`·`remaining`을 반환하므로, 값이 없으면 해당 문구를 숨깁니다.
 
 W8은 기존 `GET /api/auth/session` 조회 결과의 `data.dailyAnalysisLimit`를 선택적으로 읽습니다. 양의 정수가 오면 그 값을 표시합니다. 현재 서버의 세션 응답에는 이 필드가 없으므로 공개 홈에서 무료 횟수 문구 전체를 숨깁니다. 기존 OAuth 시작·콜백·로그아웃 엔드포인트와 세션 계약을 사용합니다.
 
 W5는 기존 `POST /api/analysis` 응답에서 `resumeText`와 `sentence.result.edits`의 `original`, `improved`, `reason`을 사용합니다. 첨삭 항목에 선택 값인 `responsibility`가 있으면 업무명과 필터에 사용합니다. 현재 서버는 이 선택 값을 반환하지 않으므로 기존 응답의 카드는 업무 표시 없이 동작합니다. 새 창에서 별도 API를 호출하지 않습니다.
 
-W7은 선택한 질문과 작성한 답변, 현재 분석에서 받은 이력서 본문과 공고를 [답변 피드백 API](../../../docs/architecture/interview-api-spec.md#답변-피드백)에 전달합니다. `good`, `add`, `caution`을 표시하며 입력 오류·한도 초과·제공자 실패 시 답변을 유지합니다.
+W7은 선택한 질문과 작성한 답변, 현재 분석에서 받은 이력서 본문과 공고를 [답변 피드백 API](../../../../docs/architecture/interview-api-spec.md#답변-피드백)에 전달합니다. `good`, `add`, `caution`을 표시하며 입력 오류·한도 초과·제공자 실패 시 답변을 유지합니다.
 
 ## 관리자 사용자별 사용량 API (신규)
 
-정본은 [관리자 AI 사용량 API](../../../docs/architecture/admin-ai-usage-api-spec.md)입니다. 관리자 권한 검사(비로그인 401, 일반 사용자 403), 응답 봉투와 서울 날짜 규칙을 유지합니다. 사용자 코드와 DB 스키마 범위는 [ADR-032](../../adr/adr-032-admin-search-by-user-code.md)를 따릅니다. `userRef`는 소문자 16진수 8자리입니다.
+정본은 [관리자 AI 사용량 API](../../../../docs/architecture/admin-ai-usage-api-spec.md)입니다. 관리자 권한 검사(비로그인 401, 일반 사용자 403), 응답 봉투와 서울 날짜 규칙을 유지합니다. 사용자 코드와 DB 스키마 범위는 [ADR-032](../../../adr/adr-032-admin-search-by-user-code.md)를 따릅니다. `userRef`는 소문자 16진수 8자리입니다.
 
 `GET /api/admin/ai-usage/summary`의 `data.userCount`에 선택 기간 호출 로그의 서로 다른 사용자 수를 추가합니다. 사용자 식별자가 없는 호출은 이 숫자에서 제외합니다. 기존 요청 기본값과 필드는 유지하고, W10은 `summary`·`daily`·`users`·`calls`에 선택한 기간의 `from`과 `to`를 명시합니다.
 
