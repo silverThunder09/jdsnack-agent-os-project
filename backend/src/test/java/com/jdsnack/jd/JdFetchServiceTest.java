@@ -1,5 +1,6 @@
 package com.jdsnack.jd;
 
+import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,9 +29,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class JdFetchServiceTest {
+    private static final String USER_ID = "jd-test-user";
+
+    private final AiUsageQuotaService quotaService = mock(AiUsageQuotaService.class);
+
+    private JdFetchService fetchService(HttpClient client, JdHtmlExtractor extractor) {
+        return new JdFetchService(client, client, extractor, mock(JdImageOcr.class), quotaService);
+    }
 
     @Test
     @DisplayName("AC-05 / TC-05: 제목으로 나뉜 공고의 항목 수를 세고 없는 섹션은 0으로 반환한다")
@@ -51,7 +60,7 @@ class JdFetchServiceTest {
                         </body></html>
                         """));
 
-        JdFetchResponse result = new JdFetchService(client, new JdHtmlExtractor()).fetch(
+        JdFetchResponse result = fetchService(client, new JdHtmlExtractor()).fetch(USER_ID,
                 new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456"));
 
         assertEquals("백엔드 개발자 채용", result.title());
@@ -63,7 +72,7 @@ class JdFetchServiceTest {
     void supportedSaraminUrlReturnsFetchedResponse() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
         JdHtmlExtractor extractor = new JdHtmlExtractor();
-        JdFetchService service = new JdFetchService(httpClient, extractor);
+        JdFetchService service = fetchService(httpClient, extractor);
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, """
@@ -78,7 +87,7 @@ class JdFetchServiceTest {
                         </html>
                         """));
 
-        JdFetchResponse response = service.fetch(new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456"));
+        JdFetchResponse response = service.fetch(USER_ID, new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456"));
 
         assertEquals("saramin", response.sourceSite());
         assertEquals("static-html", response.fetchMode());
@@ -88,7 +97,7 @@ class JdFetchServiceTest {
     @Test
     void supportedJobKoreaUrlReturnsFetchedResponse() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
         String jobKoreaUrl = "https://www.jobkorea.co.kr/Recruit/GI_Read/123456";
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
@@ -98,7 +107,7 @@ class JdFetchServiceTest {
                         URI.create(jobKoreaUrl)
                 ));
 
-        JdFetchResponse fetched = service.fetch(new JdFetchRequest(jobKoreaUrl));
+        JdFetchResponse fetched = service.fetch(USER_ID, new JdFetchRequest(jobKoreaUrl));
 
         assertEquals("jobkorea", fetched.sourceSite());
         assertEquals("static-html", fetched.fetchMode());
@@ -109,7 +118,7 @@ class JdFetchServiceTest {
     @Test
     void saraminRelayViewFallsBackToAjaxWhenStaticPageHasNoJobDetail() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, """
@@ -133,7 +142,7 @@ class JdFetchServiceTest {
                         </div>
                         """));
 
-        JdFetchResponse response = service.fetch(new JdFetchRequest(
+        JdFetchResponse response = service.fetch(USER_ID, new JdFetchRequest(
                 "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=search&rec_idx=53864907&t_ref=search&t_ref_content=generic"
         ));
 
@@ -169,8 +178,8 @@ class JdFetchServiceTest {
                             </div></div></div>
                             """, URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view-ajax?redirected=1")));
 
-            JdFetchResponse result = new JdFetchService(client, new JdHtmlExtractor())
-                    .fetch(new JdFetchRequest(url));
+            JdFetchResponse result = fetchService(client, new JdHtmlExtractor())
+                    .fetch(USER_ID, new JdFetchRequest(url));
             assertEquals("saramin", result.sourceSite());
             assertTrue(result.jdText().contains("Spring Boot 기반 API"));
 
@@ -204,8 +213,8 @@ class JdFetchServiceTest {
                         <h3>자격요건</h3><p>SQL과 백엔드 서비스 운영 경험을 요구합니다.</p>
                         <h3>우대사항</h3><p>테스트 자동화 경험을 우대합니다.</p></div>
                         """, URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx=123456")));
-        JdFetchResponse result = new JdFetchService(client, new JdHtmlExtractor())
-                .fetch(new JdFetchRequest(url));
+        JdFetchResponse result = fetchService(client, new JdHtmlExtractor())
+                .fetch(USER_ID, new JdFetchRequest(url));
         assertEquals("saramin", result.sourceSite());
         var requests = forClass(HttpRequest.class);
         verify(client, times(3)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
@@ -217,7 +226,7 @@ class JdFetchServiceTest {
     @Test
     void saraminRelayViewLoadsDetailIframeWhenAjaxUsesIframeContent() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, """
@@ -250,7 +259,7 @@ class JdFetchServiceTest {
                         </html>
                         """));
 
-        JdFetchResponse response = service.fetch(new JdFetchRequest(
+        JdFetchResponse response = service.fetch(USER_ID, new JdFetchRequest(
                 "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=search&rec_idx=53815724&t_ref=search&t_ref_content=generic"
         ));
 
@@ -266,7 +275,7 @@ class JdFetchServiceTest {
     @Test
     void saraminRelayViewLoadsDirectDetailWhenAjaxHasNoJobDetail() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
 
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, """
@@ -298,7 +307,7 @@ class JdFetchServiceTest {
                         </html>
                         """));
 
-        JdFetchResponse response = service.fetch(new JdFetchRequest(
+        JdFetchResponse response = service.fetch(USER_ID, new JdFetchRequest(
                 "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=search&rec_idx=53815724&location=ts&searchword=%EC%9E%90%EB%B0%94&searchType=recently&paid_fl=n&search_uuid=ffa67e8c-4ae8-4f89-94ea-2dd1cedaa968&t_ref=search&t_ref_content=generic#seq=0"
         ));
 
@@ -316,30 +325,32 @@ class JdFetchServiceTest {
 
     @Test
     void localhostUrlIsRejected() {
-        JdFetchService service = new JdFetchService(mock(HttpClient.class), new JdHtmlExtractor());
+        JdFetchService service = fetchService(mock(HttpClient.class), new JdHtmlExtractor());
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("http://localhost:8080/internal")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("http://localhost:8080/internal")));
 
         assertEquals("INVALID_JD_URL", exception.errorCode().name());
+        // AC-04 / TC-07: 입력 검증 실패에는 OCR 예약이 없다.
+        verifyNoInteractions(quotaService);
     }
 
     @Test
     void privateIpUrlIsRejected() {
-        JdFetchService service = new JdFetchService(mock(HttpClient.class), new JdHtmlExtractor());
+        JdFetchService service = fetchService(mock(HttpClient.class), new JdHtmlExtractor());
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://192.168.0.10/job")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://192.168.0.10/job")));
 
         assertEquals("INVALID_JD_URL", exception.errorCode().name());
     }
 
     @Test
     void metadataIpUrlIsRejected() {
-        JdFetchService service = new JdFetchService(mock(HttpClient.class), new JdHtmlExtractor());
+        JdFetchService service = fetchService(mock(HttpClient.class), new JdHtmlExtractor());
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("http://169.254.169.254/latest/meta-data")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("http://169.254.169.254/latest/meta-data")));
 
         assertEquals("INVALID_JD_URL", exception.errorCode().name());
     }
@@ -347,10 +358,10 @@ class JdFetchServiceTest {
     @Test
     void unsupportedDomainReturnsUnsupportedSource() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://jobs.ashbyhq.com/company/backend")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://jobs.ashbyhq.com/company/backend")));
 
         assertEquals("JD_FETCH_UNSUPPORTED_SOURCE", exception.errorCode().name());
         verify(httpClient, never()).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
@@ -359,13 +370,13 @@ class JdFetchServiceTest {
     @Test
     void fetchIoFailureReturnsBadGateway() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
         doThrow(new IOException("timeout"))
                 .when(httpClient)
                 .send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
 
         assertEquals("JD_FETCH_FAILED", exception.errorCode().name());
     }
@@ -373,13 +384,13 @@ class JdFetchServiceTest {
     @Test
     void interruptedFetchReturnsBadGateway() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
         doThrow(new InterruptedException("interrupted"))
                 .when(httpClient)
                 .send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
 
         assertEquals("JD_FETCH_FAILED", exception.errorCode().name());
     }
@@ -387,12 +398,12 @@ class JdFetchServiceTest {
     @Test
     void nonSuccessfulHttpStatusReturnsBadGateway() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(302, "<html><body>redirect</body></html>"));
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
 
         assertEquals("JD_FETCH_FAILED", exception.errorCode().name());
     }
@@ -400,13 +411,13 @@ class JdFetchServiceTest {
     @Test
     void oversizedResponseReturnsBadGateway() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
         String body = "a".repeat(1_000_001);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, body));
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456")));
 
         assertEquals("JD_FETCH_FAILED", exception.errorCode().name());
     }
@@ -420,7 +431,7 @@ class JdFetchServiceTest {
                         URI.create(url), java.util.Map.of()));
 
         ApiException error = assertThrows(ApiException.class, () ->
-                new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         assertEquals("JD_FETCH_FAILED", error.errorCode().name());
         verify(client, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
@@ -428,7 +439,7 @@ class JdFetchServiceTest {
     @Test
     void redirectOutsideAllowlistReturnsBadGateway() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor());
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor());
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(
                         200,
@@ -437,7 +448,7 @@ class JdFetchServiceTest {
                 ));
 
         ApiException exception = assertThrows(ApiException.class,
-                () -> service.fetch(new JdFetchRequest("https://jobkorea.co.kr/Recruit/GI_Read/123456")));
+                () -> service.fetch(USER_ID, new JdFetchRequest("https://jobkorea.co.kr/Recruit/GI_Read/123456")));
 
         assertEquals("JD_FETCH_FAILED", exception.errorCode().name());
     }
@@ -449,8 +460,8 @@ class JdFetchServiceTest {
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, fixture("jd/fixtures/wanted-static.html"), URI.create(url)));
 
-        JdFetchResponse result = new JdFetchService(http, new JdHtmlExtractor())
-                .fetch(new JdFetchRequest(url));
+        JdFetchResponse result = fetchService(http, new JdHtmlExtractor())
+                .fetch(USER_ID, new JdFetchRequest(url));
 
         assertEquals("wanted", result.sourceSite());
         assertEquals("static-html", result.fetchMode());
@@ -468,8 +479,8 @@ class JdFetchServiceTest {
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, fixture("jd/fixtures/wanted-collapsed.html"), URI.create(url)));
 
-        JdFetchResponse result = new JdFetchService(http, new JdHtmlExtractor())
-                .fetch(new JdFetchRequest(url));
+        JdFetchResponse result = fetchService(http, new JdHtmlExtractor())
+                .fetch(USER_ID, new JdFetchRequest(url));
 
         assertEquals("wanted", result.sourceSite());
         assertEquals("static-html", result.fetchMode());
@@ -504,8 +515,8 @@ class JdFetchServiceTest {
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, fixture("jd/fixtures/wanted-next-data.html"), URI.create(url)));
 
-        JdFetchResponse result = new JdFetchService(http, new JdHtmlExtractor())
-                .fetch(new JdFetchRequest(url));
+        JdFetchResponse result = fetchService(http, new JdHtmlExtractor())
+                .fetch(USER_ID, new JdFetchRequest(url));
 
         assertEquals("wanted", result.sourceSite());
         assertEquals("static-html", result.fetchMode());
@@ -522,7 +533,7 @@ class JdFetchServiceTest {
                 .thenReturn(response(200, fixture("jd/fixtures/wanted-closed.html"), URI.create(url)));
 
         ApiException error = assertThrows(ApiException.class, () ->
-                new JdFetchService(http, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         assertEquals("JD_FETCH_UNSUPPORTED_SOURCE", error.errorCode().name());
     }
 
@@ -536,7 +547,7 @@ class JdFetchServiceTest {
                                 + "지원하기 추천 포지션을 확인하세요.</main></body></html>", URI.create(url)));
 
         ApiException error = assertThrows(ApiException.class, () ->
-                new JdFetchService(http, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         assertEquals("JD_FETCH_UNSUPPORTED_SOURCE", error.errorCode().name());
     }
 
@@ -549,14 +560,14 @@ class JdFetchServiceTest {
         when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, html, URI.create(url)));
         ApiException error = assertThrows(ApiException.class, () ->
-                new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         assertEquals("JD_FETCH_UNSUPPORTED_SOURCE", error.errorCode().name());
     }
 
     @Test
     void wantedOnlyAcceptsNumericPostingPathsAndExactHosts() throws Exception {
         HttpClient http = mock(HttpClient.class);
-        JdFetchService service = new JdFetchService(http, new JdHtmlExtractor());
+        JdFetchService service = fetchService(http, new JdHtmlExtractor());
         for (String url : java.util.List.of(
                 "https://www.wanted.co.kr/jobs",
                 "https://www.wanted.co.kr/wd/not-a-number",
@@ -564,7 +575,7 @@ class JdFetchServiceTest {
                 "https://www.wanted.co.kr:8443/wd/400228",
                 "https://127.0.0.1/wd/400228"
         )) {
-            assertThrows(ApiException.class, () -> service.fetch(new JdFetchRequest(url)), url);
+            assertThrows(ApiException.class, () -> service.fetch(USER_ID, new JdFetchRequest(url)), url);
         }
         verify(http, never()).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
@@ -586,7 +597,7 @@ class JdFetchServiceTest {
                         public HttpClient.Version version() { return HttpClient.Version.HTTP_1_1; }
                     });
             ApiException error = assertThrows(ApiException.class, () ->
-                    new JdFetchService(http, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                    fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
             assertEquals("JD_FETCH_FAILED", error.errorCode().name());
             verify(http, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         }
@@ -606,8 +617,8 @@ class JdFetchServiceTest {
                     )))
                     .thenReturn(response(200, fixture("jd/fixtures/wanted-static.html"), destination));
 
-            JdFetchResponse result = new JdFetchService(http, new JdHtmlExtractor())
-                    .fetch(new JdFetchRequest(from));
+            JdFetchResponse result = fetchService(http, new JdHtmlExtractor())
+                    .fetch(USER_ID, new JdFetchRequest(from));
 
             assertEquals("wanted", result.sourceSite());
             assertEquals(from, result.sourceUrl());
@@ -628,7 +639,7 @@ class JdFetchServiceTest {
                 )));
 
         ApiException error = assertThrows(ApiException.class, () ->
-                new JdFetchService(http, new JdHtmlExtractor()).fetch(new JdFetchRequest(original)));
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(original)));
         assertEquals("JD_FETCH_FAILED", error.errorCode().name());
         verify(http, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
@@ -674,7 +685,7 @@ class JdFetchServiceTest {
         };
         when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
         ApiException error = assertThrows(ApiException.class, () ->
-                new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         assertEquals("JD_FETCH_FAILED", error.errorCode().name());
         assertThrows(IllegalStateException.class, largeBody::read);
     }

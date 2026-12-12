@@ -2,5 +2,6 @@ package com.jdsnack.analysis;
 
 enum AiQuotaType {
     ANALYSIS,
-    INTERVIEW
+    INTERVIEW,
+    JD_OCR
 }

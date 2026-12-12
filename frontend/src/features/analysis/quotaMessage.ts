@@ -4,6 +4,7 @@ import type { ApiContractError } from '../../services/api'
 const quotaMessages = {
   analysis: '오늘 분석 한도를 모두 썼어요.',
   interview: '오늘 면접 한도를 모두 썼어요.',
+  jdOcr: '오늘 공고 이미지 읽기 한도를 모두 썼어요.',
 }
 
 export function quotaExceededMessage(error: ApiContractError, scope: keyof typeof quotaMessages): string {

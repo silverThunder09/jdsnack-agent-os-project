@@ -1,6 +1,7 @@
 package com.jdsnack.jd;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import org.junit.jupiter.api.Test;
@@ -26,13 +27,19 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class JdFetchImageOcrTest {
+    private static final String USER_ID = "jd-test-user";
+
+    private final AiUsageQuotaService quotaService = mock(AiUsageQuotaService.class);
 
     private static final String JOB_URL = "https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123";
     private static final String JOBKOREA_URL = "https://www.jobkorea.co.kr/Recruit/GI_Read/777777";
@@ -46,8 +53,18 @@ class JdFetchImageOcrTest {
     private static final String OCR_TEXT =
             "주요업무 Java Spring Boot 기반 API를 개발하고 운영합니다. 자격요건 테스트 자동화와 장애 대응 경험이 필요합니다.";
 
+    private JdFetchService fetchService(HttpClient client, JdHtmlExtractor extractor) {
+        return fetchService(client, extractor, mock(JdImageOcr.class));
+    }
+
+    private JdFetchService fetchService(HttpClient client, JdHtmlExtractor extractor, JdImageOcr ocr) {
+        return new JdFetchService(client, client, extractor, ocr, quotaService);
+    }
+
     @Test
     void textExtractionSuccessDoesNotInvokeOcr() throws Exception {
+        // AC-03 / TC-05: OCR 한도가 소진된 계정도 텍스트 공고를 읽을 수 있다.
+        doThrow(new ApiException(ErrorCode.AI_QUOTA_EXCEEDED)).when(quotaService).reserveJdOcr(USER_ID);
         HttpClient httpClient = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
@@ -61,13 +78,14 @@ class JdFetchImageOcrTest {
                           <p>협업을 통한 플랫폼 아키텍처 개선 경험을 우대합니다.</p>
                         </section>
                         """, URI.create(JOB_URL)));
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr);
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor(), ocr);
 
-        JdFetchResponse result = service.fetch(new JdFetchRequest(JOB_URL));
+        JdFetchResponse result = service.fetch(USER_ID, new JdFetchRequest(JOB_URL));
 
         assertThat(result.fetchMode()).isEqualTo("static-html");
         verify(ocr, never()).isAvailable();
         verify(ocr, never()).extractText(any(), any());
+        verifyNoInteractions(quotaService);
     }
 
     @Test
@@ -78,9 +96,9 @@ class JdFetchImageOcrTest {
         when(ocr.extractText(any(), any())).thenReturn(OCR_TEXT);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenAnswer(invocation -> responseFor(invocation.getArgument(0), "image/png", new byte[]{1, 2, 3}));
-        JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr);
+        JdFetchService service = fetchService(httpClient, new JdHtmlExtractor(), ocr);
 
-        JdFetchResponse result = service.fetch(new JdFetchRequest(JOB_URL));
+        JdFetchResponse result = service.fetch(USER_ID, new JdFetchRequest(JOB_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.sourceSite()).isEqualTo("saramin");
@@ -94,6 +112,7 @@ class JdFetchImageOcrTest {
 
     @Test
     void multiImagePostingReadsEveryContentImageInDocumentOrder() throws Exception {
+        // AC-03 / TC-05: 첫 이미지의 제공자 호출 직전에 요청을 한 번 예약한다.
         String html = """
                 <html><head><title>백엔드 개발자 채용</title></head><body>
                   <div class="user_content">
@@ -132,8 +151,8 @@ class JdFetchImageOcrTest {
                     return htmlResponse(html, URI.create(JOB_URL));
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOB_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOB_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.jdText()).isEqualTo(
@@ -141,6 +160,29 @@ class JdFetchImageOcrTest {
                         + "자격요건 테스트 자동화와 장애 대응 경험이 필요합니다.\n"
                         + "복리후생 점심 식대와 교육비를 지원합니다.");
         verify(ocr, never()).extractText(new byte[]{9}, "image/png");
+        var order = inOrder(quotaService, ocr);
+        order.verify(quotaService).reserveJdOcr(USER_ID);
+        order.verify(ocr).extractText(new byte[]{1}, "image/png");
+        order.verify(ocr).extractText(new byte[]{2}, "image/png");
+        order.verify(ocr).extractText(new byte[]{3}, "image/png");
+        verify(quotaService).reserveJdOcr(USER_ID);
+    }
+
+    @Test
+    void ocrQuotaErrorStopsProviderBeforeTheFirstImage() throws Exception {
+        // AC-03 / TC-05: 429는 일반 수집 실패로 바뀌지 않는다.
+        HttpClient client = mock(HttpClient.class);
+        JdImageOcr ocr = availableOcr();
+        var quotaError = new ApiException(ErrorCode.AI_QUOTA_EXCEEDED, Map.of("quotaType", "JD_OCR"));
+        doThrow(quotaError).when(quotaService).reserveJdOcr(USER_ID);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> responseFor(invocation.getArgument(0), "image/png", new byte[]{1}));
+
+        var service = fetchService(client, new JdHtmlExtractor(), ocr);
+        assertThat(assertThrows(ApiException.class, () -> service.fetch(USER_ID, new JdFetchRequest(JOB_URL))))
+                .isSameAs(quotaError);
+        verify(quotaService).reserveJdOcr(USER_ID);
+        verify(ocr, never()).extractText(any(), any());
     }
 
     @Test
@@ -176,8 +218,8 @@ class JdFetchImageOcrTest {
                     return htmlResponse(html, URI.create(JOB_URL));
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOB_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOB_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.jdText()).isEqualTo(
@@ -207,7 +249,7 @@ class JdFetchImageOcrTest {
                     return htmlResponse(html, URI.create(JOB_URL));
                 });
 
-        new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOB_URL));
+        fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(JOB_URL));
 
         verify(ocr, times(10)).extractText(any(), any());
     }
@@ -227,8 +269,8 @@ class JdFetchImageOcrTest {
                     return htmlResponse(fixture("jd/fixtures/jobkorea-image-only.html"), URI.create(JOBKOREA_URL));
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
@@ -250,8 +292,8 @@ class JdFetchImageOcrTest {
                 .thenAnswer(invocation -> jobKoreaPage(invocation.getArgument(0),
                         "jd/fixtures/jobkorea-gi-read-main.html", "jd/fixtures/jobkorea-gi-read-detail-text.html"));
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.fetchMode()).isEqualTo("static-html");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
@@ -288,8 +330,8 @@ class JdFetchImageOcrTest {
                             "jd/fixtures/jobkorea-gi-read-main.html", "jd/fixtures/jobkorea-gi-read-detail-images.html");
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
@@ -309,8 +351,8 @@ class JdFetchImageOcrTest {
                 .thenAnswer(invocation -> htmlResponse(
                         fixture("jd/fixtures/jobkorea-position-description-text.html"), URI.create(JOBKOREA_URL)));
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.fetchMode()).isEqualTo("static-html");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
@@ -346,8 +388,8 @@ class JdFetchImageOcrTest {
                             fixture("jd/fixtures/jobkorea-position-description-image.html"), URI.create(JOBKOREA_URL));
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
@@ -378,8 +420,8 @@ class JdFetchImageOcrTest {
                     .thenAnswer(invocation -> htmlResponse(mainHtml, URI.create(JOBKOREA_URL)));
 
             try {
-                new JdFetchService(httpClient, new JdHtmlExtractor(), mock(JdImageOcr.class))
-                        .fetch(new JdFetchRequest(JOBKOREA_URL));
+                fetchService(httpClient, new JdHtmlExtractor(), mock(JdImageOcr.class))
+                        .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
             } catch (ApiException ignored) {
                 // The outer page alone may not pass the JD quality check; only the request count matters.
             }
@@ -396,8 +438,8 @@ class JdFetchImageOcrTest {
                 .thenReturn(htmlResponse(fixture(RSC_MAIN), URI.create(JOBKOREA_URL)))
                 .thenAnswer(call -> htmlResponse(fixture(RSC_DETAIL), call.<HttpRequest>getArgument(0).uri()));
 
-        JdFetchResponse result = new JdFetchService(client, new JdHtmlExtractor())
-                .fetch(new JdFetchRequest(requestUrl));
+        JdFetchResponse result = fetchService(client, new JdHtmlExtractor())
+                .fetch(USER_ID, new JdFetchRequest(requestUrl));
 
         assertThat(result.sourceUrl()).isEqualTo(requestUrl);
         assertThat(result.title()).isEqualTo("플랫폼 개발자 채용 | 잡코리아");
@@ -424,7 +466,7 @@ class JdFetchImageOcrTest {
                 .thenReturn(htmlResponse(main, URI.create(JOBKOREA_URL)))
                 .thenAnswer(call -> htmlResponse(fixture(RSC_DETAIL), call.<HttpRequest>getArgument(0).uri()));
 
-        var result = new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(JOBKOREA_URL));
+        var result = fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         var captor = ArgumentCaptor.forClass(HttpRequest.class);
         verify(client, times(2)).send(captor.capture(), any(HttpResponse.BodyHandler.class));
@@ -466,7 +508,7 @@ class JdFetchImageOcrTest {
                     return jobKoreaPage(request, RSC_MAIN, "jd/fixtures/jobkorea-gi-read-detail-images.html");
                 });
 
-        var result = new JdFetchService(client, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOBKOREA_URL));
+        var result = fetchService(client, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
@@ -492,7 +534,7 @@ class JdFetchImageOcrTest {
         when(ocr.extractText(any(), any())).thenReturn("");
 
         ApiException error = assertThrows(ApiException.class,
-                () -> new JdFetchService(client, extractor, ocr).fetch(new JdFetchRequest(JOBKOREA_URL)));
+                () -> fetchService(client, extractor, ocr).fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL)));
 
         assertThat(error.errorCode()).isEqualTo(ErrorCode.JD_FETCH_EMPTY_CONTENT);
         verify(ocr).extractText(new byte[]{6}, "image/png");
@@ -508,7 +550,7 @@ class JdFetchImageOcrTest {
                         call.<HttpRequest>getArgument(0).uri(), Map.of("Location", List.of("https://other.example/"))));
 
         ApiException error = assertThrows(ApiException.class,
-                () -> new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(JOBKOREA_URL)));
+                () -> fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL)));
 
         assertThat(error.errorCode()).isEqualTo(ErrorCode.JD_FETCH_FAILED);
         verify(client, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
@@ -529,7 +571,7 @@ class JdFetchImageOcrTest {
                 .thenAnswer(call -> htmlResponse(fixture("jd/fixtures/jobkorea-gi-read-detail-text.html"),
                         call.<HttpRequest>getArgument(0).uri()));
 
-        var result = new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(JOBKOREA_URL));
+        var result = fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
 
         assertThat(result.jdText()).contains(expectedText);
         var captor = ArgumentCaptor.forClass(HttpRequest.class);
@@ -555,8 +597,8 @@ class JdFetchImageOcrTest {
                     return htmlResponse(fixture("jd/fixtures/wanted-image-only.html"), URI.create(url));
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(url));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(url));
 
         assertThat(result.sourceSite()).isEqualTo("wanted");
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
@@ -581,7 +623,7 @@ class JdFetchImageOcrTest {
                 ));
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(url)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(url)));
         verify(httpClient, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         verify(ocr, never()).extractText(any(), any());
     }
@@ -605,7 +647,7 @@ class JdFetchImageOcrTest {
                     .thenReturn(htmlResponse(imageWithPort, URI.create(url)));
 
             assertThrows(ApiException.class, () ->
-                    new JdFetchService(client, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(url)));
+                    fetchService(client, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(url)));
             verify(client, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
             verify(ocr, never()).extractText(any(), any());
         }
@@ -630,7 +672,7 @@ class JdFetchImageOcrTest {
                 });
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(url)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(url)));
         verify(ocr).extractText(new byte[]{1}, "image/png");
     }
 
@@ -645,8 +687,8 @@ class JdFetchImageOcrTest {
                 ));
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                        .fetch(new JdFetchRequest(JOBKOREA_URL)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                        .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL)));
         verify(httpClient).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         verify(ocr, never()).extractText(any(), any());
     }
@@ -665,8 +707,8 @@ class JdFetchImageOcrTest {
                     .thenReturn(htmlResponse(html, URI.create(JOBKOREA_URL)));
 
             assertThrows(ApiException.class, () ->
-                    new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                            .fetch(new JdFetchRequest(JOBKOREA_URL)));
+                    fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                            .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL)));
             verify(httpClient, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
             verify(ocr, never()).extractText(any(), any());
         }
@@ -691,8 +733,8 @@ class JdFetchImageOcrTest {
                 });
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                        .fetch(new JdFetchRequest(JOBKOREA_URL)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                        .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL)));
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         verify(ocr, never()).extractText(any(), any());
     }
@@ -728,8 +770,8 @@ class JdFetchImageOcrTest {
                     };
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(relayUrl));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(relayUrl));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         verify(ocr).extractText(new byte[]{4, 5, 6}, "image/png");
@@ -745,9 +787,9 @@ class JdFetchImageOcrTest {
             JdImageOcr ocr = availableOcr();
             when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                     .thenReturn(htmlResponse(imageHtml(imageUrl), URI.create(JOB_URL)));
-            JdFetchService service = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr);
+            JdFetchService service = fetchService(httpClient, new JdHtmlExtractor(), ocr);
 
-            assertThrows(ApiException.class, () -> service.fetch(new JdFetchRequest(JOB_URL)));
+            assertThrows(ApiException.class, () -> service.fetch(USER_ID, new JdFetchRequest(JOB_URL)));
             verify(httpClient).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
             verify(ocr, never()).extractText(any(), any());
         }
@@ -765,7 +807,7 @@ class JdFetchImageOcrTest {
                     .thenReturn(htmlResponse(html, URI.create(JOB_URL)));
 
             assertThrows(ApiException.class, () ->
-                    new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOB_URL)));
+                    fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(JOB_URL)));
             verify(ocr, never()).extractText(any(), any());
         }
     }
@@ -773,9 +815,11 @@ class JdFetchImageOcrTest {
     @Test
     void invalidContentTypeAndOversizedImagesFallBackToOriginalError() throws Exception {
         assertRejectedImage("text/html", new byte[]{1, 2, 3});
+        assertRejectedImage("image/png", new byte[0]);
         assertRejectedImage("image/png", new byte[8 * 1024 * 1024 + 1]);
         assertRejectedJobKoreaImage("text/html", new byte[]{1, 2, 3});
         assertRejectedJobKoreaImage("image/png", new byte[8 * 1024 * 1024 + 1]);
+        verifyNoInteractions(quotaService);
     }
 
     @Test
@@ -787,10 +831,11 @@ class JdFetchImageOcrTest {
                 .thenReturn(htmlResponse(IMAGE_HTML, URI.create(JOB_URL)));
 
         ApiException unavailableError = assertThrows(ApiException.class, () ->
-                new JdFetchService(unavailableClient, new JdHtmlExtractor(), unavailableOcr)
-                        .fetch(new JdFetchRequest(JOB_URL)));
+                fetchService(unavailableClient, new JdHtmlExtractor(), unavailableOcr)
+                        .fetch(USER_ID, new JdFetchRequest(JOB_URL)));
         assertThat(unavailableError.errorCode().name()).isEqualTo("JD_FETCH_UNSUPPORTED_SOURCE");
         verify(unavailableClient).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verifyNoInteractions(quotaService);
 
         HttpClient failingClient = mock(HttpClient.class);
         JdImageOcr failingOcr = availableOcr();
@@ -799,9 +844,10 @@ class JdFetchImageOcrTest {
                 .thenAnswer(invocation -> responseFor(invocation.getArgument(0), "image/png", new byte[]{1}));
 
         ApiException failedError = assertThrows(ApiException.class, () ->
-                new JdFetchService(failingClient, new JdHtmlExtractor(), failingOcr)
-                        .fetch(new JdFetchRequest(JOB_URL)));
+                fetchService(failingClient, new JdHtmlExtractor(), failingOcr)
+                        .fetch(USER_ID, new JdFetchRequest(JOB_URL)));
         assertThat(failedError.errorCode().name()).isEqualTo("JD_FETCH_UNSUPPORTED_SOURCE");
+        verify(quotaService).reserveJdOcr(USER_ID);
     }
 
     @Test
@@ -818,7 +864,7 @@ class JdFetchImageOcrTest {
                 });
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOB_URL)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(JOB_URL)));
         verify(ocr, never()).extractText(any(), any());
     }
 
@@ -841,7 +887,7 @@ class JdFetchImageOcrTest {
                 });
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOB_URL)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(JOB_URL)));
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         verify(ocr, never()).extractText(any(), any());
     }
@@ -869,8 +915,8 @@ class JdFetchImageOcrTest {
                     return imageResponse("image/png", new byte[]{7, 8}, request.uri());
                 });
 
-        JdFetchResponse result = new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(new JdFetchRequest(JOB_URL));
+        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                .fetch(USER_ID, new JdFetchRequest(JOB_URL));
 
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         verify(ocr).extractText(new byte[]{7, 8}, "image/png");
@@ -883,7 +929,7 @@ class JdFetchImageOcrTest {
                 .thenAnswer(invocation -> responseFor(invocation.getArgument(0), mimeType, bytes));
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(new JdFetchRequest(JOB_URL)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr).fetch(USER_ID, new JdFetchRequest(JOB_URL)));
         verify(ocr, never()).extractText(any(), any());
     }
 
@@ -903,8 +949,8 @@ class JdFetchImageOcrTest {
                 });
 
         assertThrows(ApiException.class, () ->
-                new JdFetchService(httpClient, new JdHtmlExtractor(), ocr)
-                        .fetch(new JdFetchRequest(JOBKOREA_URL)));
+                fetchService(httpClient, new JdHtmlExtractor(), ocr)
+                        .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL)));
         verify(httpClient, times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
         verify(ocr, never()).extractText(any(), any());
     }
@@ -915,7 +961,7 @@ class JdFetchImageOcrTest {
                 .thenReturn(htmlResponse(html, URI.create(url)));
 
         assertThrows(ApiException.class,
-                () -> new JdFetchService(client, new JdHtmlExtractor()).fetch(new JdFetchRequest(url)));
+                () -> fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         verify(client).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
 
