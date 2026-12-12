@@ -12,15 +12,13 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** AC-09·13, TC-09·13: 답변 제한, 로그인·일일 한도와 내용 미저장. */
-@SpringBootTest(properties = {"jdsnack.ai.usage.legacy-feedback-daily-limit=1", "jdsnack.diagnosis.mode=fixture"})
+@SpringBootTest(properties = {"JDSNACK_AI_USAGE_INTERVIEW_DAILY_LIMIT=1", "jdsnack.diagnosis.mode=fixture"})
 @AutoConfigureMockMvc
 @Transactional
 class InterviewFeedbackControllerTest {
@@ -34,12 +32,9 @@ class InterviewFeedbackControllerTest {
 
     @Test
     void validatesBeforeConsumingQuotaAndReturnsFeedbackForExactlyOneThousandCharacters() throws Exception {
-        String userId = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO app_user (user_id, provider, provider_subject, email, display_name, created_at, updated_at) "
-                + "VALUES (?, 'google', ?, ?, 'Test User', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                userId, "subject-" + userId, userId + "@example.com");
-        var session = new MockHttpSession();
-        session.setAttribute(GoogleAuthService.SESSION_USER_ID, userId);
+        // AC-02, AC-04 / TC-03, TC-07
+        MockHttpSession session = InterviewTestSession.create(jdbc);
+        String userId = (String) session.getAttribute(GoogleAuthService.SESSION_USER_ID);
 
         mvc.perform(post(PATH).contentType(MediaType.APPLICATION_JSON).content(body("답변")))
                 .andExpect(status().isUnauthorized())
@@ -60,6 +55,8 @@ class InterviewFeedbackControllerTest {
         mvc.perform(post(PATH).session(session).contentType(MediaType.APPLICATION_JSON).content(body("다시 답변")))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error.code").value("AI_QUOTA_EXCEEDED"))
+                .andExpect(jsonPath("$.error.metadata.quotaType").value("INTERVIEW"))
+                .andExpect(jsonPath("$.error.metadata.limit").value(1))
                 .andExpect(jsonPath("$.error.metadata.remaining").value(0));
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM analysis_history WHERE user_id = ?", Integer.class, userId)).isZero();

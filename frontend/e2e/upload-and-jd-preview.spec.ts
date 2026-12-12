@@ -531,6 +531,47 @@ test('TC-13 경력을 판단할 수 없으면 경고 없이 결과와 인쇄에 
   await expect(result.getByText('경력 조건 판단 불가')).toBeVisible()
 })
 
+test.describe('면접 일일 한도', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test('AC-02 TC-04 자동·직접 질문 생성과 답변 피드백의 초과 안내를 제자리에서 표시한다', async ({ page }) => {
+    const quota = { success: false, error: {
+      code: 'AI_QUOTA_EXCEEDED', message: '공통 한도 오류',
+      metadata: { quotaType: 'INTERVIEW', limit: 30, remaining: 0, resetAt: '2026-12-13T00:00:00+09:00' },
+    } }
+    await mockFixtureFlow(page)
+    let deniedPreviews = 0
+    await page.route('**/api/interview/preview', (route) => {
+      if (deniedPreviews++ < 2) return route.fulfill({ status: 429, json: quota })
+      return route.fallback()
+    })
+    await page.route('**/api/interview/feedback', (route) => route.fulfill({ status: 429, json: quota }))
+    await page.goto('/')
+    await pasteJdAndUpload(page, fixtureDocx)
+    await next(page)
+    await page.getByRole('checkbox', { name: '면접 예상 질문' }).check()
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
+    await page.getByRole('button', { name: '면접 예상 질문' }).click()
+    const dialog = page.getByRole('dialog', { name: '면접 예상 질문' })
+    await expect(dialog.getByRole('alert')).toHaveText(/오늘 면접 한도를 모두 썼어요.*0\/30회.*2026\. 12\. 13\. 오전 12:00 \(한국 시간\)/)
+    await page.keyboard.press('Escape')
+    await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
+
+    await page.getByRole('button', { name: '모의 면접' }).click()
+    const generate = page.getByRole('button', { name: '면접 질문 생성' })
+    await generate.click()
+    await expect(page.getByRole('alert')).toContainText('남은 횟수 0/30회')
+    await generate.click()
+    const workspace = page.getByRole('region', { name: '모의 면접 화면' })
+    const answer = workspace.getByRole('textbox', { name: '내 답변' })
+    await answer.fill('REST API를 설계하고 테스트를 자동화했습니다.')
+    await workspace.getByRole('button', { name: '피드백 받기' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('오늘 면접 한도를 모두 썼어요.')
+    await expect(answer).toHaveValue('REST API를 설계하고 테스트를 자동화했습니다.')
+    await expect(workspace.getByRole('heading', { name: 'Spring Boot API 설계 경험을 설명해 주세요.' })).toBeVisible()
+  })
+})
+
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 375, height: 667 }]) {
   test(`TC-06·10·11 W4 ${viewport.width}px에서 탭만 스크롤하고 키보드로 이동한다`, async ({ page }) => {
     await page.setViewportSize(viewport)

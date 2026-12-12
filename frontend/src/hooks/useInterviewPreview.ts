@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { NetworkError, previewInterview } from '../services/api'
+import { quotaExceededMessage } from '../features/analysis/quotaMessage'
+import { ApiContractError, NetworkError, previewInterview } from '../services/api'
 import type { InterviewPreviewRequest, ResultState } from '../types/diagnosis'
 
 const idleState: ResultState = {
@@ -28,7 +29,7 @@ export function useInterviewPreview() {
   const submit = async (request: InterviewPreviewRequest) => {
     const version = ++requestVersion.current
     setIsSubmitting(true)
-    setResult(loadingState)
+    setResult((previous) => ({ ...loadingState, interviewPreview: previous.interviewPreview }))
 
     try {
       const outcome = await previewInterview(request)
@@ -44,7 +45,7 @@ export function useInterviewPreview() {
         return
       }
 
-      setResult({
+      setResult((previous) => ({
         status: 'error',
         title:
           outcome.kind === 'not-enabled'
@@ -52,17 +53,22 @@ export function useInterviewPreview() {
             : '모의 면접 질문 생성을 완료하지 못했습니다',
         message: outcome.message,
         code: outcome.code,
-      })
+        interviewPreview: previous.interviewPreview,
+      }))
     } catch (error) {
       if (version !== requestVersion.current) return
-      setResult({
+      const quotaError = error instanceof ApiContractError && error.code === 'AI_QUOTA_EXCEEDED' ? error : undefined
+      setResult((previous) => ({
         status: 'error',
         title: '모의 면접 질문 생성을 완료하지 못했습니다',
-        message:
-          error instanceof NetworkError
+        code: quotaError?.code,
+        message: quotaError
+          ? quotaExceededMessage(quotaError, 'interview')
+          : error instanceof NetworkError
             ? error.message
             : '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
-      })
+        interviewPreview: previous.interviewPreview,
+      }))
     } finally {
       if (version === requestVersion.current) setIsSubmitting(false)
     }

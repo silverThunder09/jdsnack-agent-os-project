@@ -15,21 +15,21 @@ public class AiUsageQuotaService {
 
     private final AiUsageQuotaRepository repository;
     private final int analysisDailyLimit;
-    private final int legacyFeedbackDailyLimit;
+    private final int interviewDailyLimit;
     private final Clock clock;
 
     @Autowired
     public AiUsageQuotaService(AiUsageQuotaRepository repository,
                                @Value("${jdsnack.ai.usage.daily-limit}") int analysisDailyLimit,
-                               @Value("${jdsnack.ai.usage.legacy-feedback-daily-limit:20}") int legacyFeedbackDailyLimit) {
-        this(repository, analysisDailyLimit, legacyFeedbackDailyLimit, Clock.systemUTC());
+                               @Value("${jdsnack.ai.usage.interview-daily-limit}") int interviewDailyLimit) {
+        this(repository, analysisDailyLimit, interviewDailyLimit, Clock.systemUTC());
     }
 
-    AiUsageQuotaService(AiUsageQuotaRepository repository, int analysisDailyLimit, int legacyFeedbackDailyLimit,
+    AiUsageQuotaService(AiUsageQuotaRepository repository, int analysisDailyLimit, int interviewDailyLimit,
                         Clock clock) {
         this.repository = repository;
         this.analysisDailyLimit = analysisDailyLimit;
-        this.legacyFeedbackDailyLimit = legacyFeedbackDailyLimit;
+        this.interviewDailyLimit = interviewDailyLimit;
         this.clock = clock;
     }
 
@@ -37,8 +37,8 @@ public class AiUsageQuotaService {
         reserve(userId, endpoint, AiQuotaType.ANALYSIS, analysisDailyLimit);
     }
 
-    public void reserveLegacyFeedback(String userId, String endpoint) {
-        reserve(userId, endpoint, AiQuotaType.LEGACY_INTERVIEW_FEEDBACK, legacyFeedbackDailyLimit);
+    public void reserveInterview(String userId, String endpoint) {
+        reserve(userId, endpoint, AiQuotaType.INTERVIEW, interviewDailyLimit);
     }
 
     private void reserve(String userId, String endpoint, AiQuotaType quotaType, int dailyLimit) {

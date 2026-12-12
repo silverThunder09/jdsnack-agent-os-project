@@ -331,6 +331,42 @@ describe('새로운 분석 시작 페이지', () => {
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
+  it.each([true, false])('AC-02 TC-04 질문 생성 한도 안내가 분석 결과를 보존한다 (자동 생성: %s)', async (automatic) => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
+      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: {
+        code: 'AI_QUOTA_EXCEEDED', message: '공통 한도 오류',
+        metadata: { quotaType: 'INTERVIEW', limit: 12, remaining: 0, resetAt: '2026-12-12T15:00:00Z' },
+      } }), { status: 429 }))
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    if (automatic) await user.click(screen.getByRole('checkbox', { name: '면접 예상 질문' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
+
+    if (automatic) {
+      await user.click(screen.getByRole('button', { name: '면접 예상 질문' }))
+    } else {
+      await user.click(screen.getByRole('button', { name: '모의 면접' }))
+      await user.click(screen.getByRole('button', { name: '면접 질문 생성' }))
+    }
+    const area = automatic
+      ? within(screen.getByRole('dialog', { name: '면접 예상 질문' }))
+      : screen
+    const alert = await area.findByRole('alert')
+    expect(alert).toHaveTextContent('오늘 면접 한도를 모두 썼어요. 남은 횟수 0/12회.')
+    expect(alert).toHaveTextContent(/2026\. 12\. 13\. 오전 12:00 \(한국 시간\)/)
+    if (automatic) {
+      await user.keyboard('{Escape}')
+    } else {
+      await user.click(screen.getByRole('button', { name: '분석 결과' }))
+    }
+    expect(within(screen.getByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
+  })
+
   it('기존 이력서 텍스트를 직접 입력할 수 있다', async () => {
     const user = userEvent.setup()
     await renderAuthenticatedApp()

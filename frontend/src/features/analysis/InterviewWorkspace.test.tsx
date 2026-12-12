@@ -74,6 +74,38 @@ it('TC-09·13: 1,000자 경계, 실패 복구, 진행 수, 답변 다시 쓰기�
   expect([{ ...localStorage }, { ...sessionStorage }]).toEqual(beforeStorage)
 })
 
+it.each([true, false])('AC-02 TC-04: 면접 한도 초과 후 질문, 답변 초안, 기존 피드백을 유지한다 (구 응답: %s)', async (legacy) => {
+  const user = userEvent.setup()
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { good: '기존 역할 피드백', add: '검증', caution: '성과' } })))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: {
+      code: 'AI_QUOTA_EXCEEDED', message: '공통 한도 오류',
+      metadata: legacy ? { limit: 20, remaining: 0, resetAt: 'invalid' }
+        : { quotaType: 'INTERVIEW', limit: 30, remaining: 0, resetAt: '2026-12-12T15:00:00Z' },
+    } }), { status: 429 })))
+  render(<InterviewWorkspace preview={preview} initialIndex={0} jobTitle="" resumeText={resumeText} jdText={jdText} />)
+  const attempt = screen.getByRole('textbox', { name: '내 답변' })
+  await user.type(attempt, '원래 답변')
+  await user.click(screen.getByRole('button', { name: '피드백 받기' }))
+  expect(await screen.findByText('기존 역할 피드백')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '다시 답하기' }))
+  const draft = screen.getByRole('textbox', { name: '내 답변' })
+  await user.clear(draft)
+  await user.type(draft, '고친 답변')
+  await user.click(screen.getByRole('button', { name: '피드백 받기' }))
+
+  const notice = await screen.findByRole('alert')
+  expect(notice).toHaveTextContent(`오늘 면접 한도를 모두 썼어요. 남은 횟수 0/${legacy ? 20 : 30}회.`)
+  if (legacy) expect(notice).not.toHaveTextContent('다음 이용 가능 시각')
+  else expect(notice).toHaveTextContent(/2026\. 12\. 13\. 오전 12:00 \(한국 시간\)/)
+  expect(draft).toHaveValue('고친 답변')
+  expect(screen.getByText(/1개 답함/)).toBeVisible()
+  await user.click(screen.getByText('이전 피드백 보기'))
+  expect(screen.getByText('기존 역할 피드백')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '질문 목록' }))
+  expect(screen.getByRole('button', { name: /질문 2/ })).toBeVisible()
+})
+
 it('TC-09: 질문을 이동해도 늦게 도착한 피드백은 제출한 질문에 붙는다', async () => {
   const user = userEvent.setup()
   let resolveFeedback: (result: unknown) => void = () => {}

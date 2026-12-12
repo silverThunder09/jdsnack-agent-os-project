@@ -39,7 +39,7 @@ public class InterviewFeedbackService {
         if (mode == DiagnosisMode.STUB) {
             throw new ApiException(ErrorCode.INTERVIEW_FEEDBACK_NOT_ENABLED);
         }
-        quotaService.reserveLegacyFeedback(userId, QUOTA_ENDPOINT);
+        quotaService.reserveInterview(userId, QUOTA_ENDPOINT);
         if (mode == DiagnosisMode.FIXTURE) {
             return new InterviewFeedbackResponse(
                     "답변에서 본인이 맡은 역할을 설명했어요.",

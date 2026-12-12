@@ -1,5 +1,6 @@
 package com.jdsnack.interview;
 
+import com.jdsnack.auth.GoogleAuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -23,6 +24,7 @@ class InterviewPreviewStubModeControllerTest {
     @Test
     void validRequestReturnsNotEnabled() throws Exception {
         mockMvc.perform(post("/api/interview/preview")
+                        .sessionAttr(GoogleAuthService.SESSION_USER_ID, "stub-user")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {

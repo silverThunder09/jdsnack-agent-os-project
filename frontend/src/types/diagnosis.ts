@@ -265,7 +265,7 @@ export interface ApiError {
   code: ApiErrorCode
   message: string
   metadata?: {
-    quotaType?: 'ANALYSIS'
+    quotaType?: 'ANALYSIS' | 'INTERVIEW'
     retryAfter?: number
     limit?: number
     remaining?: number
