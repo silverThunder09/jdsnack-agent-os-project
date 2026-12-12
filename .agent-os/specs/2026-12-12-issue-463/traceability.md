@@ -2,12 +2,12 @@
 
 | REQ | AC | TC | 계약 문서 | 티켓 |
 |---|---|---|---|---|
-| REQ-01 | AC-01 | TC-01, TC-02 | [API](api-spec.md), [UI](ui-spec.md) | T1 |
-| REQ-02 | AC-02 | TC-03, TC-04 | [API](api-spec.md), [UI](ui-spec.md) | T2 |
-| REQ-03 | AC-03 | TC-05, TC-06 | [API](api-spec.md), [UI](ui-spec.md) | T3 |
-| REQ-04 | AC-04 | TC-07 | [API](api-spec.md) | T1, T2, T3 |
-| REQ-05 | AC-05 | TC-08 | [API](api-spec.md) | T4 |
-| REQ-02 | AC-06 | TC-09 | [모의 면접 API](../../../docs/architecture/interview-api-spec.md), [UI](ui-spec.md) | T2, T4 |
+| REQ-01 | AC-01 | TC-01, TC-02 | api-spec.md, ui-spec.md | T1 |
+| REQ-02 | AC-02 | TC-03, TC-04 | api-spec.md, ui-spec.md | T2 |
+| REQ-03 | AC-03 | TC-05, TC-06 | api-spec.md, ui-spec.md | T3 |
+| REQ-04 | AC-04 | TC-07 | api-spec.md | T1, T2, T3 |
+| REQ-05 | AC-05 | TC-08 | api-spec.md | T4 |
+| REQ-02 | AC-06 | TC-09 | ui-spec.md, ../../../docs/architecture/interview-api-spec.md | T2, T4 |
 
 ## 검증 기록
 
