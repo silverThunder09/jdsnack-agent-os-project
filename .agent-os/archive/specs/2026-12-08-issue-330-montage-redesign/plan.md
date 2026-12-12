@@ -2,7 +2,7 @@
 
 - 구현 상태: `completed`
 - 마지막 수정일은 2026-12-10입니다.
-- [#329 구현과 검증](../../archive/specs/2026-12-08-issue-329/plan.md)은 완료됐습니다. 각 티켓을 구현할 때 해당 [분석 UI 계약](../../../docs/architecture/analysis-ui-spec.md)과 관련 정본을 함께 갱신합니다.
+- [#329 구현과 검증](../2026-12-08-issue-329/plan.md)은 완료됐습니다. 각 티켓을 구현할 때 해당 [분석 UI 계약](../../../../docs/architecture/analysis-ui-spec.md)과 관련 정본을 함께 갱신합니다.
 - 범위와 완료 기준은 [요구사항](requirements.md), [수용 기준](acceptance-criteria.md), [추적성](traceability.md)을 따릅니다. 각 티켓은 데스크톱 1280·폰 375 레이아웃, 키보드·대비 검증, Vitest와 Playwright 시나리오를 포함합니다.
 
 ### T1. 공통 토큰, 헤더, 홈과 로그인 창
@@ -40,7 +40,7 @@
 ### T5. W6 면접 예상 질문 팝업과 W7 모의 면접
 
 - 상태: `completed`
-- 의존성: T3. W7은 [모의 면접 답변 피드백 계약](../../../docs/architecture/interview-api-spec.md#답변-피드백)을 사용합니다.
+- 의존성: T3. W7은 [모의 면접 답변 피드백 계약](../../../../docs/architecture/interview-api-spec.md#답변-피드백)을 사용합니다.
 - 범위: REQ-07, REQ-08, REQ-09. 질문 팝업과 필터, 모의 면접 화면, 질문 전달과 피드백 표시를 구현합니다.
 - 완료 조건: AC-08~AC-09와 W6·W7의 AC-10~AC-11, TC-08~TC-11, TC-13 통과.
 - 결과: W6 질문 팝업·필터와 W7 질문별 답변·피드백을 구현했습니다. Gradle 388건, Vitest 전체 실행 113건과 실패 항목 재실행 2건, ESLint·빌드가 통과했습니다. Playwright·Compose 실행 제한은 [T5 검증 기록](traceability.md#t5-검증-기록)에 적었습니다.
@@ -53,4 +53,4 @@
 - 완료 조건: AC-12, AC-14와 W10의 AC-10~AC-11, TC-12, TC-14, TC-10, TC-11 통과. 마지막으로 머지되는 티켓에서 전체 수용 기준을 다시 검증합니다.
 - 결과: W10 기간 선택·요약·사용자 검색·상세·호출 로그 필터와 관리자 API를 구현했습니다. Gradle 392건, Vitest 118건(전체 117건과 실패 항목 재실행 1건), ESLint, 빌드, 직접 실행 health·인가를 검증했습니다. Playwright·Compose 실행 제약과 PostgreSQL 조건부 제외는 [T6 검증 기록](traceability.md#t6-검증-기록)에 적었습니다.
 
-구현 티켓에서 프론트 테스트·lint·빌드와 Playwright를 실행합니다. 코드 변경의 런타임 검증은 [완료 정의](../../standards/definition-of-done.md)와 [브라우저 스모크 기준](../../operations/browser-smoke-checks.md)을 따릅니다.
+구현 티켓에서 프론트 테스트·lint·빌드와 Playwright를 실행합니다. 코드 변경의 런타임 검증은 [완료 정의](../../../standards/definition-of-done.md)와 [브라우저 스모크 기준](../../../operations/browser-smoke-checks.md)을 따릅니다.

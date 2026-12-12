@@ -1,6 +1,6 @@
 # 테스트 시나리오
 
-Vitest와 Playwright는 기존 [테스트 표준](../../standards/testing-standards.md)과 route mock을 사용합니다. 매칭 fixture는 [#329 응답](../../archive/specs/2026-12-08-issue-329/api-spec.md)을 따릅니다.
+Vitest와 Playwright는 기존 [테스트 표준](../../../standards/testing-standards.md)과 route mock을 사용합니다. 매칭 fixture는 [#329 응답](../2026-12-08-issue-329/api-spec.md)을 따릅니다.
 
 T1은 `AppShell.test.tsx`, `App.test.tsx`, `AuthGate.test.tsx`, `home-and-shell.spec.ts`에서 TC-01~04·10·11의 공통 셸과 W8·W9 범위를 검증합니다. TC-03에서 세션 응답의 선택적 `dailyAnalysisLimit`에 20, 30 또는 누락을 사용합니다. TC-12의 T1 회귀는 기록 조회·삭제·내보내기와 기존 관리자 접근·토큰 적용을 검증합니다.
 
@@ -28,5 +28,5 @@ T6는 `AiUsageAdminControllerTest`에서 사용자 목록 정렬·페이지·한
 | TC-10 | Playwright에서 W3~W10을 1280×800, 390×844, 375×667로 연다. 결과 탭을 전환하고 폰 메뉴, 로그인, 예상 질문, 첨삭 탭, 관리자 사용자 행을 조작한다. 긴 데이터를 넣고 본문을 스크롤한다. | 시안의 제목·주요 문구·영역 순서가 맞고 문서 너비·높이가 창을 넘지 않는다. 본문을 스크롤해도 헤더와 고정 버튼 줄은 움직이지 않으며 W4에서는 선택 탭 내용만 이동한다. 폰은 예상 질문을 하단 창으로, 로그인을 전체 화면으로 연다. |
 | TC-11 | Playwright에서 키보드로 새 분석 단계, 결과 탭, 팝업, 첨삭 이전·다음·번호, 모의 면접 이동, 관리자 기간·사용자 상세·로그 필터를 조작한다. 실제 문구색과 배경색으로 대비를 계산한다. | 모든 조작이 가능하며 포커스 표시가 보인다. Google 버튼과 칩을 포함한 텍스트·배경 조합의 대비가 4.5:1 이상이다. |
 | TC-12 | `AnalysisHistoryView.test.tsx`, `AdminAiUsage.test.tsx`, `admin-ai-usage.spec.ts`를 실행한다. 관리자 화면을 1280·375로 열고 기간을 바꾼다. | 기존 기록 조회·삭제·내보내기가 통과하고 공통 토큰이 적용된다. 관리자 화면이 W10 영역 순서를 갖고 기간 변경이 요약·표·그래프에 반영된다. 권한 없음·빈 상태·품질 평가 빈 상태 문구가 유지되고 375에서 페이지 가로 스크롤이 없다. |
-| TC-13 | Playwright에서 분석부터 첨삭 새 창·질문 팝업·모의 면접까지 진행한 뒤 두 창의 `localStorage`·`sessionStorage`와 네트워크 요청을 확인한다. | 저장소에 입력·결과가 없고 이력서 저장 요청이 없다. 서버 무저장은 #329 Spec과 기존 [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)의 테스트가 검증한다. |
+| TC-13 | Playwright에서 분석부터 첨삭 새 창·질문 팝업·모의 면접까지 진행한 뒤 두 창의 `localStorage`·`sessionStorage`와 네트워크 요청을 확인한다. | 저장소에 입력·결과가 없고 이력서 저장 요청이 없다. 서버 무저장은 #329 Spec과 기존 [분석 API 계약](../../../../docs/architecture/analysis-api-spec.md)의 테스트가 검증한다. |
 | TC-14 | 관리자 API·서비스 테스트에서 사용자 코드 앞부분 검색, 유효하지 않은 입력, 상세 및 로그 필터의 정상·미등록·충돌, 페이지 이동, 비로그인·일반 사용자 접근을 확인한다. Vitest·Playwright에서 검색, 행 선택, 로그 필터 해제를 실행한다. | 호출 수 내림차순 정렬과 기간 집계·오늘 한도·최근 7일·기능별 데이터가 fixture와 일치한다. 형식 오류 400, 미등록 404, 충돌 409, 비로그인 401, 일반 사용자 403이다. 응답 어디에도 원시 사용자 ID·이메일·이름·원문이 없고, 행 선택과 필터 해제가 로그에 반영된다. |
