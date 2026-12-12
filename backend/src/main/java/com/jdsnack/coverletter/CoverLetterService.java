@@ -54,7 +54,7 @@ public class CoverLetterService {
         String resumeText = diagnoseService.validate(request.resumeText());
         List<CoverLetterQuestion> questions = questions(request.questions());
 
-        quotaService.consume(userId, QUOTA_ENDPOINT);
+        quotaService.reserveAnalysis(userId, QUOTA_ENDPOINT);
         List<String> passages = CoverLetterComposer.passages(resumeText);
         return CoverLetterComposer.compose(passages, questions, selectProvider().select(passages, questions));
     }

@@ -16,4 +16,4 @@ Gemini의 분석 근거 포함 응답에서 확인 가능한 Gap 또는 누락 �
 
 성공하면 `data`에 비어 있지 않은 문자열 `{ good, add, caution }`을 반환합니다. 질문, 답변, 이력서와 선택한 공고를 근거로 한국어 피드백을 만들며 합격 가능성을 평가하지 않습니다. `fixture`는 고정 피드백을 제공하고 `stub`은 `501 INTERVIEW_FEEDBACK_NOT_ENABLED`를 반환합니다. `ai-local`은 Gemini를 호출합니다.
 
-비로그인은 `401`, 잘못된 질문·답변·공고 입력은 `400 INVALID_FEEDBACK_INPUT`입니다. 이력서 검증 오류와 Gemini 오류는 기존 오류 봉투를 따릅니다. 활성 모드에서는 검증이 끝난 피드백 요청마다 기존 일일 AI 한도를 한 번 사용합니다. 한도에 도달하면 제공자 호출 전에 `429 AI_QUOTA_EXCEEDED`를 반환합니다. Gemini 호출에는 `INTERVIEW`, `interview-feedback-v1`을 기록하며 질문·답변·이력서·공고·피드백은 이력이나 호출 로그에 저장하지 않습니다.
+비로그인은 `401`, 잘못된 질문·답변·공고 입력은 `400 INVALID_FEEDBACK_INPUT`입니다. 이력서 검증 오류와 Gemini 오류는 기존 오류 봉투를 따릅니다. 활성 모드에서는 검증이 끝난 피드백 요청마다 기존 피드백 차단(일일 기본 20회)을 적용하되 분석 횟수에는 포함하지 않습니다. 통합 면접 한도 적용 전까지 초과 시 제공자 호출 전에 기존 `429 AI_QUOTA_EXCEEDED` 형식을 반환합니다. Gemini 호출에는 `INTERVIEW`, `interview-feedback-v1`을 기록하며 질문·답변·이력서·공고·피드백은 이력이나 호출 로그에 저장하지 않습니다.

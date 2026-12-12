@@ -316,6 +316,7 @@ class AnalysisControllerTest {
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
                         .content(textInput(RESUME_TEXT)))
                 .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.metadata.quotaType").value("ANALYSIS"))
                 .andExpect(jsonPath("$.error.metadata.remaining").value(0))
                 .andExpect(jsonPath("$.error.metadata.limit").value(2))
                 .andExpect(jsonPath("$.error.metadata.resetAt").isString());
@@ -323,6 +324,13 @@ class AnalysisControllerTest {
         verify(sentenceService, times(2)).preview(any());
         verifyNoInteractions(atsService);
         assertNoAnalysisRecords();
+    }
+
+    @Test
+    void tc07SessionAdvertisesTheConfiguredAnalysisLimit() throws Exception {
+        mockMvc.perform(get("/api/auth/session").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.dailyAnalysisLimit").value(2));
     }
 
     @Test

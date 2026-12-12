@@ -27,11 +27,13 @@ flowchart LR
   Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
   Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status, READY text length"]
-  Backend -->|"/api/analysis"| Bundle["Validate input → consume daily quota"]
+  Backend -->|"/api/analysis"| Bundle["Validate input and reserve ANALYSIS quota"]
   Bundle --> Analysis["JD match + sentence editing"]
   Backend --> Preview["Independent preview APIs"]
   Preview --> Gemini
-  Backend -->|"/api/analysis/cover-letter"| CoverLetter["Cover letter draft (same daily quota)"]
+  Backend -->|"/api/analysis/cover-letter"| CoverLetter["Cover letter draft (same ANALYSIS quota)"]
+  Bundle --> Quota[("Quota by account, Seoul date, and type")]
+  CoverLetter --> Quota
   CoverLetter --> Gemini
   Analysis -->|"JD 적합도 결과: 공고 섹션 · 판정과 인용 · 경력 비교 · 기술 스택 · Gap · 누락 키워드"| Frontend
   Frontend -->|"동일 출처 창 메시지: 이력서 원문 · 첨삭 목록 · 표시 이름"| SentenceWorkspace["문장 첨삭 새 창 · 메모리에서 반영과 복사"]

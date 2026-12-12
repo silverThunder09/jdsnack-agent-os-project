@@ -1,8 +1,13 @@
 package com.jdsnack.coverletter;
 
 import com.jdsnack.auth.GoogleAuthService;
+import com.jdsnack.match.MatchPreviewService;
+import com.jdsnack.sentence.SentencePreviewService;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,12 +25,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** TC-02·TC-03: 문항별 결과, 로그인·입력 검증 뒤 한도 1회 사용, 한도 초과 시 provider 미호출. */
-@SpringBootTest(properties = {"jdsnack.ai.usage.daily-limit=2", "jdsnack.diagnosis.mode=fixture"})
+@SpringBootTest(properties = "jdsnack.diagnosis.mode=fixture")
 @AutoConfigureMockMvc
 @Transactional
 class CoverLetterControllerTest {
@@ -38,6 +44,8 @@ class CoverLetterControllerTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private JdbcTemplate jdbc;
     @MockitoSpyBean private FixtureCoverLetterProvider fixtureProvider;
+    @MockitoSpyBean private MatchPreviewService matchService;
+    @MockitoSpyBean private SentencePreviewService sentenceService;
     private String userId;
     private MockHttpSession session;
 
@@ -117,7 +125,7 @@ class CoverLetterControllerTest {
     @Test
     void quotaRejectionReturns429MetadataBeforeCallingTheProvider() throws Exception {
         String body = request(RESUME, "{\"text\":\"협업 경험\",\"maxLength\":100}");
-        for (int attempt = 0; attempt < 2; attempt++) {
+        for (int attempt = 0; attempt < 5; attempt++) {
             mockMvc.perform(post(PATH).session(session).contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isOk());
         }
@@ -125,13 +133,53 @@ class CoverLetterControllerTest {
         mockMvc.perform(post(PATH).session(session).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error.code").value("AI_QUOTA_EXCEEDED"))
+                .andExpect(jsonPath("$.error.metadata.quotaType").value("ANALYSIS"))
                 .andExpect(jsonPath("$.error.metadata.remaining").value(0))
-                .andExpect(jsonPath("$.error.metadata.limit").value(2))
+                .andExpect(jsonPath("$.error.metadata.limit").value(5))
                 .andExpect(jsonPath("$.error.metadata.retryAfter").isNumber())
                 .andExpect(jsonPath("$.error.metadata.resetAt").isString());
 
-        verify(fixtureProvider, times(2)).select(any(), any());
-        assertThat(usedCount()).isEqualTo(2);
+        verify(fixtureProvider, times(5)).select(any(), any());
+        assertThat(usedCount()).isEqualTo(5);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    @DisplayName("AC-01 TC-01: 분석과 문항 묶음이 기본 5회를 공유하고 초과 시 AI를 호출하지 않는다")
+    void analysisAndCoverLetterShareFiveReservations(int coverLetterRequests) throws Exception {
+        String coverLetter = request(RESUME, """
+                {"text":"협업 경험","maxLength":100},
+                {"text":"캐시 성능 개선","maxLength":100}
+                """);
+        String analysis = """
+                {"resumeText":"%s","jdText":"Spring Boot 기반 주문 결제 REST API를 개발합니다. Redis 캐시와 테스트 자동화 경험이 필요합니다."}
+                """.formatted(RESUME);
+        if (coverLetterRequests == 1) {
+            mockMvc.perform(post(PATH).session(session).contentType(MediaType.APPLICATION_JSON).content(coverLetter))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.answers.length()").value(2));
+        }
+        int analysisRequests = 5 - coverLetterRequests;
+        for (int attempt = 0; attempt < analysisRequests; attempt++) {
+            mockMvc.perform(post("/api/analysis").session(session).contentType(MediaType.APPLICATION_JSON).content(analysis))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber())
+                    .andExpect(jsonPath("$.data.sentence.result.edits").isArray());
+        }
+        for (String path : new String[]{"/api/analysis", PATH}) {
+            mockMvc.perform(post(path).session(session).contentType(MediaType.APPLICATION_JSON)
+                            .content(path.equals(PATH) ? coverLetter : analysis))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.error.code").value("AI_QUOTA_EXCEEDED"))
+                    .andExpect(jsonPath("$.error.metadata", aMapWithSize(5)))
+                    .andExpect(jsonPath("$.error.metadata.quotaType").value("ANALYSIS"))
+                    .andExpect(jsonPath("$.error.metadata.limit").value(5))
+                    .andExpect(jsonPath("$.error.metadata.remaining").value(0));
+        }
+        verify(matchService, times(analysisRequests)).preview(any());
+        verify(sentenceService, times(analysisRequests)).preview(any());
+        verify(fixtureProvider, times(coverLetterRequests)).select(any(), any());
+        assertThat(usedCount()).isEqualTo(5);
     }
 
     static String request(String resume, String questions) {

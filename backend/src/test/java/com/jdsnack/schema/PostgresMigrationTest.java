@@ -1,5 +1,6 @@
 package com.jdsnack.schema;
 
+import com.jdsnack.analysis.AiUsageQuotaService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -7,8 +8,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,6 +29,9 @@ class PostgresMigrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private AiUsageQuotaService quotaService;
 
     @Test
     void appliesSchemaAndSeedOnceAndIsIdempotentOnPostgres() {
@@ -45,13 +51,31 @@ class PostgresMigrationTest {
         assertSeedRows();
     }
 
+    @Test
+    @Transactional
+    void tc07ReservesDifferentQuotaTypesForOneAccountAndDateOnPostgres() {
+        String userId = UUID.randomUUID().toString();
+        jdbcTemplate.update("""
+                INSERT INTO app_user (user_id, provider, provider_subject, created_at, updated_at)
+                VALUES (?, 'google', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, userId);
+
+        quotaService.reserveAnalysis(userId, "/api/analysis");
+        quotaService.reserveAnalysis(userId, "/api/analysis/cover-letter");
+        quotaService.reserveLegacyFeedback(userId, "/api/interview/feedback");
+
+        assertThat(jdbcTemplate.queryForList("""
+                SELECT used_count FROM ai_usage_quota WHERE user_id = ? ORDER BY quota_type
+                """, Integer.class, userId)).containsExactly(2, 1);
+    }
+
     private void assertMigrationHistory() {
         List<String> versions = jdbcTemplate.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success = TRUE ORDER BY installed_rank",
                 String.class
         );
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
     }
 
     private void assertSeedRows() {

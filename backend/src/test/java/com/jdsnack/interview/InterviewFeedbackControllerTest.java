@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** AC-09·13, TC-09·13: 답변 제한, 로그인·일일 한도와 내용 미저장. */
-@SpringBootTest(properties = {"jdsnack.ai.usage.daily-limit=1", "jdsnack.diagnosis.mode=fixture"})
+@SpringBootTest(properties = {"jdsnack.ai.usage.legacy-feedback-daily-limit=1", "jdsnack.diagnosis.mode=fixture"})
 @AutoConfigureMockMvc
 @Transactional
 class InterviewFeedbackControllerTest {

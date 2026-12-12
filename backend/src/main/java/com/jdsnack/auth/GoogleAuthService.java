@@ -3,6 +3,7 @@ package com.jdsnack.auth;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -22,16 +23,19 @@ public class GoogleAuthService {
     private final GoogleAuthProperties properties;
     private final GoogleOAuthClient googleOAuthClient;
     private final UserService userService;
+    private final int dailyAnalysisLimit;
     private final SecureRandom secureRandom;
 
     public GoogleAuthService(
             GoogleAuthProperties properties,
             GoogleOAuthClient googleOAuthClient,
-            UserService userService
+            UserService userService,
+            @Value("${jdsnack.ai.usage.daily-limit}") int dailyAnalysisLimit
     ) {
         this.properties = properties;
         this.googleOAuthClient = googleOAuthClient;
         this.userService = userService;
+        this.dailyAnalysisLimit = dailyAnalysisLimit;
         this.secureRandom = new SecureRandom();
     }
 
@@ -80,19 +84,19 @@ public class GoogleAuthService {
     public AuthSessionResponse session(HttpSession session) {
         String userId = (String) session.getAttribute(SESSION_USER_ID);
         if (userId == null) {
-            return AuthSessionResponse.unauthenticated();
+            return AuthSessionResponse.unauthenticated(dailyAnalysisLimit);
         }
 
         return userService.findById(userId)
                 .map(user -> {
                     var profile = (AuthenticatedUserResponse) session.getAttribute(SESSION_PROFILE);
-                    return profile == null ? AuthSessionResponse.authenticated(user)
-                            : new AuthSessionResponse(true, profile.withRole(user.role()));
+                    return new AuthSessionResponse(true, profile == null ? AuthenticatedUserResponse.from(user)
+                            : profile.withRole(user.role()), dailyAnalysisLimit);
                 })
                 .orElseGet(() -> {
                     session.removeAttribute(SESSION_USER_ID);
                     session.removeAttribute(SESSION_PROFILE);
-                    return AuthSessionResponse.unauthenticated();
+                    return AuthSessionResponse.unauthenticated(dailyAnalysisLimit);
                 });
     }
 

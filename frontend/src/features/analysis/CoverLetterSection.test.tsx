@@ -104,7 +104,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
     expect(within(third).getByText('경험 후보')).toBeInTheDocument()
   })
 
-  it('한도 초과 시 분석과 같은 남은 횟수·다음 이용 가능 시각을 안내한다', async () => {
+  it.each([5, 8])('AC-01 TC-02 자기소개서 한도 %i회 초과 시 남은 횟수와 서울 초기화 시각을 안내한다', async (limit) => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(json({
       success: false,
@@ -112,7 +112,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
       error: {
         code: 'AI_QUOTA_EXCEEDED',
         message: '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다.',
-        metadata: { limit: 20, remaining: 0, resetAt: '2026-12-08T00:00:00+09:00', retryAfter: 100 },
+        metadata: { ...(limit === 5 ? { quotaType: 'ANALYSIS' } : {}), limit, remaining: 0, resetAt: '2026-12-08T00:00:00+09:00', retryAfter: 100 },
       },
     }, 429))
     render(<CoverLetterSection resumeText={resumeText} />)
@@ -121,9 +121,9 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
     await user.click(screen.getByRole('button', { name: '초안 만들기' }))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다.')
-    expect(alert).toHaveTextContent('남은 횟수: 0/20회')
-    expect(alert).toHaveTextContent('다음 이용 가능 시각')
+    expect(alert).toHaveTextContent('오늘 분석 한도를 모두 썼어요.')
+    expect(alert).toHaveTextContent(`남은 횟수 0/${limit}회`)
+    expect(alert).toHaveTextContent(/다음 이용 가능 시각: 2026\. 12\. 8\. 오전 12:00 \(한국 시간\)/)
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 

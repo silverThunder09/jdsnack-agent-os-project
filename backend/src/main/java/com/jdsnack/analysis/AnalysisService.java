@@ -79,7 +79,7 @@ public class AnalysisService {
     }
 
     private AnalysisResponse analyze(String userId, AnalysisRequest request, String type, String resumeText) {
-        quotaService.consume(userId, "/api/analysis");
+        quotaService.reserveAnalysis(userId, "/api/analysis");
         String jdText = request.jdText().trim();
         String jdUrl = request.jdUrl();
         Supplier<AnalysisResponse.Task<SentencePreviewResponse>> sentence = () -> run(

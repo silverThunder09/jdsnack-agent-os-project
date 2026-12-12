@@ -29,7 +29,7 @@ docker compose -f compose.local.yaml up --build
 
 - `JDSNACK_DIAGNOSIS_MODE`(compose 기본 `ai-local`, 백엔드 단독 기본 `stub`): `stub`이면 Gemini를 호출하지 않습니다.
 - `JDSNACK_GEMINI_INTERVIEW_REQUEST_TIMEOUT_SECONDS`(`60`): 모의 면접 Gemini 요청 타임아웃입니다.
-- `JDSNACK_AI_USAGE_DAILY_LIMIT`(`20`): 계정별 일일 AI 사용 한도입니다.
+- `JDSNACK_AI_USAGE_DAILY_LIMIT`(`5`): 계정별로 분석과 자기소개서 초안이 공유하는 일일 상한입니다. 서울 자정에 초기화하며, 당일 기존 사용량에도 현재 설정 상한을 적용합니다.
 - `JDSNACK_AI_COST_LOG_RETENTION_DAYS`(`90`): 관리자 화면용 AI 호출 비용 로그 보관 일수입니다. 단가는 `JDSNACK_AI_COST_*_PER_MILLION_USD`, 환율은 `JDSNACK_AI_COST_KRW_PER_USD`로 바꿉니다.
 
 관리자 화면(`/admin/ai-usage`)은 `ADMIN` 역할 계정만 열 수 있습니다. 역할은 DB에서 직접 지정합니다(`UPDATE app_user SET role = 'ADMIN' WHERE user_id = '<id>';`, Flyway `V6__app_user_role.sql`).

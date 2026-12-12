@@ -20,7 +20,7 @@ export function useCoverLetter() {
       setAnswers(result.answers)
     } catch (caught) {
       if (caught instanceof ApiContractError) {
-        setError(caught.code === 'AI_QUOTA_EXCEEDED' ? quotaExceededMessage(caught) : caught.message)
+        setError(caught.code === 'AI_QUOTA_EXCEEDED' ? quotaExceededMessage(caught, 'analysis') : caught.message)
       } else if (caught instanceof NetworkError) {
         setError(caught.message)
       } else {

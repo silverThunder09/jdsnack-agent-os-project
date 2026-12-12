@@ -46,11 +46,11 @@ class AiUsageUserRepository {
 
     List<Quota> quotas(LocalDate from, LocalDate to, String userId) {
         return jdbc.query("""
-                SELECT user_id, usage_date, used_count, daily_limit
-                FROM ai_usage_quota WHERE usage_date BETWEEN ? AND ?
+                SELECT user_id, usage_date, used_count
+                FROM ai_usage_quota WHERE usage_date BETWEEN ? AND ? AND quota_type = 'ANALYSIS'
                 """ + (userId == null ? "" : " AND user_id = ?"), (row, index) -> new Quota(
                 row.getString("user_id"), row.getObject("usage_date", LocalDate.class),
-                row.getInt("used_count"), row.getInt("daily_limit")
+                row.getInt("used_count")
         ), userId == null ? new Object[]{from, to} : new Object[]{from, to, userId});
     }
 
@@ -58,5 +58,5 @@ class AiUsageUserRepository {
 
     record PeriodUsage(String userId, long callCount, long failureCount, BigDecimal costUsd, Instant lastCalledAt) {}
 
-    record Quota(String userId, LocalDate date, int usedCount, int dailyLimit) {}
+    record Quota(String userId, LocalDate date, int usedCount) {}
 }

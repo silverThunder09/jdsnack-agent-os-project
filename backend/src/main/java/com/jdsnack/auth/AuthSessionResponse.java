@@ -2,14 +2,11 @@ package com.jdsnack.auth;
 
 public record AuthSessionResponse(
         boolean authenticated,
-        AuthenticatedUserResponse user
+        AuthenticatedUserResponse user,
+        int dailyAnalysisLimit
 ) {
 
-    public static AuthSessionResponse unauthenticated() {
-        return new AuthSessionResponse(false, null);
-    }
-
-    public static AuthSessionResponse authenticated(UserRecord user) {
-        return new AuthSessionResponse(true, AuthenticatedUserResponse.from(user));
+    public static AuthSessionResponse unauthenticated(int dailyAnalysisLimit) {
+        return new AuthSessionResponse(false, null, dailyAnalysisLimit);
     }
 }
