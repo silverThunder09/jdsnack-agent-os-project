@@ -109,17 +109,13 @@ npm run build
 검증 대상:
 
 - 프론트 루트 페이지 응답
-- `/api/health` 정상 응답
-- `/api/health` 응답에 `status=UP`, `service=JDSnack`, `version=1.0.0` 포함
-- 빈 입력 요청 시 `EMPTY_RESUME`
-- 50자 미만 요청 시 `TEXT_TOO_SHORT`
-- 10,000자 초과 요청 시 `TEXT_TOO_LONG`
-- 정상 길이 텍스트 요청 시 fixture 결과
-- PDF 업로드 fixture 결과
-- DOCX 업로드 fixture 결과
-- TXT 업로드 `UNSUPPORTED_FILE_TYPE`
-- 깨진 PDF 업로드 `FILE_TEXT_EXTRACTION_FAILED`
-- fixture 없음 업로드 `FIXTURE_NOT_FOUND`
+- 프론트 프록시 경유 `/api/health` 응답에 `status=UP`, `service=JDSnack`, `version=1.0.0` 포함
+- 비로그인 세션 조회, 보호 API의 401 `AUTHENTICATION_REQUIRED`, 테스트 로그인 후 인증 세션 조회
+- 로그인 세션에서 제거된 개별 진단·매칭·문장 첨삭 POST 경로의 404 `NOT_FOUND`
+- `POST /api/analysis`에서 50자 미만 이력서 입력 시 `TEXT_TOO_SHORT`, 정상 입력 시 JD 적합도·문장 첨삭 결과 반환과 `atsScore` 미포함 확인
+- 기존 분석 이력 쓰기 요청의 410 `ANALYSIS_HISTORY_WRITE_DISABLED`
+- `POST /api/analysis/resume-file-check`에서 PDF·DOCX 파일 확인 성공 시 `READY`와 추출 글자 수 반환. 진단 fixture에 없는 DOCX도 추출에 성공하면 같은 상태를 반환합니다.
+- 파일 확인에서 TXT는 `UNSUPPORTED_FILE_TYPE`, 깨진 PDF는 `FILE_TEXT_EXTRACTION_FAILED` 반환
 
 현재 실행 기준:
 
