@@ -5,6 +5,12 @@
 
 [서비스 바로가기](https://jdsnack-agent-os-project.vercel.app/) · [개발 가이드](docs/development.md) · [아키텍처](docs/architecture/system-overview.md) · [결정 기록(ADR)](.agent-os/product/decisions.md)
 
+## 일반 사용자 데모
+
+공고와 이력서 입력부터 적합도 분석, 문장 첨삭, 자기소개서 초안, 모의 면접, 이전 분석 기록까지 1분 49초에 볼 수 있습니다. 저장소의 테스트 공고와 이력서로 촬영했습니다.
+
+https://github.com/user-attachments/assets/876b4373-f3e3-49e9-b0ea-ba6706f13904
+
 ## 무엇을 해 주나
 
 1. **채용공고 가져오기**: 사람인·원티드·잡코리아 URL을 넣으면 본문을 수집해 주요업무·자격요건·우대사항·기술 스택으로 나눕니다. 본문이 이미지뿐인 공고는 Gemini OCR로 읽습니다.
