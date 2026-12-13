@@ -32,11 +32,11 @@ OCR 한도도 같은 응답으로 전달하며 공고 추출 오류로 변환하
 
 ## 제거 경로
 
-로그인한 사용자가 다음 POST 경로를 호출하면 404를 반환합니다.
+로그인한 사용자가 다음 POST 경로를 호출하면 HTTP 404와 `error.code = NOT_FOUND`를 반환합니다. 서버는 Gemini를 호출하거나 한도를 예약하지 않습니다.
 
 - `/api/diagnose`
 - `/api/diagnose/file`
 - `/api/match/preview`
 - `/api/sentence/preview`
 
-현행 분석과 파일 확인은 기존 이력서 검증·파일 추출을 사용합니다. 분석 응답의 적합도와 문장 첨삭도 공유 서비스를 계속 사용합니다.
+`POST /api/analysis`가 이력서 입력을 검증하고 `match.result`와 `sentence.result`를 반환합니다. 파일 업로드 상태와 추출 글자 수는 `POST /api/analysis/resume-file-check`에서 확인합니다. 백엔드 루트(`GET /`)의 `data.analysisPath`는 `/api/analysis`를 가리킵니다. [분석 API 계약](../../../docs/architecture/analysis-api-spec.md)

@@ -1,6 +1,6 @@
 import type { ChangeEvent, Dispatch, DragEvent, SetStateAction } from 'react'
 import { useEffect, useRef } from 'react'
-import type { JdFetchState } from '../../hooks/useMatchPreview'
+import type { JdFetchState } from '../../hooks/useJdFetch'
 import type { JdFetchResult } from '../../types/diagnosis'
 import type { AnalysisInputStep, AnalysisReadiness, JdTab, ResumeInputTab } from './analysisUtils'
 import { formatFileSize, JD_MAX_LENGTH } from './analysisUtils'

@@ -5,7 +5,7 @@ import { AuthGate, AuthLogoutAction } from './components/AuthGate'
 import { useAuthGate } from './components/AuthGateContext'
 import { PublicHome } from './components/PublicHome'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
-import { useMatchPreview } from './hooks/useMatchPreview'
+import { useJdFetch } from './hooks/useJdFetch'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
 import { useResumeFileCheck } from './hooks/useResumeFileCheck'
@@ -90,7 +90,7 @@ function AuthenticatedApp() {
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
   const [analysisLabels, setAnalysisLabels] = useState({ jobTitle: '', resumeName: '' })
   const [analysisJdText, setAnalysisJdText] = useState('')
-  const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useMatchPreview()
+  const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useJdFetch()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview, resetResult: resetInterviewResult } = useInterviewPreview()
   const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
   const { reset: resetAnalysisProgress, start: startAnalysisProgress, state: analysisProgress, updateTask: updateAnalysisTask } = useAnalysisProgress()
@@ -193,7 +193,7 @@ function AuthenticatedApp() {
   }
   const handleJdFetch = async () => {
     setFormError('')
-    await fetchJd(jdUrl, { onFetched: (fetched) => setJdText(fetched.jdText) })
+    await fetchJd(jdUrl, (fetched) => setJdText(fetched.jdText))
   }
   const setFile = (file: File | null) => {
     setResumeFile(file)

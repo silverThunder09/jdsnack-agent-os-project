@@ -13,7 +13,7 @@ public class HealthController {
                 "JDSnack",
                 "RUNNING",
                 "/api/health",
-                "/api/diagnose"
+                "/api/analysis"
         ));
     }
 

@@ -8,9 +8,6 @@ import type {
   ApiResponse,
   AtsPreviewOutcome,
   AtsPreviewResult,
-  DiagnoseOutcome,
-  DiagnoseRequest,
-  DiagnosisResult,
   InterviewFeedback,
   InterviewFeedbackRequest,
   InterviewPreviewOutcome,
@@ -19,11 +16,7 @@ import type {
   JdFetchOutcome,
   JdFetchResult,
   ResumeFileCheckResult,
-  MatchPreviewOutcome,
   MatchPreviewRequest,
-  MatchPreviewResult,
-  SentencePreviewOutcome,
-  SentencePreviewResult,
 } from '../types/diagnosis'
 import type { CoverLetterRequest, CoverLetterResult } from '../types/coverLetter'
 
@@ -158,165 +151,6 @@ async function parseJson<T>(response: Response): Promise<ApiResponse<T> | null> 
   }
 }
 
-function normalizeOutcome(
-  payload: ApiResponse<DiagnosisResult> | null,
-): DiagnoseOutcome | null {
-  if (payload?.success && payload.data) {
-    return {
-      kind: 'success',
-      result: payload.data,
-    }
-  }
-
-  if (!payload?.error || !KNOWN_ERROR_CODES.includes(payload.error.code)) {
-    return null
-  }
-
-  if (payload.error.code === 'AI_ANALYSIS_NOT_ENABLED') {
-    return {
-      kind: 'not-enabled',
-      code: payload.error.code,
-      message: payload.error.message,
-    }
-  }
-
-  if (
-    payload.error.code === 'EMPTY_RESUME' ||
-    payload.error.code === 'TEXT_TOO_SHORT' ||
-    payload.error.code === 'TEXT_TOO_LONG'
-  ) {
-    return {
-      kind: 'validation-error',
-      code: payload.error.code,
-      message: payload.error.message,
-    }
-  }
-
-  return {
-    kind: 'error',
-    code: payload.error.code,
-    message: payload.error.message,
-  }
-}
-
-export async function diagnoseResume(
-  request: DiagnoseRequest,
-): Promise<DiagnoseOutcome> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/diagnose`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(request),
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<DiagnosisResult>(response)
-  const outcome = normalizeOutcome(payload)
-
-  if (outcome) {
-    return outcome
-  }
-
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function diagnoseResumeFile(file: File): Promise<DiagnoseOutcome> {
-  const formData = new FormData()
-  formData.append('resumeFile', file)
-
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/diagnose/file`, {
-      method: 'POST',
-      credentials: 'include',
-      body: formData,
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<DiagnosisResult>(response)
-  const outcome = normalizeOutcome(payload)
-
-  if (outcome) {
-    return outcome
-  }
-
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function previewMatch(
-  request: MatchPreviewRequest,
-): Promise<MatchPreviewOutcome> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/match/preview`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(request),
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<MatchPreviewResult>(response)
-
-  if (payload?.success && payload.data) {
-    return {
-      kind: 'success',
-      result: {
-        ...payload.data,
-        matchedKeywords: Array.isArray(payload.data.matchedKeywords)
-          ? payload.data.matchedKeywords
-          : [],
-        partialKeywords: Array.isArray(payload.data.partialKeywords)
-          ? payload.data.partialKeywords
-          : [],
-        missingKeywords: Array.isArray(payload.data.missingKeywords)
-          ? payload.data.missingKeywords
-          : [],
-      },
-    }
-  }
-
-  if (!payload?.error || !KNOWN_ERROR_CODES.includes(payload.error.code)) {
-    throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-  }
-
-  if (
-    payload.error.code === 'EMPTY_JD' ||
-    payload.error.code === 'JD_TEXT_TOO_SHORT' ||
-    payload.error.code === 'JD_TEXT_TOO_LONG' ||
-    payload.error.code === 'INVALID_JD_URL'
-  ) {
-    return {
-      kind: 'validation-error',
-      code: payload.error.code,
-      message: payload.error.message,
-    }
-  }
-
-  return {
-    kind: 'error',
-    code: payload.error.code,
-    message: payload.error.message,
-  }
-}
-
 export async function previewAts(
   request: MatchPreviewRequest,
 ): Promise<AtsPreviewOutcome> {
@@ -348,63 +182,6 @@ export async function previewAts(
         matchedKeywords: Array.isArray(payload.data.matchedKeywords) ? payload.data.matchedKeywords : [],
         missingKeywords: Array.isArray(payload.data.missingKeywords) ? payload.data.missingKeywords : [],
         formatChecks: Array.isArray(payload.data.formatChecks) ? payload.data.formatChecks : [],
-      },
-    }
-  }
-
-  if (!payload?.error || !KNOWN_ERROR_CODES.includes(payload.error.code)) {
-    throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-  }
-
-  if (
-    payload.error.code === 'EMPTY_RESUME' ||
-    payload.error.code === 'TEXT_TOO_SHORT' ||
-    payload.error.code === 'TEXT_TOO_LONG' ||
-    payload.error.code === 'EMPTY_JD' ||
-    payload.error.code === 'JD_TEXT_TOO_SHORT' ||
-    payload.error.code === 'JD_TEXT_TOO_LONG' ||
-    payload.error.code === 'INVALID_JD_URL'
-  ) {
-    return {
-      kind: 'validation-error',
-      code: payload.error.code,
-      message: payload.error.message,
-    }
-  }
-
-  return {
-    kind: 'error',
-    code: payload.error.code,
-    message: payload.error.message,
-  }
-}
-
-export async function previewSentence(
-  request: MatchPreviewRequest,
-): Promise<SentencePreviewOutcome> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/sentence/preview`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(request),
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<SentencePreviewResult>(response)
-  if (payload?.success && payload.data) {
-    return {
-      kind: 'success',
-      result: {
-        ...payload.data,
-        edits: Array.isArray(payload.data.edits) ? payload.data.edits : [],
       },
     }
   }

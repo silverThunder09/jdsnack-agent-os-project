@@ -33,10 +33,6 @@ export type ApiErrorCode =
   | 'INVALID_FEEDBACK_INPUT'
   | 'INTERNAL_ERROR'
 
-export interface DiagnoseRequest {
-  resumeText: string
-}
-
 export interface DiagnosisResult {
   score: number
   summary: string
@@ -286,43 +282,10 @@ export interface ApiResponse<T> {
   timestamp: string
 }
 
-export type DiagnoseOutcome =
-  | {
-      kind: 'success'
-      result: DiagnosisResult
-    }
-  | {
-      kind: 'not-enabled' | 'validation-error' | 'error'
-      code: ApiErrorCode
-      message: string
-    }
-
-export type MatchPreviewOutcome =
-  | {
-      kind: 'success'
-      result: MatchPreviewResult
-    }
-  | {
-      kind: 'validation-error' | 'error'
-      code: ApiErrorCode
-      message: string
-    }
-
 export type AtsPreviewOutcome =
   | {
       kind: 'success'
       result: AtsPreviewResult
-    }
-  | {
-      kind: 'validation-error' | 'error'
-      code: ApiErrorCode
-      message: string
-    }
-
-export type SentencePreviewOutcome =
-  | {
-      kind: 'success'
-      result: SentencePreviewResult
     }
   | {
       kind: 'validation-error' | 'error'
@@ -357,7 +320,6 @@ export interface ResultState {
   title: string
   message: string
   code?: ApiErrorCode
-  diagnosis?: DiagnosisResult
   matchPreview?: MatchPreviewResult
   atsPreview?: AtsPreviewResult
   sentencePreview?: SentencePreviewResult

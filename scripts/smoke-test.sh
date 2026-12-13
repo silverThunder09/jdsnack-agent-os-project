@@ -7,6 +7,7 @@ BACKEND_URL="${BACKEND_URL:-http://localhost:8080}"
 VALID_RESUME_TEXT="${VALID_RESUME_TEXT:-Experienced backend engineer with Spring Boot REST API development, validation handling, and test automation delivery across projects.}"
 SHORT_RESUME_TEXT="${SHORT_RESUME_TEXT:-짧은 이력서입니다.}"
 UNKNOWN_RESUME_TEXT="${UNKNOWN_RESUME_TEXT:-Platform engineer with distributed tracing rollout, incident command ownership, and multi-region disaster recovery practice across services.}"
+VALID_JD_TEXT="${VALID_JD_TEXT:-Experience building and operating Spring Boot REST APIs with automated validation and deployment tests.}"
 SMOKE_TMP_DIR="${SMOKE_TMP_DIR:-/tmp/jdsnack-smoke}"
 SMOKE_COOKIE_JAR="${SMOKE_COOKIE_JAR:-/tmp/jdsnack-smoke.cookies}"
 
@@ -55,15 +56,15 @@ assert_not_contains() {
   fi
 }
 
-build_resume_json_payload() {
+build_analysis_json_payload() {
   printf '%s' "$1" | python3 -c '
 import json
 import sys
 
 resume_text = sys.stdin.buffer.read().decode("utf-8")
-payload = json.dumps({"resumeText": resume_text}, ensure_ascii=False)
+payload = json.dumps({"resumeText": resume_text, "jdText": sys.argv[1]}, ensure_ascii=False)
 sys.stdout.buffer.write(payload.encode("utf-8"))
-'
+' "${VALID_JD_TEXT}"
 }
 
 test_resume_json_payload() {
@@ -72,7 +73,7 @@ test_resume_json_payload() {
 
   test_text=$'한글 "제목"\n경로 \\workspace'
   expected_text_b64="$(printf '%s' "$test_text" | base64 | tr -d '\r\n')"
-  if ! build_resume_json_payload "$test_text" |
+  if ! build_analysis_json_payload "$test_text" |
     EXPECTED_TEXT_B64="$expected_text_b64" python3 -c '
 import base64
 import json
@@ -81,9 +82,9 @@ import sys
 
 expected = base64.b64decode(os.environ["EXPECTED_TEXT_B64"]).decode("utf-8")
 payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-if payload != {"resumeText": expected}:
+if payload != {"resumeText": expected, "jdText": sys.argv[1]}:
     raise SystemExit("resume JSON payload did not preserve quotes, backslashes, newlines, and UTF-8")
-'
+' "${VALID_JD_TEXT}"
   then
     echo "Smoke JSON payload encoding test failed"
     return 1
@@ -147,10 +148,10 @@ run_short_resume_check() {
 
   # Stream UTF-8 bytes instead of passing Korean JSON through a Windows curl argument.
   http_code="$(
-    build_resume_json_payload "${SHORT_RESUME_TEXT}" |
+    build_analysis_json_payload "${SHORT_RESUME_TEXT}" |
     curl -sS -o /tmp/jdsnack-short.json -w '%{http_code}' \
       -b "${SMOKE_COOKIE_JAR}" \
-      -X POST "${FRONTEND_URL}/api/diagnose" \
+      -X POST "${FRONTEND_URL}/api/analysis" \
       -H 'Content-Type: application/json' \
       -H 'Accept: application/json' \
       --data-binary @-
@@ -163,29 +164,6 @@ run_short_resume_check() {
   fi
 
   assert_contains /tmp/jdsnack-short.json '"code":"TEXT_TOO_SHORT"' "short resume must return TEXT_TOO_SHORT"
-}
-
-run_valid_resume_check() {
-  local http_code
-
-  http_code="$(
-    build_resume_json_payload "${VALID_RESUME_TEXT}" |
-    curl -sS -o /tmp/jdsnack-valid.json -w '%{http_code}' \
-      -b "${SMOKE_COOKIE_JAR}" \
-      -X POST "${FRONTEND_URL}/api/diagnose" \
-      -H 'Content-Type: application/json' \
-      -H 'Accept: application/json' \
-      --data-binary @-
-  )"
-
-  if [[ "${http_code}" != "200" ]]; then
-    echo "Expected 200 for fixture valid resume, got ${http_code}"
-    cat /tmp/jdsnack-valid.json
-    return 1
-  fi
-
-  assert_contains /tmp/jdsnack-valid.json '"score":78' "valid resume must return fixture score"
-  assert_contains /tmp/jdsnack-valid.json '"summary":"백엔드 중심 경험은 분명하지만 성과 수치가 더 필요합니다."' "valid resume must return fixture summary"
 }
 
 prepare_upload_fixtures() {
@@ -265,7 +243,7 @@ run_upload_check() {
     curl -sS -o "${response_file}" -w '%{http_code}' \
       -b "${SMOKE_COOKIE_JAR}" \
       -F "resumeFile=@${file_path};type=${content_type}" \
-      "${FRONTEND_URL}/api/diagnose/file"
+      "${FRONTEND_URL}/api/analysis/resume-file-check"
   )"
 
   if [[ "${http_code}" != "${expected_http_code}" ]]; then
@@ -275,6 +253,12 @@ run_upload_check() {
   fi
 }
 
+assert_ready_upload() {
+  local response_file="$1"
+  assert_contains "$response_file" '"status":"READY"' "upload must be ready"
+  assert_contains "$response_file" '"textLength":[0-9]' "ready upload must return extracted text length"
+}
+
 run_pdf_upload_check() {
   run_upload_check \
     "pdf upload" \
@@ -282,7 +266,7 @@ run_pdf_upload_check() {
     "application/pdf" \
     "200" \
     /tmp/jdsnack-pdf.json
-  assert_contains /tmp/jdsnack-pdf.json '"score":78' "pdf upload must return fixture score"
+  assert_ready_upload /tmp/jdsnack-pdf.json
 }
 
 run_docx_upload_check() {
@@ -292,7 +276,7 @@ run_docx_upload_check() {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" \
     "200" \
     /tmp/jdsnack-docx.json
-  assert_contains /tmp/jdsnack-docx.json '"score":78' "docx upload must return fixture score"
+  assert_ready_upload /tmp/jdsnack-docx.json
 }
 
 run_unsupported_upload_check() {
@@ -315,14 +299,14 @@ run_broken_pdf_check() {
   assert_contains /tmp/jdsnack-broken-pdf.json '"code":"FILE_TEXT_EXTRACTION_FAILED"' "broken pdf must return FILE_TEXT_EXTRACTION_FAILED"
 }
 
-run_unknown_fixture_check() {
+run_upload_without_fixture_check() {
   run_upload_check \
-    "unknown fixture upload" \
+    "upload without a matching diagnosis fixture" \
     "${SMOKE_TMP_DIR}/unknown.docx" \
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" \
-    "404" \
+    "200" \
     /tmp/jdsnack-unknown-docx.json
-  assert_contains /tmp/jdsnack-unknown-docx.json '"code":"FIXTURE_NOT_FOUND"' "unknown docx must return FIXTURE_NOT_FOUND"
+  assert_ready_upload /tmp/jdsnack-unknown-docx.json
 }
 
 run_transient_analysis_check() {
@@ -351,10 +335,7 @@ run_protected_api_auth_check() {
   local http_code
 
   for path in \
-    /api/diagnose \
-    /api/diagnose/file \
-    /api/match/preview \
-    /api/sentence/preview \
+    /api/analysis/resume-file-check \
     /api/jd/fetch \
     /api/interview/preview \
     /api/analysis \
@@ -380,6 +361,23 @@ run_protected_api_auth_check() {
   done
 }
 
+run_removed_preview_check() {
+  local path
+  local http_code
+  for path in /api/diagnose /api/diagnose/file /api/match/preview /api/sentence/preview; do
+    http_code="$(
+      curl -sS -o /tmp/jdsnack-removed-preview.json -w '%{http_code}' \
+        -b "${SMOKE_COOKIE_JAR}" \
+        -H 'Content-Type: application/json' -d '{}' "${FRONTEND_URL}${path}"
+    )"
+    if [[ "${http_code}" != "404" ]]; then
+      echo "Expected 404 for authenticated ${path}, got ${http_code}"
+      return 1
+    fi
+    assert_contains /tmp/jdsnack-removed-preview.json '"code":"NOT_FOUND"' "${path} must return NOT_FOUND"
+  done
+}
+
 main() {
   test_resume_json_payload
   wait_for_url "${BACKEND_URL}/api/health" "backend health"
@@ -391,15 +389,15 @@ main() {
   run_protected_api_auth_check
   run_smoke_login
   run_authenticated_session_check
+  run_removed_preview_check
   run_transient_analysis_check
   run_short_resume_check
-  run_valid_resume_check
   prepare_upload_fixtures
   run_pdf_upload_check
   run_docx_upload_check
   run_unsupported_upload_check
   run_broken_pdf_check
-  run_unknown_fixture_check
+  run_upload_without_fixture_check
 
   echo "Smoke test passed"
 }

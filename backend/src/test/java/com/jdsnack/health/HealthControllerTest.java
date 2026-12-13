@@ -26,7 +26,7 @@ class HealthControllerTest {
                 .andExpect(jsonPath("$.data.service").value("JDSnack"))
                 .andExpect(jsonPath("$.data.status").value("RUNNING"))
                 .andExpect(jsonPath("$.data.healthPath").value("/api/health"))
-                .andExpect(jsonPath("$.data.diagnosePath").value("/api/diagnose"));
+                .andExpect(jsonPath("$.data.analysisPath").value("/api/analysis"));
     }
 
     @Test

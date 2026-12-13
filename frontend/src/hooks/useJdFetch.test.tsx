@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useMatchPreview } from './useMatchPreview'
+import { useJdFetch } from './useJdFetch'
 
 function successResponse() {
   return {
@@ -20,16 +20,16 @@ function successResponse() {
   } as Response
 }
 
-describe('useMatchPreview JD fetch 안내', () => {
+describe('useJdFetch JD fetch 안내', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockResolvedValue(successResponse())))
   afterEach(() => vi.unstubAllGlobals())
 
   it('image-ocr 성공을 OCR 인식 안내로 표시하고 수집 결과를 전달한다', async () => {
     const onFetched = vi.fn()
-    const { result } = renderHook(() => useMatchPreview())
+    const { result } = renderHook(() => useJdFetch())
 
     await act(async () => {
-      await result.current.fetchJd('https://www.jobkorea.co.kr/Recruit/GI_Read/777777', { onFetched })
+      await result.current.fetchJd('https://www.jobkorea.co.kr/Recruit/GI_Read/777777', onFetched)
     })
 
     expect(onFetched).toHaveBeenCalledWith(expect.objectContaining({ fetchMode: 'image-ocr', sourceSite: 'jobkorea' }))
@@ -47,10 +47,10 @@ describe('useMatchPreview JD fetch 안내', () => {
         timestamp: '',
       }),
     } as Response)
-    const { result } = renderHook(() => useMatchPreview())
+    const { result } = renderHook(() => useJdFetch())
 
     await act(async () => {
-      await result.current.fetchJd('https://www.jobkorea.co.kr/Recruit/GI_Read/777777', { onFetched: vi.fn() })
+      await result.current.fetchJd('https://www.jobkorea.co.kr/Recruit/GI_Read/777777', vi.fn())
     })
 
     expect(result.current.jdFetchState.status).toBe('fetch-error')

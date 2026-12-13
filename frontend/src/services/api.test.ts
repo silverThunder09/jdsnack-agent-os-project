@@ -3,15 +3,11 @@ import {
   ApiContractError,
   analyzeResume,
   deleteAnalysisHistory,
-  diagnoseResume,
-  diagnoseResumeFile,
   fetchJdFromUrl,
   getAnalysisHistory,
   listAnalysisHistories,
   previewInterview,
-  previewMatch,
   previewAts,
-  previewSentence,
 } from './api'
 
 const analysisInput = {
@@ -44,24 +40,8 @@ describe('보호 API 서비스 계층', () => {
   it('모든 보호 API 요청에 세션 쿠키 credentials를 포함한다', async () => {
     const requestCases = [
       {
-        path: '/api/diagnose',
-        invoke: () => diagnoseResume({ resumeText: '충분히 긴 이력서 본문입니다. 보호 API 요청을 검증합니다.' }),
-      },
-      {
-        path: '/api/diagnose/file',
-        invoke: () => diagnoseResumeFile(new File(['resume'], 'resume.pdf', { type: 'application/pdf' })),
-      },
-      {
-        path: '/api/match/preview',
-        invoke: () => previewMatch({ resumeSource: { type: 'TEXT', value: 'resume' }, jdText: 'jd' }),
-      },
-      {
         path: '/api/ats/preview',
         invoke: () => previewAts({ resumeSource: { type: 'TEXT', value: 'resume' }, jdText: 'jd' }),
-      },
-      {
-        path: '/api/sentence/preview',
-        invoke: () => previewSentence({ resumeSource: { type: 'TEXT', value: 'resume' }, jdText: 'jd' }),
       },
       {
         path: '/api/jd/fetch',
