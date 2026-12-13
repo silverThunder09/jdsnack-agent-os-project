@@ -16,4 +16,7 @@
 - T2 / TC-03·TC-07(면접): `InterviewPreviewAiLocalModeControllerTest`, `InterviewPreviewFixtureModeControllerTest`, `InterviewFeedbackControllerTest`, `AiUsageQuotaRepositoryTest` 및 관련 회귀 테스트 72건을 통과했습니다. 두 경로의 기본 30회 공유와 차단 시 제공자 미호출, 분석 한도와의 독립성, 환경 설정·서울 자정·계정 격리·동시 예약을 확인했습니다. `PostgresMigrationTest` 2건은 실DB 접속 설정이 없어 실행되지 않았습니다.
 - T2 / TC-04: `App.test.tsx`, `InterviewWorkspace.test.tsx`에서 자동·직접 질문 생성과 피드백 429, 구 응답 및 상태 보존을 확인했습니다. Playwright 시나리오는 로컬 실행이 `spawn EPERM`으로 시작되지 않았습니다.
 - T2 / TC-09: 독립 실행한 Spring Boot `fixture`와 Vite 프록시의 health가 모두 정상입니다. 테스트 로그인 세션으로 분석·질문·피드백 성공, 면접 두 API의 429, 초과 후 분석 재요청 성공을 확인했습니다. Chromium 직접 실행과 Docker 데몬 접근, Git Bash 스모크 실행은 권한 제약으로 실패했습니다. 브라우저 기반 TC-09와 Compose 통합 스모크는 미검증입니다.
-- T3~T4의 티켓별 검증 상태는 `not-run`입니다. 후속 결과는 [실행 계획](plan.md)에 따라 기록합니다.
+- T3 / TC-05·TC-07(OCR) — `JdFetchImageOcrTest`, `JdFetchServiceTest`, `JdFetchControllerTest`, `AiUsageQuotaRepositoryTest`에서 첫 이미지 전송 전 예약, 여러 이미지의 1회 차감, 초과 후 텍스트 수집, 비활성·무효 이미지·공급자 실패, 기본값·설정값·서울 자정·계정과 종류 분리·동시 예약, 인증·검증 경계를 확인했습니다. 백엔드 전체 424건 및 bootJar가 통과했습니다. 실DB 접속 설정이 없어 PostgreSQL 2건은 실행되지 않았습니다.
+- T3 / TC-06 — `App.test.tsx`에서 429 안내, 링크 보존, 붙여넣기, 텍스트 공고 재수집을 확인했습니다. 프론트 전체 126건과 lint·build가 통과했습니다. Playwright는 서울 외 시간대 시나리오를 탐색했으나 `spawn EPERM`으로 시작하지 못했습니다.
+- T3 런타임 — 독립 실행한 Spring Boot `fixture`와 Vite 프록시에서 health, 테스트 세션, JD 수집 비인증 401 및 잘못된 링크 400, 이력서 fixture 200을 확인했습니다. Docker API 권한과 Git Bash 시작 오류로 Compose·셸 스모크를 검증하지 못했습니다. 실제 공고 URL e2e도 Git Bash 시작 오류와 로컬 `.env` 부재로 검증하지 못했습니다.
+- T4의 티켓별 검증 상태는 `not-run`입니다. 후속 결과는 [실행 계획](plan.md)에 따라 기록합니다.

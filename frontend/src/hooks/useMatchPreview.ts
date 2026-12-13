@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { fetchJdFromUrl, NetworkError, previewMatch } from '../services/api'
+import { quotaExceededMessage } from '../features/analysis/quotaMessage'
+import { ApiContractError, fetchJdFromUrl, NetworkError, previewMatch } from '../services/api'
 import type {
   ApiErrorCode,
   AnalysisRequestOutcome,
@@ -286,12 +287,20 @@ export function useMatchPreview() {
         message,
       })
     } catch (error) {
+      if (version !== jdFetchVersion.current) return
+      if (error instanceof ApiContractError && error.code === 'AI_QUOTA_EXCEEDED') {
+        setJdFetchState({
+          status: 'fetch-error',
+          title: '공고 이미지 읽기 한도',
+          message: `${quotaExceededMessage(error, 'jdOcr')} 공고 본문을 직접 붙여넣어 주세요.`,
+        })
+        return
+      }
       const message =
         error instanceof NetworkError
           ? error.message
           : 'JD 링크를 읽는 중 서버 오류가 발생했습니다. 직접 붙여넣기로 이어서 진행해 주세요.'
 
-      if (version !== jdFetchVersion.current) return
       setJdFetchState({
         status: 'fetch-error',
         title: 'JD 링크에서 본문을 가져오지 못했습니다',

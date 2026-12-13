@@ -3,6 +3,7 @@ package com.jdsnack.jd;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.match.JdSectionParser;
@@ -48,11 +49,14 @@ public class JdFetchService {
     private final HttpClient httpClient;
     private final HttpClient imageHttpClient;
     private final JdHtmlExtractor jdHtmlExtractor;
-    private final JdImageOcrFallback imageOcrFallback;
+    private final JdImageOcr jdImageOcr;
+    private final AiUsageQuotaService quotaService;
     private final WantedJdSourceAdapter wantedAdapter = new WantedJdSourceAdapter();
 
     @Autowired
-    public JdFetchService(JdHtmlExtractor jdHtmlExtractor, JdImageOcr jdImageOcr) {
+    public JdFetchService(
+            JdHtmlExtractor jdHtmlExtractor, JdImageOcr jdImageOcr, AiUsageQuotaService quotaService
+    ) {
         this(
                 HttpClient.newBuilder()
                         .connectTimeout(Duration.ofSeconds(10))
@@ -63,42 +67,30 @@ public class JdFetchService {
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build(),
                 jdHtmlExtractor,
-                jdImageOcr
+                jdImageOcr,
+                quotaService
         );
-    }
-
-    JdFetchService(HttpClient httpClient, JdHtmlExtractor jdHtmlExtractor) {
-        this(httpClient, jdHtmlExtractor, new JdImageOcr() {
-            @Override
-            public boolean isAvailable() {
-                return false;
-            }
-
-            @Override
-            public String extractText(byte[] imageBytes, String mimeType) {
-                return "";
-            }
-        });
-    }
-
-    JdFetchService(HttpClient httpClient, JdHtmlExtractor jdHtmlExtractor, JdImageOcr jdImageOcr) {
-        this(httpClient, httpClient, jdHtmlExtractor, jdImageOcr);
     }
 
     JdFetchService(
             HttpClient httpClient,
             HttpClient imageHttpClient,
             JdHtmlExtractor jdHtmlExtractor,
-            JdImageOcr jdImageOcr
+            JdImageOcr jdImageOcr,
+            AiUsageQuotaService quotaService
     ) {
         this.httpClient = httpClient;
         this.imageHttpClient = imageHttpClient;
         this.jdHtmlExtractor = jdHtmlExtractor;
-        this.imageOcrFallback = new JdImageOcrFallback(imageHttpClient, jdHtmlExtractor, jdImageOcr);
+        this.jdImageOcr = jdImageOcr;
+        this.quotaService = quotaService;
     }
 
-    public JdFetchResponse fetch(JdFetchRequest request) {
-        JdFetchResponse content = fetchContent(request);
+    public JdFetchResponse fetch(String userId, JdFetchRequest request) {
+        URI uri = validateUrl(request);
+        var imageOcrFallback = new JdImageOcrFallback(
+                imageHttpClient, jdHtmlExtractor, jdImageOcr, () -> quotaService.reserveJdOcr(userId));
+        JdFetchResponse content = fetchContent(uri, imageOcrFallback);
         JdSections sections = JdSectionParser.fromHeadings(content.jdText());
         return new JdFetchResponse(
                 content.jdText(), content.sourceUrl(), content.title(), content.fetchMode(), content.sourceSite(),
@@ -108,8 +100,7 @@ public class JdFetchService {
         );
     }
 
-    private JdFetchResponse fetchContent(JdFetchRequest request) {
-        URI uri = validateUrl(request);
+    private JdFetchResponse fetchContent(URI uri, JdImageOcrFallback imageOcrFallback) {
         String jdUrl = uri.toString();
         String sourceSite = sourceSiteFor(uri);
         List<FetchedHtml> fetchedPages = new ArrayList<>();
@@ -121,7 +112,8 @@ public class JdFetchService {
                 wantedAdapter.verifyAvailable(page.html());
             }
             if ("jobkorea".equals(sourceSite)) {
-                Optional<JdFetchResponse> detailResponse = tryJobKoreaDetail(page, uri, jdUrl, fetchedPages);
+                Optional<JdFetchResponse> detailResponse =
+                        tryJobKoreaDetail(page, uri, jdUrl, fetchedPages, imageOcrFallback);
                 if (detailResponse.isPresent()) {
                     return detailResponse.get();
                 }
@@ -154,8 +146,6 @@ public class JdFetchService {
                     throw fallbackException;
                 }
             }
-        } catch (ApiException exception) {
-            throw exception;
         } catch (IOException exception) {
             throw new ApiException(ErrorCode.JD_FETCH_FAILED, exception);
         } catch (InterruptedException exception) {
@@ -217,7 +207,8 @@ public class JdFetchService {
             FetchedHtml page,
             URI uri,
             String jdUrl,
-            List<FetchedHtml> fetchedPages
+            List<FetchedHtml> fetchedPages,
+            JdImageOcrFallback imageOcrFallback
     ) throws IOException, InterruptedException {
         Document document = Jsoup.parse(page.html(), page.uri().toString());
         String pageTitle = JdHtmlExtractor.normalize(document.title());

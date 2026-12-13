@@ -293,6 +293,51 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByLabelText('공고 내용')).toHaveValue(validJdText)
   })
 
+  it('AC-03 / TC-06 OCR 한도 안내 뒤 텍스트 링크와 직접 입력을 계속 사용할 수 있다', async () => {
+    const user = userEvent.setup()
+    const imageUrl = 'https://www.wanted.co.kr/wd/123456'
+    const textUrl = 'https://www.wanted.co.kr/wd/123457'
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(Response.json({
+        success: false,
+        error: {
+          code: 'AI_QUOTA_EXCEEDED',
+          message: '공통 한도 오류',
+          metadata: { quotaType: 'JD_OCR', limit: 10, remaining: 0, resetAt: '2030-01-02T00:00:00+09:00' },
+        },
+      }, { status: 429 }))
+      .mockResolvedValueOnce(mockJsonResponse({
+        success: true,
+        data: { jdText: validJdText, sourceUrl: textUrl, title: '텍스트 공고', sourceSite: 'wanted', fetchMode: 'static-html' },
+      }))
+    await renderAuthenticatedApp()
+    const link = screen.getByLabelText('공고 주소')
+    await user.type(link, imageUrl)
+    await user.click(screen.getByRole('button', { name: '불러오기' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('오늘 공고 이미지 읽기 한도를 모두 썼어요.')
+    expect(alert).toHaveTextContent('남은 횟수 0/10회.')
+    expect(alert).toHaveTextContent(/다음 이용 가능 시각: .*오전 12:00 \(한국 시간\)/)
+    expect(link).toHaveValue(imageUrl)
+
+    await user.click(screen.getByRole('button', { name: '본문 직접 붙여넣기로 전환' }))
+    const jdInput = screen.getByLabelText('공고 내용')
+    await user.click(jdInput)
+    await user.paste(validJdText)
+    expect(screen.getByRole('button', { name: '다음' })).toBeEnabled()
+
+    await user.click(screen.getByRole('tab', { name: '공고 링크' }))
+    const restoredLink = screen.getByLabelText('공고 주소')
+    expect(restoredLink).toHaveValue(imageUrl)
+    await user.clear(restoredLink)
+    await user.type(restoredLink, textUrl)
+    await user.click(screen.getByRole('button', { name: '불러오기' }))
+    const posting = within(screen.getByRole('region', { name: '지원할 공고' }))
+    expect(await posting.findByText('텍스트 공고')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('TC-05 선택한 면접 질문을 분석 결과가 도착한 뒤 한 번 요청한다', async () => {
     const user = userEvent.setup()
     let resolveAnalysis: (value: Response) => void = () => {}

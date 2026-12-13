@@ -20,7 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Optional image fallback for supported job boards. It owns source-specific
+ * Request-scoped image fallback for supported job boards. It owns source-specific
  * candidate discovery, redirect handling, byte limits, and OCR validation so
  * {@link JdFetchService} remains responsible for the primary HTML flow.
  */
@@ -51,11 +51,16 @@ final class JdImageOcrFallback {
     private final HttpClient httpClient;
     private final JdHtmlExtractor htmlExtractor;
     private final JdImageOcr imageOcr;
+    private final Runnable reserveQuota;
+    private boolean quotaReserved;
 
-    JdImageOcrFallback(HttpClient httpClient, JdHtmlExtractor htmlExtractor, JdImageOcr imageOcr) {
+    JdImageOcrFallback(
+            HttpClient httpClient, JdHtmlExtractor htmlExtractor, JdImageOcr imageOcr, Runnable reserveQuota
+    ) {
         this.httpClient = httpClient;
         this.htmlExtractor = htmlExtractor;
         this.imageOcr = imageOcr;
+        this.reserveQuota = reserveQuota;
     }
 
     Optional<JdFetchResponse> tryExtract(List<FetchedHtml> fetchedPages, String jdUrl, String sourceSite) {
@@ -71,26 +76,36 @@ final class JdImageOcrFallback {
         List<String> texts = new ArrayList<>();
         long totalBytes = 0;
         for (ImageCandidate candidate : candidates) {
+            Optional<DownloadedImage> image;
             try {
-                Optional<DownloadedImage> image = downloadImage(candidate.uri(), sourceSite);
-                if (image.isEmpty()) {
-                    continue;
-                }
-                totalBytes += image.get().bytes().length;
-                if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
-                    break;
-                }
+                image = downloadImage(candidate.uri(), sourceSite);
+            } catch (IOException | RuntimeException exception) {
+                continue;
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return Optional.empty();
+            }
+            if (image.isEmpty()) {
+                continue;
+            }
+            DownloadedImage downloaded = image.get();
+            totalBytes += downloaded.bytes().length;
+            if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+                break;
+            }
+            if (!quotaReserved) {
+                reserveQuota.run();
+                quotaReserved = true;
+            }
+            try {
                 String text = htmlExtractor.normalizeOcrText(
-                        imageOcr.extractText(image.get().bytes(), image.get().mimeType())
+                        imageOcr.extractText(downloaded.bytes(), downloaded.mimeType())
                 );
                 if (!text.isBlank()) {
                     texts.add(text);
                 }
-            } catch (IOException | RuntimeException exception) {
+            } catch (RuntimeException exception) {
                 // One unreadable image must not discard the text read from the others.
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                return Optional.empty();
             }
         }
 
@@ -269,7 +284,7 @@ final class JdImageOcrFallback {
                 return Optional.empty();
             }
             byte[] bytes = body.readNBytes(MAX_IMAGE_BODY_LENGTH + 1);
-            if (bytes.length > MAX_IMAGE_BODY_LENGTH) {
+            if (bytes.length == 0 || bytes.length > MAX_IMAGE_BODY_LENGTH) {
                 return Optional.empty();
             }
             return Optional.of(new DownloadedImage(bytes, mimeType));
