@@ -90,11 +90,10 @@ run_windows_build() {
 # copy open, so npm ci cannot replace node_modules (#418: EPERM unlink on the
 # rolldown binary). Stop only processes whose command line names this work copy.
 release_worktree_processes() {
-    local windows_dir
+    local windows_dir cleanup_script
     windows_dir="$(wslpath -w "$WORKTREE")" || return 0
-    windows_dir="${windows_dir//\'/\'\'}"
-    powershell.exe -NoProfile -NonInteractive -Command \
-        "\$p = '$windows_dir'; Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne \$PID -and \$_.CommandLine -and \$_.CommandLine.Contains(\$p) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" \
+    cleanup_script="$(wslpath -aw "$(dirname "${BASH_SOURCE[0]}")/stop-worktree-processes.ps1")" || return 0
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$cleanup_script" -Worktree "$windows_dir" \
         </dev/null >/dev/null 2>&1 || true
 }
 

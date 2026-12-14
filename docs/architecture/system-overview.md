@@ -63,11 +63,13 @@ flowchart LR
   Dispatcher --> Queue["spec-queue.json + codex-auto Issues\npriority + start condition"]
   Dispatcher --> Item["loop:queued Issue"]
   Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
-  Worker --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
+  Worker --> Admission["신규 배정 차단 확인\n슬롯·이슈 소유권 획득"]
+  Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]
+  Slot --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
-  Worker --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
+  Slot --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
   Codex --> Publish["게시 전 main 반영·재검증"]
-  Worker -->|"동일 작업의 보존 커밋"| Publish
+  Slot -->|"동일 작업의 보존 커밋"| Publish
   Publish --> Branch["codex/* push"]
   Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
   SpecPR --> PrContract

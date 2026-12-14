@@ -7,8 +7,8 @@ set -euo pipefail
 trap '' HUP
 
 # Loop worker. Runs on the owner's PC (Windows Task Scheduler -> WSL) under
-# the owner's own GitHub and Codex sign-ins. It takes one `loop:queued` work
-# item at a time, runs it through autonomous-spec-loop.sh without a time limit,
+# the owner's own GitHub and Codex sign-ins. Each slot takes a `loop:queued` work
+# item, runs it through autonomous-spec-loop.sh without a time limit,
 # and reports start, progress, and result in one issue comment.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,16 +22,17 @@ HEARTBEAT_SECONDS="${JDSNACK_LOOP_HEARTBEAT_SECONDS:-300}"
 MAX_ATTEMPTS="${JDSNACK_LOOP_MAX_ATTEMPTS:-3}"
 EXECUTOR_SCRIPT="${JDSNACK_LOOP_EXECUTOR_SCRIPT:-}"
 DISPATCH_WORKFLOW="${JDSNACK_LOOP_DISPATCH_WORKFLOW:-autonomous-loop.yml}"
+SLOTS="${JDSNACK_LOOP_SLOTS:-1}"
 MODE=once
 
 usage() {
   cat <<'USAGE'
 Usage: scripts/loop-worker.sh [--once | --loop] [--repo PATH]
 
-  --once   process at most one queued item, then exit (default)
+  --once   process at most one queued item per available slot, then exit (default)
   --loop   keep polling; refreshes the worker clone to origin/main each cycle
 
-Environment: GITHUB_REPOSITORY, GH_BIN, CODEX_BIN, JDSNACK_LOOP_HOME,
+Environment: GITHUB_REPOSITORY, GH_BIN, CODEX_BIN, JDSNACK_LOOP_HOME, JDSNACK_LOOP_SLOTS (1 or 2),
 JDSNACK_LOOP_POLL_SECONDS, JDSNACK_LOOP_HEARTBEAT_SECONDS, JDSNACK_LOOP_MAX_ATTEMPTS.
 USAGE
 }
@@ -47,6 +48,11 @@ while [ "$#" -gt 0 ]; do
     *) usage >&2; exit 2 ;;
   esac
 done
+
+case "$SLOTS" in
+  1|2) ;;
+  *) printf 'JDSNACK_LOOP_SLOTS must be 1 or 2\n' >&2; exit 2 ;;
+esac
 
 STATE_DIR="$LOOP_HOME/state"
 LOG_DIR="$LOOP_HOME/logs"
@@ -120,25 +126,16 @@ fi
 # ---------------------------------------------------------------- once mode
 ensure_token
 EXECUTOR_SCRIPT="${EXECUTOR_SCRIPT:-$REPO/scripts/autonomous-spec-loop.sh}"
+command -v flock >/dev/null || { log "flock is required (install util-linux in WSL)"; exit 2; }
 
-LOCK="$STATE_DIR/worker.lock"
-WORKER_SLOT=1
-if ! mkdir "$LOCK" 2>/dev/null; then
-  holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
-  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
-    log "another worker cycle is running (pid $holder)"
-    exit 0
-  fi
-  rm -rf "$LOCK"
-  mkdir "$LOCK"
-fi
-printf '%s\n' "$$" > "$LOCK/pid"
-HEARTBEAT_PID=""
-cleanup() {
-  [ -z "$HEARTBEAT_PID" ] || kill "$HEARTBEAT_PID" 2>/dev/null || true
-  rm -rf "$LOCK"
+try_lock() {
+  local status=0
+  flock -n -E 75 "$@" || status=$?
+  case "$status" in
+    0|75) return "$status" ;;
+    *) log "could not acquire worker file lock (flock exit $status)"; exit "$status" ;;
+  esac
 }
-trap cleanup EXIT
 
 item_state_file() { printf '%s/item-%s.json\n' "$STATE_DIR" "$1"; }
 
@@ -249,15 +246,42 @@ find_retained_clone() {
   [ -n "$newest" ] && printf '%s\n' "$newest"
 }
 
+reserve_retained_clone() {
+  local number="$1" kind="$2" key="$3" branch="$4" dir previous origin push_origin
+  retained_clone="$(find_retained_clone "$number" "$kind" "$key" "$branch" || true)"
+  [ -n "$retained_clone" ] || return 0
+  dir="${retained_clone%/*}"
+  previous="${dir##*/item-}"
+  [ "$previous" != "$number" ] || return 0
+  # Keep an earlier item's copy safe from cleanup and from a second publisher.
+  exec 7>"$STATE_DIR/item-$previous.guard"
+  if try_lock 7; then
+    origin="$(git -C "$REPO" remote get-url origin)"
+    push_origin="$(git -C "$REPO" remote get-url --push origin)"
+    retained_clone="$(retained_clone_in "$dir" "$kind" "$branch" "$origin" "$push_origin" || true)"
+    [ -z "$retained_clone" ] || return 0
+  fi
+  retained_clone=""
+  exec 7>&-
+}
+
 publish_retained_clone() {
   local clone="$1" branch="$2" exit_code=0
   printf 'Retrying publish from retained Codex worktree: %s\n' "$clone"
-  bash "$REPO/scripts/publish-codex-branch.sh" --worktree "$clone" --branch "$branch" --create-only --resume || exit_code=$?
+  run_with_ownership bash "$REPO/scripts/publish-codex-branch.sh" --worktree "$clone" --branch "$branch" --create-only --resume || exit_code=$?
   if [ "$exit_code" -ne 0 ]; then
     printf 'Retained failed Codex worktree: %s (HEAD %s)\n' "$clone" "$(git -C "$clone" rev-parse HEAD)" >&2
   fi
   return "$exit_code"
 }
+
+# Keep ownership if the slot shell stops while its child is still running.
+# Close the descriptors for the build tools so their daemons cannot hold a slot.
+run_with_ownership() (
+  local status=0
+  "$@" 6>&- 7>&- 8>&- 9>&- || status=$?
+  return "$status"
+)
 
 release_clone_processes() {
   # Windows build tools that Codex started (Gradle daemon, Vite, Node) keep
@@ -276,28 +300,34 @@ cleanup_item_clones() {
   # Remove work copies of items that are finished: the [Loop] issue is closed
   # (done items are closed by the worker) or labeled loop:done. Failed and
   # blocked items keep their copies for recovery until the issue is closed.
-  local dir number state labels clone
+  local dir number
   for dir in "$WORKTREE_ROOT"/item-*; do
     [ -d "$dir" ] && [ ! -L "$dir" ] || continue
     number="${dir##*/item-}"
     case "$number" in ''|*[!0-9]*) continue ;; esac
-    state="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.state' 2>/dev/null || true)"
-    labels="$(loop_issue_labels "$number" 2>/dev/null || true)"
-    if [ "$state" != closed ] && ! printf '%s\n' "$labels" | grep -qx "$LOOP_LABEL_DONE"; then
-      continue
-    fi
-    for clone in "$dir"/jdsnack-*; do
-      if [ -d "$clone" ] && [ ! -L "$clone" ]; then
-        release_clone_processes "$clone"
-      fi
-    done
-    if rm -rf -- "$dir" 2>/dev/null; then
-      log "removed work copies of finished item #$number"
-    else
-      log "could not remove work copies of #$number yet; retrying next cycle"
-    fi
+    cleanup_item_clone "$dir" "$number" 8>"$STATE_DIR/item-$number.guard"
   done
 }
+
+cleanup_item_clone() (
+  local dir="$1" number="$2" state labels clone
+  try_lock 8 || exit 0
+  state="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.state' 2>/dev/null || true)"
+  labels="$(loop_issue_labels "$number" 2>/dev/null || true)"
+  if [ "$state" != closed ] && ! printf '%s\n' "$labels" | grep -qx "$LOOP_LABEL_DONE"; then
+    exit 0
+  fi
+  for clone in "$dir"/jdsnack-*; do
+    if [ -d "$clone" ] && [ ! -L "$clone" ]; then
+      release_clone_processes "$clone"
+    fi
+  done
+  if rm -rf -- "$dir" 2>/dev/null; then
+    log "removed work copies of finished item #$number"
+  else
+    log "could not remove work copies of #$number yet; retrying next cycle"
+  fi
+)
 
 progress_details() {
   local number="$1" started="$2" clone commits files elapsed
@@ -359,20 +389,66 @@ limit_resume_epoch() {
 # Requeues limit-blocked items whose resume time has passed. Prints nothing;
 # returns 0 when the queue may run.
 resume_limit_blocked_items() {
-  local number file until
+  local number file
   for file in "$STATE_DIR"/blocked-*.resume; do
     [ -f "$file" ] || continue
     number="${file##*/blocked-}"; number="${number%.resume}"
-    until="$(cat "$file" 2>/dev/null || printf 0)"
-    if ! loop_issue_labels "$number" 2>/dev/null | grep -qx "$LOOP_LABEL_BLOCKED"; then
-      rm -f "$file"; continue
-    fi
-    [ "$(date -u +%s)" -ge "${until:-0}" ] || continue
-    log "limit wait for #$number is over; re-queueing it"
-    update_status "$number" "한도 대기가 끝나 다시 대기열에 넣었습니다" "- 남은 작업 사본으로 이어서 진행합니다." || true
-    set_labels "$number" "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_BLOCKED"
-    rm -f "$file"
+    resume_limit_blocked_item "$number" "$file" 8>"$STATE_DIR/item-$number.guard"
   done
+}
+
+resume_limit_blocked_item() (
+  local number="$1" file="$2" until labels previous_slot
+  try_lock 8 || exit 0
+  labels="$(loop_issue_labels "$number")"
+  if ! grep -qx "$LOOP_LABEL_BLOCKED" <<< "$labels"; then
+    rm -f "$file"
+    exit 0
+  fi
+  until="$(cat "$file")"
+  [ "$(date -u +%s)" -ge "${until:-0}" ] || exit 0
+  log "limit wait for #$number is over; re-queueing it"
+  previous_slot="$(item_state_get "$number" '.slot')"
+  WORKER_SLOT="${previous_slot:-$WORKER_SLOT}" update_status "$number" "한도 대기가 끝나 다시 대기열에 넣었습니다" "- 남은 작업 사본으로 이어서 진행합니다." || true
+  loop_add_label "$number" "$LOOP_LABEL_QUEUED"
+  loop_remove_label "$number" "$LOOP_LABEL_BLOCKED"
+  rm -f "$file"
+)
+
+# Serialize the short admission and quota transitions across all slots/cycles.
+# Never hold this lock while the executor or retained-copy validation is running.
+with_queue_lock() (
+  flock -x 5 || exit 1
+  "$@"
+) 5>"$STATE_DIR/queue.guard"
+
+queue_is_open() {
+  local blocked file number labels
+  blocked="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_BLOCKED")" || return 1
+  if [ -n "$blocked" ]; then
+    log "queue is blocked by #${blocked%%$'\n'*}; remove the loop:blocked label to resume"
+    return 1
+  fi
+  # Check locally recorded quota stops by issue as well, in case label search lags.
+  for file in "$STATE_DIR"/blocked-*.resume; do
+    [ -f "$file" ] || continue
+    number="${file##*/blocked-}"; number="${number%.resume}"
+    labels="$(loop_issue_labels "$number")" || return 1
+    if grep -qx "$LOOP_LABEL_BLOCKED" <<< "$labels"; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+block_item() {
+  local number="$1" resume_at="$2" file
+  file="$(blocked_resume_file "$number")"
+  printf '%s\n' "$resume_at" > "$file"
+  # Publish the block before clearing running so the dispatcher also sees it.
+  loop_add_label "$number" "$LOOP_LABEL_BLOCKED"
+  loop_remove_label "$number" "$LOOP_LABEL_RUNNING"
+  loop_remove_label "$number" "$LOOP_LABEL_QUEUED"
 }
 
 # Formats the executor's last "codex usage:" line for the status comment (#350).
@@ -453,9 +529,6 @@ finish_item() {
       set_labels "$number" "$LOOP_LABEL_FAILED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
       loop_add_label "$number" "$LOOP_LABEL_NEEDS_HUMAN"
       ;;
-    blocked)
-      set_labels "$number" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
-      ;;
   esac
   wake_dispatcher
 }
@@ -535,7 +608,7 @@ finish_failed_item() {
   resume_note=""
   if [ "$outcome" = blocked ]; then
     resume_at="$(limit_resume_epoch "$(tail -n 60 "$log_file")")"
-    printf '%s\n' "$resume_at" > "$(blocked_resume_file "$number")"
+    with_queue_lock block_item "$number" "$resume_at"
     resume_note="- Codex와 Claude가 모두 한도라 멈췄습니다. $(TZ=Asia/Seoul date -d "@$resume_at" '+%m-%d %H:%M') KST에 남은 작업 사본으로 자동 재개합니다. 바로 재개하려면 \`loop:blocked\` 라벨을 지우세요."
   fi
   finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
@@ -556,16 +629,18 @@ $tail_text
 
 # Resume an item whose worker stopped mid-run (PC off, crash, reboot).
 recover_running_item() {
-  local number="$1" payload kind key branch clone attempts publish_log exit_code=0 started
+  local number="$1" payload kind key branch clone retained_clone attempts publish_log exit_code=0 started
   payload="$(loop_item_payload "$number" || true)"
   kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind // empty' 2>/dev/null || true)"
   key="$("$JQ_BIN" -r '.key // empty' <<< "$payload")"
   branch="$(item_branch "$payload")"
   attempts="$(item_state_get "$number" '.attempts')"
   attempts="${attempts:-1}"
-  if clone="$(find_retained_clone "$number" "$kind" "$key" "$branch")"; then
+  reserve_retained_clone "$number" "$kind" "$key" "$branch"
+  if [ -n "$retained_clone" ]; then
+    clone="$retained_clone"
     started="$(date -u +%s)"
-    publish_log="$LOG_DIR/item-$number-recover-$(date -u +%Y%m%dT%H%M%SZ).log"
+    publish_log="$(item_log "$number" recover)"
     rm -f "$LOCK/executor-failure"
     JDSNACK_LOOP_FAILURE_FILE="$LOCK/executor-failure" publish_retained_clone "$clone" "$branch" >"$publish_log" 2>&1 || exit_code=$?
     if [ "$exit_code" -eq 0 ]; then
@@ -576,6 +651,7 @@ recover_running_item() {
     else
       finish_failed_item "$number" "$kind" "$key" "$exit_code" "$publish_log" "$(( ($(date -u +%s) - started) / 60 ))"
     fi
+    exec 7>&-
     return 0
   fi
   clone="$(newest_clone "$number" || true)"
@@ -588,167 +664,260 @@ recover_running_item() {
   fi
   log "re-queueing interrupted item #$number (attempt $attempts of $MAX_ATTEMPTS)"
   update_status "$number" "중단된 실행을 다시 대기열에 넣었습니다" "- 지금까지 시도: ${attempts}번"
-  set_labels "$number" "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING"
+  loop_add_label "$number" "$LOOP_LABEL_QUEUED"
+  loop_remove_label "$number" "$LOOP_LABEL_RUNNING"
 }
 
-cleanup_item_clones
-resume_limit_blocked_items
+item_log() {
+  local prefix="$LOG_DIR/item-$1"
+  [ "$SLOTS" = 1 ] || prefix="$prefix-slot-$WORKER_SLOT"
+  [ -z "${2:-}" ] || prefix="$prefix-$2"
+  mktemp "$prefix-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX.log"
+}
 
-blocked="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_BLOCKED" | head -n 1)"
-if [ -n "$blocked" ]; then
-  log "queue is blocked by #$blocked; remove the loop:blocked label to resume"
-  exit 0
-fi
+claim_item() {
+  local number="$1" labels
+  queue_is_open || return 1
+  labels="$(loop_issue_labels "$number")" || return 1
+  grep -qx "$LOOP_LABEL_QUEUED" <<< "$labels" || return 1
+  if grep -qx "$LOOP_LABEL_RUNNING" <<< "$labels"; then
+    return 1
+  fi
+  if [ -z "$2" ]; then
+    log "item #$number has no trusted work marker"
+    update_status "$number" "실패: 작업 정보 없음" "- 디스패처가 남긴 작업 정보를 찾지 못했습니다. \`loop:queued\` 라벨은 디스패처만 붙여야 합니다." || return 1
+    set_labels "$number" "$LOOP_LABEL_FAILED" "$LOOP_LABEL_QUEUED"
+    return 1
+  fi
+  # Adding first keeps the item discoverable if the worker stops mid-transition.
+  loop_add_label "$number" "$LOOP_LABEL_RUNNING" || return 1
+  loop_remove_label "$number" "$LOOP_LABEL_QUEUED"
+  loop_issue_labels "$number" | grep -x "$LOOP_LABEL_RUNNING" >/dev/null
+}
 
-while IFS= read -r running; do
-  [ -n "$running" ] || continue
-  recover_running_item "$running"
-done < <(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")
+stop_heartbeat() {
+  if [ -n "$HEARTBEAT_PID" ]; then
+    kill "$HEARTBEAT_PID" 2>/dev/null || true
+    wait "$HEARTBEAT_PID" 2>/dev/null || true
+    HEARTBEAT_PID=""
+  fi
+}
 
-number="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_QUEUED" | head -n 1)"
-if [ -z "$number" ]; then
-  exit 0
-fi
+run_item() {
+  local number="$1" payload="$2" kind key attempts started log_file decision_file branch_hint implementation_model
+  local retained_clone issue_title issue_body owner_pid exit_code failure_file pr_body_file elapsed published details usage pr_url
+  kind="$("$JQ_BIN" -r '.kind' <<< "$payload")"
+  key="$("$JQ_BIN" -r '.key' <<< "$payload")"
 
-payload="$(loop_item_payload "$number" || true)"
-if [ -z "$payload" ]; then
-  log "item #$number has no trusted work marker"
-  update_status "$number" "실패: 작업 정보 없음" "- 디스패처가 남긴 작업 정보를 찾지 못했습니다. \`loop:queued\` 라벨은 디스패처만 붙여야 합니다."
-  set_labels "$number" "$LOOP_LABEL_FAILED" "$LOOP_LABEL_QUEUED"
-  exit 0
-fi
-kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind')"
-key="$(printf '%s' "$payload" | "$JQ_BIN" -r '.key')"
+  attempts="$(item_state_get "$number" '.attempts')"
+  attempts=$(( ${attempts:-0} + 1 ))
+  item_state_set "$number" '.attempts = ($v | tonumber)' "$attempts"
+  item_state_set "$number" '.slot = ($v | tonumber)' "$WORKER_SLOT"
 
-# Codex exec appends any piped stdin to its prompt and waits for EOF. The
-# scheduled task keeps stdin open, so every executor run gets /dev/null.
+  started="$(date -u +%s)"
+  log_file="$(item_log "$number")"
+  decision_file="$STATE_DIR/item-$number-decision.json"
+  printf '%s' "$payload" | "$JQ_BIN" '.decision' > "$decision_file"
+  branch_hint="$(item_branch "$payload")"
+  implementation_model="$("$JQ_BIN" -r 'if "'"$kind"'" == "spec" then .workers.codex["documentation-planning"].model else .workers.codex.implementation.model end // "unknown"' "$REPO/backends.json" 2>/dev/null || printf unknown)"
+  reserve_retained_clone "$number" "$kind" "$key" "$branch_hint"
 
-# Claim: swap labels, then confirm nobody else changed them.
-set_labels "$number" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_QUEUED"
-if ! loop_issue_labels "$number" | grep -qx "$LOOP_LABEL_RUNNING"; then
-  log "could not claim #$number"
-  exit 0
-fi
-attempts="$(item_state_get "$number" '.attempts')"
-attempts=$(( ${attempts:-0} + 1 ))
-item_state_set "$number" '.attempts = ($v | tonumber)' "$attempts"
-
-started="$(date -u +%s)"
-stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-log_file="$LOG_DIR/item-$number-$stamp.log"
-decision_file="$STATE_DIR/item-$number-decision.json"
-printf '%s' "$payload" | "$JQ_BIN" '.decision' > "$decision_file"
-branch_hint="$(item_branch "$payload")"
-implementation_model="$("$JQ_BIN" -r 'if "'"$kind"'" == "spec" then .workers.codex["documentation-planning"].model else .workers.codex.implementation.model end // "unknown"' "$REPO/backends.json" 2>/dev/null || printf unknown)"
-retained_clone="$(find_retained_clone "$number" "$kind" "$key" "$branch_hint" || true)"
-
-update_status "$number" "실행 시작" "- 작업: \`$key\` (시도 ${attempts}번째)
+  update_status "$number" "실행 시작" "- 작업: \`$key\` (시도 ${attempts}번째)
 - 브랜치: \`$branch_hint\`
 - 모델: \`$implementation_model\`
 - 기준: \`$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || printf unknown)\`
 - 로그(PC): \`$log_file\`"
 
-issue_title=""
-issue_body=""
-if { [ "$kind" = issue ] || [ "$kind" = repair ]; } && [ -z "$retained_clone" ]; then
-  issue_title="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.title')"
-  issue_body="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.body // ""')"
-fi
+  issue_title=""
+  issue_body=""
+  if { [ "$kind" = issue ] || [ "$kind" = repair ]; } && [ -z "$retained_clone" ]; then
+    issue_title="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.title')"
+    issue_body="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.body // ""')"
+  fi
 
-(
-  while sleep "$HEARTBEAT_SECONDS"; do
-    update_status "$number" "실행 중" "$(progress_details "$number" "$started")
+  owner_pid="$BASHPID"
+  (
+    while sleep "$HEARTBEAT_SECONDS" && kill -0 "$owner_pid" 2>/dev/null; do
+      update_status "$number" "실행 중" "$(progress_details "$number" "$started")
 $(running_backend_details "$log_file")
 - 작업: \`$key\`
 - 브랜치: \`$branch_hint\`" || true
-  done
-) &
-HEARTBEAT_PID=$!
+    done
+  ) 6>&- 7>&- 8>&- 9>&- &
+  HEARTBEAT_PID=$!
 
-exit_code=0
-# Keep the executor's failure reason separate from model output and diff lines.
-failure_file="$LOCK/executor-failure"
-rm -f "$failure_file"
-pr_body_file="$STATE_DIR/item-$number-pr-body.md"
-if [ -n "$retained_clone" ]; then
-  JDSNACK_LOOP_FAILURE_FILE="$failure_file" publish_retained_clone "$retained_clone" "$branch_hint" \
-    </dev/null >"$log_file" 2>&1 || exit_code=$?
-else
-  # The executor lock is only taken under this worker's own lock. A lock left
-  # behind by a run that was killed (PC shut down) would make every later run
-  # return no_action, so clear it before starting the executor.
-  rm -rf "$STATE_DIR/executor/.autonomous-loop.lock"
-  JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
-  JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
-  JDSNACK_PR_BODY_FILE="$pr_body_file" \
-  JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor" \
-  JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
-  GITHUB_REPOSITORY="$(loop_repo)" \
-    bash "$EXECUTOR_SCRIPT" --repo "$REPO" --decision-file "$decision_file" \
-      --event-key "item:$number:$attempts" --apply </dev/null >"$log_file" 2>&1 || exit_code=$?
-fi
+  exit_code=0
+  # Keep the executor's failure reason separate from model output and diff lines.
+  failure_file="$LOCK/executor-failure"
+  rm -f "$failure_file"
+  pr_body_file="$STATE_DIR/item-$number-pr-body.md"
+  if [ -n "$retained_clone" ]; then
+    JDSNACK_LOOP_FAILURE_FILE="$failure_file" publish_retained_clone "$retained_clone" "$branch_hint" \
+      </dev/null >"$log_file" 2>&1 || exit_code=$?
+  else
+    JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
+    JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
+    JDSNACK_PR_BODY_FILE="$pr_body_file" \
+    JDSNACK_WORKTREE_TMPDIR="$WORKTREE_ROOT/item-$number" \
+    GITHUB_REPOSITORY="$(loop_repo)" \
+      run_with_ownership bash "$EXECUTOR_SCRIPT" --repo "$REPO" --decision-file "$decision_file" \
+        --event-key "item:$number:$attempts" --apply </dev/null >"$log_file" 2>&1 || exit_code=$?
+  fi
+  stop_heartbeat
 
-kill "$HEARTBEAT_PID" 2>/dev/null || true
-wait "$HEARTBEAT_PID" 2>/dev/null || true
-HEARTBEAT_PID=""
-
-elapsed=$(( ($(date -u +%s) - started) / 60 ))
-published="$(grep -ao 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
-if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; }; then
-  # A ticket or bug run that ends without publishing a branch did not finish
-  # the work (for example the executor answered no_action). Marking it done
-  # would close the item and let the dispatcher queue the same work again.
-  printf '%s\n' no_branch_published > "$failure_file"
-  finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
-  exit 0
-fi
-if [ "$exit_code" -eq 0 ]; then
-  details="- 소요: ${elapsed}분
+  elapsed=$(( ($(date -u +%s) - started) / 60 ))
+  published="$(grep -ao 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
+  if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; }; then
+    # A ticket or bug run that ends without publishing a branch did not finish
+    # the work (for example the executor answered no_action). Marking it done
+    # would close the item and let the dispatcher queue the same work again.
+    printf '%s\n' no_branch_published > "$failure_file"
+    finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
+    return 0
+  fi
+  if [ "$exit_code" -eq 0 ]; then
+    details="- 소요: ${elapsed}분
 - 작업: \`$key\`"
-  for usage in "$(codex_usage_details "$log_file")" "$(codex_limit_details "$log_file")" "$(self_review_details "$log_file")"; do
-    if [ -n "$usage" ]; then
-      details="$details
+    for usage in "$(codex_usage_details "$log_file")" "$(codex_limit_details "$log_file")" "$(self_review_details "$log_file")"; do
+      if [ -n "$usage" ]; then
+        details="$details
 $usage"
-    fi
-  done
-  if [ -n "$published" ]; then
-    details="$details
+      fi
+    done
+    if [ -n "$published" ]; then
+      details="$details
 - 브랜치: \`$published\`"
-    pr_url=""
-    if [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; then
-      if grep -aq '^implementation backend: claude-fallback' "$log_file"; then
-        # The PR body carries the backend marker the merge rule reads (automation-flow step 3/8).
-        if [ -s "$pr_body_file" ]; then
-          printf '\n\nbackend: claude-fallback\n' >> "$pr_body_file"
-        else
-          printf 'backend: claude-fallback\n' > "$pr_body_file.marker"
+      pr_url=""
+      if [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; then
+        if grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+          # The PR body carries the backend marker the merge rule reads (automation-flow step 3/8).
+          if [ -s "$pr_body_file" ]; then
+            printf '\n\nbackend: claude-fallback\n' >> "$pr_body_file"
+          else
+            printf 'backend: claude-fallback\n' > "$pr_body_file.marker"
+          fi
+        fi
+        pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
+        rm -f "$pr_body_file.marker"
+        if [ -n "$pr_url" ] && grep -aq '^implementation backend: claude-fallback' "$log_file"; then
+          loop_gh api -X POST "repos/$(loop_repo)/issues/${pr_url##*/}/labels" -f "labels[]=$LOOP_LABEL_CLAUDE_FALLBACK" \
+            >/dev/null 2>>"$log_file" || true
+          details="$details
+- 구현: Codex 한도·로그인 문제로 Claude가 이어서 구현 (\`$LOOP_LABEL_CLAUDE_FALLBACK\` 라벨, 위험도 High-risk면 개발자가 직접 머지)"
         fi
       fi
-      pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
-      rm -f "$pr_body_file.marker"
-      if [ -n "$pr_url" ] && grep -aq '^implementation backend: claude-fallback' "$log_file"; then
-        loop_gh api -X POST "repos/$(loop_repo)/issues/${pr_url##*/}/labels" -f "labels[]=$LOOP_LABEL_CLAUDE_FALLBACK" \
-          >/dev/null 2>>"$log_file" || true
+      if [ -n "$pr_url" ]; then
         details="$details
-- 구현: Codex 한도·로그인 문제로 Claude가 이어서 구현 (\`$LOOP_LABEL_CLAUDE_FALLBACK\` 라벨, 위험도 High-risk면 개발자가 직접 머지)"
-      fi
-    fi
-    if [ -n "$pr_url" ]; then
-      details="$details
 - PR: $pr_url"
-    else
-      details="$details
+      else
+        details="$details
 - PR 만들기: https://github.com/$(loop_repo)/compare/main...$published"
+      fi
+      rm -f "$pr_body_file"
     fi
-    rm -f "$pr_body_file"
-  fi
-  if [ -n "$retained_clone" ]; then
-    details="$details
+    if [ -n "$retained_clone" ]; then
+      details="$details
 - 보존된 작업 사본의 커밋을 게시했습니다."
+    fi
+    finish_item "$number" done "완료" "$details" "$kind"
+    return 0
   fi
-  finish_item "$number" done "완료" "$details" "$kind"
-  exit 0
-fi
 
-finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
-exit 0
+  finish_failed_item "$number" "$kind" "$key" "$exit_code" "$log_file" "$elapsed"
+}
+
+configure_slot_tools() {
+  local entry
+  local -a entries
+  GRADLE_USER_HOME="$(cd "$LOOP_HOME" && pwd)/gradle/slot-$WORKER_SLOT"
+  PLAYWRIGHT_PORT="$((4173 + WORKER_SLOT))"
+  mkdir -p "$GRADLE_USER_HOME"
+  # WSL translates only the Gradle path when launching Windows Codex or PowerShell.
+  IFS=: read -r -a entries <<< "${WSLENV:-}"
+  WSLENV="GRADLE_USER_HOME/pw:PLAYWRIGHT_PORT/w"
+  for entry in "${entries[@]}"; do
+    case "${entry%%/*}" in ""|GRADLE_USER_HOME|PLAYWRIGHT_PORT) continue ;; esac
+    WSLENV="$WSLENV:$entry"
+  done
+  export GRADLE_USER_HOME PLAYWRIGHT_PORT WSLENV
+}
+
+run_slot() (
+  local number candidates payload labels
+  WORKER_SLOT="$1"
+  LOCK="$STATE_DIR/worker.lock"
+  JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor"
+  if [ "$SLOTS" = 2 ]; then
+    LOCK="$STATE_DIR/worker-slot-$WORKER_SLOT.lock"
+    JDSNACK_LOOP_STATE_DIR="$STATE_DIR/executor-$WORKER_SLOT"
+  fi
+  export JDSNACK_LOOP_STATE_DIR
+
+  # The guard inode remains in place. Its lock is released by the kernel when
+  # the slot and its execution exit, so only the new owner can clear residue.
+  exec 9>"$LOCK.guard"
+  try_lock 9 || return 0
+  rm -rf -- "$LOCK" "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock"
+  mkdir "$LOCK"
+  HEARTBEAT_PID=""
+  trap 'stop_heartbeat; rm -rf -- "$LOCK"' EXIT
+  printf '%s\n' "$BASHPID" > "$LOCK/pid"
+  if [ "$SLOTS" = 2 ]; then
+    configure_slot_tools
+  fi
+  queue_is_open || return 0
+
+  candidates="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")"
+  while IFS= read -r number; do
+    [[ "$number" =~ ^[0-9]+$ ]] || continue
+    exec 8>"$STATE_DIR/item-$number.guard"
+    if try_lock 8 && labels="$(loop_issue_labels "$number")" &&
+      grep -qx "$LOOP_LABEL_RUNNING" <<< "$labels" && with_queue_lock queue_is_open; then
+      printf '%s\n' "$number" > "$LOCK/item"
+      recover_running_item "$number"
+      rm -f "$LOCK/item"
+    fi
+    exec 8>&-
+  done <<< "$candidates"
+
+  candidates="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_QUEUED")"
+  while IFS= read -r number; do
+    [[ "$number" =~ ^[0-9]+$ ]] || continue
+    exec 8>"$STATE_DIR/item-$number.guard"
+    if try_lock 8; then
+      payload="$(loop_item_payload "$number" || true)"
+      if with_queue_lock claim_item "$number" "$payload"; then
+        printf '%s\n' "$number" > "$LOCK/item"
+        run_item "$number" "$payload"
+        return 0
+      fi
+      [ -n "$payload" ] || return 0
+    fi
+    exec 8>&-
+  done <<< "$candidates"
+)
+
+# A single-slot cycle excludes parallel cycles while two-slot cycles may
+# overlap. Both modes use the same item guards for recovery and cleanup.
+exec 6>"$STATE_DIR/worker-mode.guard"
+if [ "$SLOTS" = 1 ]; then
+  try_lock -x 6 || exit 0
+else
+  try_lock -s 6 || exit 0
+fi
+cleanup_item_clones
+WORKER_SLOT=1
+with_queue_lock resume_limit_blocked_items
+
+if [ "$SLOTS" = 1 ]; then
+  run_slot 1
+else
+  run_slot 1 &
+  first_slot_pid=$!
+  run_slot 2 &
+  second_slot_pid=$!
+  exit_code=0
+  wait "$first_slot_pid" || exit_code=$?
+  wait "$second_slot_pid" || exit_code=$?
+  exit "$exit_code"
+fi

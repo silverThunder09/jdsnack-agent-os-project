@@ -252,8 +252,11 @@ test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/conflict)"
 mkdir -p "$TEST_ROOT/win-bin"
 cat > "$TEST_ROOT/win-bin/wslpath" <<'EOF'
 #!/usr/bin/env bash
-test "$1" = -w
-printf 'C:%s\n' "${2##*/work}" | tr '/' '\\'
+case "$1" in
+    -w) printf 'C:%s\n' "${2##*/work}" | tr '/' '\\' ;;
+    -aw) printf '%s\n' "$2" ;;
+    *) exit 1 ;;
+esac
 EOF
 cat > "$TEST_ROOT/win-bin/powershell.exe" <<'EOF'
 #!/usr/bin/env bash
@@ -277,7 +280,7 @@ assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/rem
 expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat --no-daemon test; exit \$LASTEXITCODE"
 assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
 assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'WSL bash gradlew not used on Windows'
-grep -q "^-NoProfile -NonInteractive -Command \$p = 'C:'; Get-CimInstance Win32_Process .*Stop-Process" "$WINDOWS_BUILD_LOG" \
+grep -q '^-NoProfile -NonInteractive -ExecutionPolicy Bypass -File .*/stop-worktree-processes.ps1 -Worktree C:$' "$WINDOWS_BUILD_LOG" \
     || { cat "$WINDOWS_BUILD_LOG" >&2; echo 'leftover work copy processes must be stopped before Windows validation' >&2; exit 1; }
 
 printf 'Codex branch publish tests passed\n'

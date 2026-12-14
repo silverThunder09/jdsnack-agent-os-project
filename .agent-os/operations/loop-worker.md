@@ -5,7 +5,7 @@
 | 부분 | 실행 위치 | 하는 일 |
 |---|---|---|
 | 디스패처 | GitHub Actions `ubuntu-latest`, 5분 제한 ([autonomous-loop.yml](../../.github/workflows/autonomous-loop.yml) → [loop-dispatcher.sh](../../scripts/loop-dispatcher.sh)) | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
-| 워커 | 형 PC, Windows 작업 스케줄러 → WSL ([loop-worker.sh](../../scripts/loop-worker.sh)) | `loop:queued` 항목을 하나씩 가져가 형 계정의 `gh`·Codex 로그인으로 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh) `--decision-file`을 실행합니다. 시간 제한이 없습니다. |
+| 워커 | 형 PC, Windows 작업 스케줄러 → WSL ([loop-worker.sh](../../scripts/loop-worker.sh)) | 빈 슬롯마다 `loop:queued` 항목 하나를 가져가 형 계정의 `gh`·Codex 로그인으로 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh) `--decision-file`을 실행합니다. 기본 용량은 1슬롯입니다. |
 | 리뷰·머지 | 기존 Actions | 변경 없음 ([PR 자동화 루프](pr-automation-loop.md)) |
 
 ## 작업 항목
@@ -13,7 +13,7 @@
 - 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 디스패처가 만든 `[Loop] ...` 이슈를 씁니다.
 - 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
 - 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패에는 `needs-human`도 붙습니다(한도 중단은 자동 재개라 붙지 않음).
-- 한 번에 한 항목만 진행합니다. `loop:queued`·`loop:running`·`loop:blocked` 항목이 열려 있으면 디스패처는 새 항목을 만들지 않습니다.
+- `loop:queued`·`loop:running`·`loop:blocked` 항목이 열려 있으면 디스패처는 새 항목을 만들지 않습니다. 워커의 2슬롯 모드는 이미 대기 중인 항목에 적용됩니다.
 
 ## 디스패처 결정 순서
 
@@ -32,9 +32,9 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 - 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기는 스테이징한 변경을 `git diff --cached --check`로 검증하고, 티켓은 `feat(<spec>): <티켓> 구현`으로 커밋해 게시합니다.
 - 티켓·버그를 게시하기 전에 최신 `origin/main`을 가져옵니다. `main`이 앞서면 작업 브랜치에 merge하고 브랜치 diff 공백 검사와 변경 경로에 해당하는 검증을 다시 실행합니다. 백엔드는 `gradlew test`, 프론트는 `npm ci` 후 `npm run test`, 자동화·문서는 `bash scripts/docs-harness.sh`를 사용합니다. 단 문서·하네스 검증 실패는 경고만 남기고 게시를 막지 않습니다(PC 환경 차이로 기능 코드와 무관하게 실패할 수 있고, PR CI의 문서·Workflow 검증이 머지를 막습니다). 워커처럼 WSL에서 실행되어 `powershell.exe`와 `wslpath`가 있으면 백엔드·프론트 검증은 Codex가 쓴 것과 같은 Windows 도구(`gradlew.bat`, Windows `npm`)로 실행합니다. WSL에는 Java·Node가 없기 때문입니다. 검증 중 `main`이 또 전진하면 최대 세 번까지 반영과 검증을 반복합니다. 통과한 커밋을 create-only로 게시하고 원격 SHA를 확인합니다.
 - 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
-- 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다. 기본 실행은 한 주기에 한 항목을 처리하며 세 상태 줄 모두 `슬롯 1`을 표시합니다.
+- 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다. 세 상태 줄에 해당 실행의 슬롯 번호를 표시합니다.
 - 티켓·버그 항목이 종료 코드 0으로 끝나도 게시된 브랜치가 없으면(실행기가 `no_action`을 낸 경우 등) 완료로 보지 않고 `loop:failed` + `needs-human`으로 남깁니다. 상태 댓글 첫 줄에 실행기 결과 사유를 적습니다. 완료로 닫으면 디스패처가 같은 티켓을 계속 새로 배정하기 때문입니다.
-- 실행기를 시작하기 전에 `state\executor\.autonomous-loop.lock`을 지웁니다. 이 잠금은 워커 잠금 안에서만 잡히므로, 남아 있다면 PC 종료 등으로 죽은 실행이 남긴 것입니다.
+- 슬롯의 파일 잠금을 얻은 워커만 그 슬롯의 잔여 워커·실행기 잠금을 지웁니다. 이슈별 파일 잠금을 획득한 뒤 현재 `loop:running`인 항목만 복구합니다. 살아 있는 슬롯과 그 실행기는 파일 잠금을 유지합니다.
 - 성공: `loop:done`, `[Loop]` 이슈는 닫습니다. 티켓·버그는 게시된 브랜치로 `main` 대상 PR을 엽니다(같은 브랜치의 열린 PR이 있으면 재사용). 제목은 실행기 커밋 제목, 본문은 Codex가 저장소 루트에 남긴 `.jdsnack-pr-body.md`(실행기가 커밋 전에 꺼내 워커에 넘기며 커밋하지 않음)를 쓰고, 없으면 PR 템플릿과 "본문을 채워 달라"는 안내를 넣습니다. 버그 PR 본문에는 `Closes #<번호>`가 들어갑니다. 브랜치가 `backend/**`와 `frontend/**`를 함께 바꾸는데 본문에 `예외 적용 여부: 있음`이 없으면, 워커가 그 줄과 `같은 PR에 포함한 이유:`를 채워 PR 계약 실패를 막습니다(한 티켓은 한 기능). 상태 댓글에 PR 링크를 남기고, PR 생성이 실패하면 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사 실패, `main`과의 충돌, `main` 반영 후 테스트 실패는 상태 댓글의 첫 표시 줄에 표시합니다. 충돌 시 merge를 중단해 원래 커밋을 보존하고, 테스트 실패 시 merge한 커밋을 보존합니다.
 - Codex 사용량(#350): 실행기는 구현·버그·반려 수정 Codex 실행이 끝나면(실패해도) 그 실행의 Codex 세션 기록(`%USERPROFILE%\.codex\sessions`, `JDSNACK_CODEX_SESSIONS_DIR`·`CODEX_HOME`으로 바꿀 수 있음)에서 작업 사본 경로가 같은 세션만 골라 `codex usage: calls=… input=… cached=… output=… total=…` 한 줄을 로그에 남깁니다. 워커는 이 줄을 상태 댓글에 "Codex 사용량: 호출 N회, 토큰 xM (입력 중 캐시, 출력)"으로 옮깁니다. 호출 수는 세션의 서로 다른 누적 토큰 값 개수입니다. 기록을 못 찾으면 "확인 못함"과 사유를 남기고 실행은 그대로 진행합니다. 비교 기준값은 티켓당 56회·6.8M입니다.
@@ -45,11 +45,11 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 - 디스패처는 같은 티켓 키의 열린 작업 항목(실패해 개발자를 기다리는 항목 포함)이 있으면 새 항목을 만들지 않습니다(`ticket_work_item_already_open`). 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 디스패처가 새 항목을 만들게 합니다.
 - 재배정된 티켓·버그에는 같은 작업의 깨끗한 사본에 남은 커밋을 재사용합니다. 새 티켓 이슈로 배정되어도 이전 이슈의 신뢰된 표식과 티켓 키·브랜치가 일치하면 그 사본을 찾습니다. 워커가 중간에 멈춘 항목도 다음 주기에 같은 방식으로 복구합니다. 보존 커밋은 최신 `main` 기준으로 재검증한 뒤 게시합니다. 이 재검증의 프론트 테스트는 PC 부하로 느린 UI 테스트가 Vitest 기본 5초를 넘기지 않도록 테스트당 30초(`JDSNACK_FRONTEND_TEST_TIMEOUT_MS`)를 줍니다. PR CI는 기본 제한 시간으로 다시 돌립니다. 중단된 항목에 복구할 커밋이 없으면 다시 대기열에 넣으며, 실행이 세 번 중단되면 `loop:failed`로 기록합니다.
 - 작업 사본 정리: 매 주기 시작 시 `[Loop]` 이슈가 닫혔거나 `loop:done`인 항목의 `worktrees\item-<번호>`를 지웁니다. 삭제 전에 Windows 프로세스의 명령줄에서 해당 사본 또는 그 하위 경로를 가리키는 절대 경로 인수를 찾아 종료합니다. 예를 들어 `item-12`를 정리할 때 `item-120`의 프로세스와 파일은 유지합니다. 실패·차단 항목의 사본은 복구용으로 이슈가 닫힐 때까지 남깁니다. 티켓 브랜치는 사본 안에만 있으므로 사본과 함께 사라지고, 원격 브랜치는 GitHub 저장소 설정 "Automatically delete head branches"로 머지 시 삭제합니다.
-- 로그: `%LOCALAPPDATA%\jdsnack-loop\logs\` (`worker.log`, 항목별 `item-<번호>-<시각>.log`).
+- 로그는 `%LOCALAPPDATA%\jdsnack-loop\logs\`에 남습니다. 주기 로그는 `worker.log`이며 항목 로그는 단일 모드에서 `item-<번호>-*.log`, 병렬 모드에서 `item-<번호>-slot-N-*.log`입니다.
 
 ## 설치·중지·재개 (형 PC, 한 번)
 
-준비: WSL에 `git jq python3`와 재검증에 필요한 Java 17·Node.js·npm, Windows에 `gh`(로그인됨)와 Codex(로그인됨).
+WSL에 `git`, `jq`, `python3`, `base64`, `flock`(util-linux)이 필요합니다. Windows에는 로그인한 `gh`와 Codex, 재검증에 필요한 Java 17·Node.js·npm을 준비합니다.
 
 ```powershell
 # 저장소 루트에서
@@ -64,6 +64,15 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 - 설치 스크립트는 `%LOCALAPPDATA%\jdsnack-loop\repo`에 워커 전용 clone을 만들고, 로그온 시 시작·실패 시 1분 후 재시작·시간 제한 없음으로 `JDSnack Loop Worker` 작업을 등록합니다. 토큰은 저장하지 않고 매 주기 `gh auth token`으로 읽습니다.
 - 실패 항목 재시도: 이슈에서 `loop:failed`(와 `needs-human`)를 지우고 `loop:queued`를 붙입니다. 버그 이슈는 라벨만 지워도 다음 디스패처 실행이 다시 큐에 넣습니다.
 - 중단 해제: `loop:blocked` 라벨을 지웁니다.
+
+### 슬롯 설정
+
+- 기본값과 `-Slots 1`은 기존 경로인 `state/worker.lock`과 `state/executor`로 한 항목을 처리합니다.
+- 2슬롯 적용 전에 실행 중인 항목이 없는지 이슈의 `loop:running`과 `worker.log`에서 확인합니다. Windows에서 4174·4175가 비어 있는지, Codex 로그인과 병렬 검증에 필요한 메모리·디스크 여유를 확인합니다.
+- 작업이 비어 있을 때 작업 스케줄러의 `JDSnack Loop Worker`를 중지합니다. 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Slots 2`를 실행해 다시 등록합니다. 설치기는 `worker.env`에 `JDSNACK_LOOP_SLOTS=2`를 기록하고 WSL 워커가 시작할 때 읽습니다. 수동 `--once`에서는 같은 환경 변수를 직접 지정합니다. 1슬롯으로 되돌릴 때는 작업을 마친 후 같은 절차에서 `-Slots 1`을 사용합니다.
+- 병렬 슬롯 N은 `state/worker-slot-N.lock`, `state/executor-N`, `gradle/slot-N`을 사용합니다. Playwright 포트는 슬롯 1이 4174, 슬롯 2가 4175입니다. 실행과 게시 전 재검증에는 같은 환경을 전달하며 WSL은 `WSLENV`로 Windows에 Gradle 경로와 포트를 전달합니다. 작업 사본은 `worktrees/item-<번호>/`에 있습니다.
+- `--once`는 빈 슬롯마다 새 항목을 최대 하나 배정하고 자신이 시작한 실행이 끝나면 종료합니다. `loop:blocked`가 열려 있으면 두 슬롯의 신규 배정을 모두 멈춥니다. 기존 실행은 끝까지 진행합니다. 자동 재시도 시간이 되면 대기열로 돌려보내며, 수동으로 차단을 해제하려면 해당 항목의 `loop:blocked`를 제거합니다.
+- 중단 뒤 다음 주기는 파일 잠금이 풀린 슬롯의 잔여 상태와 해당 슬롯의 실행기 잠금을 회수합니다. `state`의 `.guard` 파일 자체는 잠금의 기준으로 남겨 둡니다. 이슈 잠금이 남아 있는 항목은 실행·복구·정리에서 건너뜁니다. 복구 결과와 배정 번호는 각 이슈의 기존 상태 댓글에서 확인합니다.
 
 ## 범위 밖
 

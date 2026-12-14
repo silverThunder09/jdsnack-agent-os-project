@@ -4,6 +4,7 @@
 State lives in the JSON file named by FAKE_GH_STATE. Only the REST calls the
 loop scripts make are implemented. Every call is appended to FAKE_GH_LOG.
 """
+import fcntl
 import json
 import os
 import subprocess
@@ -21,8 +22,10 @@ def load():
 
 
 def save(state):
-    with open(STATE_PATH, "w", encoding="utf-8") as handle:
+    temporary_path = STATE_PATH + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as handle:
         json.dump(state, handle, ensure_ascii=False, indent=2)
+    os.replace(temporary_path, STATE_PATH)
 
 
 def label_objects(names):
@@ -236,4 +239,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    with open(STATE_PATH + ".lock", "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        sys.exit(main(sys.argv[1:]))

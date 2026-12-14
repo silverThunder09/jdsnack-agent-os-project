@@ -77,6 +77,23 @@ case "${EXECUTOR_MODE:-ok}" in
     echo 'private val quotaExceeded = "daily quota"'
     for line in $(seq 1 80); do echo "test output line $line"; done
     echo 'codex push failed: Codex did not create a new commit' >&2; exit 1 ;;
+  parallel)
+    number="${JDSNACK_WORKTREE_TMPDIR##*/item-}"
+    mkdir -p "$JDSNACK_WORKTREE_TMPDIR/jdsnack-test.fixture" "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock"
+    printf '%s\n' "$number" > "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock/item"
+    printf '%s\n' "$JDSNACK_WORKTREE_TMPDIR" "$JDSNACK_LOOP_STATE_DIR" "$GRADLE_USER_HOME" "$PLAYWRIGHT_PORT" "$WSLENV" \
+      >> "$BARRIER/$number.started"
+    for (( tick=0; tick<600; tick++ )); do
+      [ ! -f "$BARRIER/$number.release" ] || break
+      sleep 0.1
+    done
+    [ -f "$BARRIER/$number.release" ] || { echo 'executor barrier timed out' >&2; exit 98; }
+    rm -r "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock"
+    if [ "$number" = "${QUOTA_ITEM:-}" ]; then
+      echo 'ERROR: You have hit your usage limit.' >&2
+      exit 1
+    fi
+    ;;
 esac
 SH
 chmod +x "$JDSNACK_LOOP_EXECUTOR_SCRIPT"
@@ -427,6 +444,155 @@ for slots in unset 1; do
   [ "$(labels_of 161)" = '["loop:queued"]' ] || fail "second item must stay queued with slot setting $slots"
   status_of 160 | grep -Fq '완료 · 슬롯 1' || fail 'worker must show slot 1 for both settings'
 done
+
+# AC-02/03/05/06/07, TC-02/04/06/07/08. Hold executors at a barrier while
+# another cycle observes the same queue, then recover a stale slot by itself.
+spec_payload='{"version":1,"kind":"spec","key":"spec:parallel","decision":{"status":"promote_spec","candidate":{"slug":"parallel"}}}'
+parallel_issue() { ticket_issue "$1" "$2" '' "${spec_payload//parallel/parallel-$1}"; }
+export BARRIER="$TEST_ROOT/barrier"
+mkdir "$BARRIER"
+wait_for() {
+  local tick
+  for (( tick=0; tick<300; tick++ )); do
+    if "$@"; then return 0; fi
+    sleep 0.1
+  done
+  fail "timed out waiting for $*"
+}
+run_parallel() { JDSNACK_LOOP_SLOTS=2 EXECUTOR_MODE=parallel run_worker; }
+set_fixture_label() {
+  "$GH_BIN" api -X POST "repos/$GITHUB_REPOSITORY/issues/$1/labels" -f "labels[]=$2" >/dev/null
+}
+first_status_contains() {
+  status_of "$1" | sed -n '2p' | grep -Fq -- "$2"
+}
+assert_slot_start() {
+  local number="$1" slot="$2"
+  local -a meta=()
+  mapfile -t meta < "$BARRIER/$number.started"
+  [ "${#meta[@]}" = 5 ] || fail "#$number must enter the executor exactly once"
+  [ "${meta[0]}" = "$JDSNACK_LOOP_HOME/worktrees/item-$number" ] || fail 'copy must be isolated by issue'
+  [ "${meta[1]}" = "$JDSNACK_LOOP_HOME/state/executor-$slot" ] || fail 'executor state must be isolated by slot'
+  [ "${meta[2]}" = "$JDSNACK_LOOP_HOME/gradle/slot-$slot" ] || fail 'Gradle home must be isolated by slot'
+  [ "${meta[3]}" = "$((4173 + slot))" ] || fail 'Playwright must use the slot port'
+  [[ "${meta[4]}" == GRADLE_USER_HOME/pw:PLAYWRIGHT_PORT/w* ]] || fail 'slot tools must cross WSL interop'
+  [ "$(cat "$JDSNACK_LOOP_HOME/state/worker-slot-$slot.lock/item")" = "$number" ] || fail 'slot lock must identify its owner item'
+  [ -f "$JDSNACK_LOOP_HOME/logs"/item-"$number"-slot-"$slot"-*.log ] || fail 'execution log must identify issue and slot'
+}
+
+recovery_payload="${ticket_payload//current/slot-recovery}"
+other_recovery_payload="${ticket_payload//current/other-slot-recovery}"
+set_state "{\"issues\":[$(parallel_issue 201 '["loop:queued"]'),$(parallel_issue 202 '["loop:queued"]'),$(parallel_issue 203 '["loop:queued"]'),$(ticket_issue 204 '[]' '' "$recovery_payload"),$(ticket_issue 205 '[]' '' "$other_recovery_payload")]}"
+run_parallel &
+first_cycle=$!
+wait_for test -s "$BARRIER/201.started"
+wait_for test -s "$BARRIER/202.started"
+free_slot="$(sed -n '4p' "$BARRIER/201.started")"
+free_slot="$((free_slot - 4173))"
+busy_slot="$((3 - free_slot))"
+assert_slot_start 201 "$free_slot"
+assert_slot_start 202 "$busy_slot"
+run_parallel
+[ "$(labels_of 203)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/203.started" ] || fail 'occupied slots must not claim a third item'
+for number in 201 202; do
+  slot="$(sed -n '4p' "$BARRIER/$number.started")"
+  slot="$((slot - 4173))"
+  awk -v route="/issues/$number/comments -f body=" 'index($0, route) { getline; print }' "$FAKE_GH_LOG" |
+    grep -Fq "실행 시작 · 슬롯 $slot" || fail 'start must identify the assigned slot'
+  wait_for first_status_contains "$number" "실행 중 · 슬롯 $slot"
+done
+
+touch "$BARRIER/201.release"
+wait_for test ! -d "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock"
+mkdir -p "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock" \
+  "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock"
+printf '204\n' > "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock/item"
+printf 'dead\n' > "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock/item"
+seed_retained_copy() {
+  local clone="$JDSNACK_LOOP_HOME/worktrees/item-$1/jdsnack-ticket.retained"
+  git clone -q -b main "$remote" "$clone"
+  git -C "$clone" switch -qc "$2"
+  mkdir -p "$clone/backend"
+  printf 'retained work\n' > "$clone/backend/gradlew.bat"
+  git -C "$clone" add backend/gradlew.bat
+  git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm retained
+}
+seed_retained_copy 204 codex/slot-recovery-T1
+set_fixture_label 204 loop:running
+mkdir "$TEST_ROOT/slot-windows"
+cat > "$TEST_ROOT/slot-windows/wslpath" <<'SH'
+#!/usr/bin/env bash
+case "$1" in -w|-aw) printf '%s\n' "$2" ;; *) exit 1 ;; esac
+SH
+cat > "$TEST_ROOT/slot-windows/powershell.exe" <<'SH'
+#!/usr/bin/env bash
+set -eu
+if [[ "$*" == *gradlew.bat* ]]; then
+  [[ "$*" =~ /item-([0-9]+)/ ]] || exit 97
+  number="${BASH_REMATCH[1]}"
+  # WSL reads this list to convert the Gradle path and pass the port to PowerShell.
+  printf '%s\n' "$GRADLE_USER_HOME" "$PLAYWRIGHT_PORT" "$WSLENV" >> "$BARRIER/$number.started"
+  for (( tick=0; tick<300; tick++ )); do
+    [ ! -f "$BARRIER/$number.release" ] || exit 0
+    sleep 0.1
+  done
+  exit 98
+fi
+SH
+chmod +x "$TEST_ROOT/slot-windows/"*
+PATH="$TEST_ROOT/slot-windows:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 run_parallel &
+recovery_cycle=$!
+wait_for test -s "$BARRIER/204.started"
+diff -u <(sed -n '3,5p' "$BARRIER/201.started") "$BARRIER/204.started" || fail 'Windows revalidation must receive the freed slot resources'
+[ ! -e "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock" ] || fail 'stale executor lock must be removed'
+[ "$(cat "$JDSNACK_LOOP_HOME/state/executor-$busy_slot/.autonomous-loop.lock/item")" = 202 ] || fail 'busy executor lock must survive'
+assert_slot_start 202 "$busy_slot"
+run_parallel
+[ "$(wc -l < "$BARRIER/204.started")" -eq 3 ] || fail 'overlapping cycles must not duplicate recovery'
+touch "$BARRIER/204.release"
+wait_for test -s "$BARRIER/203.started"
+assert_slot_start 203 "$free_slot"
+git -C "$remote" show-ref --verify --quiet refs/heads/codex/slot-recovery-T1 || fail 'retained work must publish'
+touch "$BARRIER/202.release"
+wait "$first_cycle"
+seed_retained_copy 205 codex/other-slot-recovery-T1
+set_fixture_label 205 loop:running
+touch "$BARRIER/205.release"
+PATH="$TEST_ROOT/slot-windows:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 run_parallel
+diff -u <(sed -n '3,5p' "$BARRIER/202.started") "$BARRIER/205.started" || fail 'other slot revalidation must receive its own resources'
+git -C "$remote" show-ref --verify --quiet refs/heads/codex/other-slot-recovery-T1 || fail 'other retained work must publish'
+touch "$BARRIER/203.release"
+wait "$recovery_cycle"
+for number in 201 202 203 204 205; do
+  slot="$free_slot"
+  case "$number" in 202|205) slot="$busy_slot" ;; esac
+  [ "$(labels_of "$number")" = '["loop:done"]' ] || fail "#$number did not complete"
+  first_status_contains "$number" "· 슬롯 $slot" || fail "completion must identify the slot for #$number"
+  [ "$(jq --argjson n "$number" '[.comments[] | select(.issue == $n)] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'one status comment per issue'
+done
+
+# A manual block stops both slots; a quota stop in one slot stops only new claims.
+set_state "{\"issues\":[$(parallel_issue 210 '["loop:blocked"]'),$(parallel_issue 211 '["loop:queued"]'),$(parallel_issue 212 '["loop:queued"]'),$(parallel_issue 213 '[]')]}"
+run_parallel
+[ ! -e "$BARRIER/211.started" ] && [ ! -e "$BARRIER/212.started" ] || fail 'global block must stop both slots'
+"$GH_BIN" api -X DELETE "repos/$GITHUB_REPOSITORY/issues/210/labels/loop:blocked" >/dev/null
+QUOTA_ITEM=211 run_parallel &
+quota_cycle=$!
+wait_for test -s "$BARRIER/211.started"
+wait_for test -s "$BARRIER/212.started"
+touch "$BARRIER/211.release"
+wait_for first_status_contains 211 '중단: Codex 한도 또는 로그인 문제'
+set_fixture_label 213 loop:queued
+run_parallel
+[ "$(labels_of 213)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/213.started" ] || fail 'runtime block must stop new assignments'
+[ "$(labels_of 212)" = '["loop:running"]' ] || fail 'a block must not stop the other slot'
+touch "$BARRIER/212.release"
+wait "$quota_cycle"
+[ "$(labels_of 212)" = '["loop:done"]' ] || fail 'the other slot must complete during the block'
+"$GH_BIN" api -X DELETE "repos/$GITHUB_REPOSITORY/issues/211/labels/loop:blocked" >/dev/null
+touch "$BARRIER/213.release"
+run_parallel
+[ "$(labels_of 213)" = '["loop:done"]' ] || fail 'removing the block must resume the queue'
 
 printf 'Loop worker tests passed\n'
 
