@@ -122,6 +122,7 @@ ensure_token
 EXECUTOR_SCRIPT="${EXECUTOR_SCRIPT:-$REPO/scripts/autonomous-spec-loop.sh}"
 
 LOCK="$STATE_DIR/worker.lock"
+WORKER_SLOT=1
 if ! mkdir "$LOCK" 2>/dev/null; then
   holder="$(cat "$LOCK/pid" 2>/dev/null || true)"
   if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
@@ -158,8 +159,8 @@ item_state_set() {
 
 status_body() {
   # $1 issue, $2 headline, $3 details (markdown)
-  printf '<!-- %s -->\n**자율 루프 워커** · %s\n\n%s\n\n_갱신: %s (UTC)_' \
-    "$LOOP_STATUS_MARKER" "$2" "$3" "$(date -u '+%Y-%m-%d %H:%M')"
+  printf '<!-- %s -->\n**자율 루프 워커** · %s · 슬롯 %s\n\n%s\n\n_갱신: %s (UTC)_' \
+    "$LOOP_STATUS_MARKER" "$2" "$WORKER_SLOT" "$3" "$(date -u '+%Y-%m-%d %H:%M')"
 }
 
 update_status() {
@@ -262,12 +263,12 @@ release_clone_processes() {
   # Windows build tools that Codex started (Gradle daemon, Vite, Node) keep
   # files in the clone open after Codex exits, so the clone cannot be deleted.
   # Stop only processes whose command line names this clone.
-  local clone="$1" windows_path
+  local clone="$1" windows_path cleanup_script
   command -v powershell.exe >/dev/null 2>&1 || return 0
   command -v wslpath >/dev/null 2>&1 || return 0
-  windows_path="$(wslpath -w "$clone" 2>/dev/null)" || return 0
-  powershell.exe -NoProfile -NonInteractive -Command \
-    "\$p = '$windows_path'; Get-CimInstance Win32_Process | Where-Object { \$_.ProcessId -ne \$PID -and \$_.CommandLine -and \$_.CommandLine.Contains(\$p) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" \
+  windows_path="$(wslpath -aw "$clone" 2>/dev/null)" || return 0
+  cleanup_script="$(wslpath -aw "$SCRIPT_DIR/stop-worktree-processes.ps1" 2>/dev/null)" || return 0
+  powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$cleanup_script" -Worktree "$windows_path" \
     </dev/null >/dev/null 2>&1 || true
 }
 
@@ -277,7 +278,7 @@ cleanup_item_clones() {
   # blocked items keep their copies for recovery until the issue is closed.
   local dir number state labels clone
   for dir in "$WORKTREE_ROOT"/item-*; do
-    [ -d "$dir" ] || continue
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
     number="${dir##*/item-}"
     case "$number" in ''|*[!0-9]*) continue ;; esac
     state="$(loop_gh api "repos/$(loop_repo)/issues/$number" --jq '.state' 2>/dev/null || true)"
@@ -286,7 +287,9 @@ cleanup_item_clones() {
       continue
     fi
     for clone in "$dir"/jdsnack-*; do
-      [ -d "$clone" ] && release_clone_processes "$clone"
+      if [ -d "$clone" ] && [ ! -L "$clone" ]; then
+        release_clone_processes "$clone"
+      fi
     done
     if rm -rf -- "$dir" 2>/dev/null; then
       log "removed work copies of finished item #$number"

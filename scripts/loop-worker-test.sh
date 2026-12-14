@@ -12,6 +12,7 @@ export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
 export JDSNACK_LOOP_HOME="$TEST_ROOT/home"
 export JDSNACK_LOOP_EXECUTOR_SCRIPT="$TEST_ROOT/executor.sh"
 export JDSNACK_LOOP_HEARTBEAT_SECONDS=1
+unset JDSNACK_LOOP_SLOTS
 
 fail() { printf 'loop worker test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >&2 || true; exit 1; }
 
@@ -19,7 +20,7 @@ fail() { printf 'loop worker test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >
 REPO="$TEST_ROOT/repo"
 mkdir -p "$REPO/scripts"
 cp "$ROOT_DIR/backends.json" "$REPO/"
-cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-worker.sh,publish-codex-branch.sh} "$REPO/scripts/"
+cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-worker.sh,publish-codex-branch.sh,stop-worktree-processes.ps1} "$REPO/scripts/"
 git -C "$REPO" init -q -b main
 git -C "$REPO" -c user.name=t -c user.email=t@example.com add -A
 git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm fixture
@@ -118,6 +119,10 @@ jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -q '^## 배경 · 문제 (Why)' |
 [ ! -e "$JDSNACK_LOOP_HOME/state/item-100-pr-body.md" ] || fail 'PR body file must be removed after use'
 [ "$(jq '[.comments[] | select(.issue == 100)] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'status must be one edited comment'
 [ "$(grep -c 'issues/comments/' "$FAKE_GH_LOG")" -ge 2 ] || fail 'heartbeat must edit the status comment'
+# AC-07 / TC-08: all phases report the allocated slot on the same comment.
+grep -Fq '**자율 루프 워커** · 실행 시작 · 슬롯 1' "$FAKE_GH_LOG" || fail 'start must show slot 1'
+grep -Fq '**자율 루프 워커** · 실행 중 · 슬롯 1' "$FAKE_GH_LOG" || fail 'progress must show slot 1'
+status_of 100 | grep -Fq '완료 · 슬롯 1' || fail 'finish must show slot 1'
 [ "$(jq -r '.dispatches[0]' "$FAKE_GH_STATE")" = autonomous-loop.yml ] || fail 'worker must wake the dispatcher'
 grep -q '"spec_slug":"current"' "$JDSNACK_LOOP_HOME"/logs/item-100-*.log || fail 'executor must receive the decision'
 
@@ -195,7 +200,7 @@ status_of 101 | grep -Fq -- '- Codex 사용량: 확인 못함 (no session for th
 # 3b. The first visible line explains the Git check failure, even if the diff mentions a quota.
 set_state "{\"issues\":[$(ticket_issue 111 '["loop:queued"]')]}"
 EXECUTOR_MODE=staged_diff run_worker
-[ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2)' ] || fail 'status headline must give the Git check failure'
+[ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2) · 슬롯 1' ] || fail 'status headline must give the Git check failure and slot'
 [ "$(labels_of 111)" = '["loop:failed","needs-human"]' ] || fail 'Git check failure must not block the queue'
 status_of 111 | grep -Fq 'sample.txt:1: trailing whitespace.' || fail 'failure status must include the Git diagnostic'
 
@@ -205,7 +210,7 @@ set_state "{\"issues\":[$(ticket_issue 112 '["loop:queued"]')]}"
 EXECUTOR_MODE=no_action run_worker
 [ "$(labels_of 112)" = '["loop:failed","needs-human"]' ] || fail "no-publish labels: $(labels_of 112)"
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'no-publish item must stay open'
-[ "$(status_of 112 | sed -n '2p')" = '**자율 루프 워커** · 실패: 브랜치를 게시하지 못함 (실행기 결과: another_loop_is_running)' ] || fail 'no-publish headline'
+[ "$(status_of 112 | sed -n '2p')" = '**자율 루프 워커** · 실패: 브랜치를 게시하지 못함 (실행기 결과: another_loop_is_running) · 슬롯 1' ] || fail 'no-publish headline must give the reason and slot'
 
 # 3d. An executor lock left by a killed run (PC shut down) does not block new runs.
 mkdir -p "$JDSNACK_LOOP_HOME/state/executor/.autonomous-loop.lock"
@@ -382,16 +387,46 @@ rm -rf "$JDSNACK_LOOP_HOME/state/worker.lock"
 grep -q 'loop worker (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
 [ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
 
-# 10. Work copies of finished items are removed; failed items keep theirs.
+# 10. AC-04 / TC-05: only completed copies are passed to process cleanup and removed.
 closed_item="$(ticket_issue 120 '["loop:done"]' | jq -c '.state = "closed"')"
-set_state "{\"issues\":[$closed_item,$(ticket_issue 121 '["loop:failed","needs-human"]'),$(ticket_issue 122 '["loop:done"]')]}"
-for item in 120 121 122; do
+set_state "{\"issues\":[$closed_item,$(ticket_issue 121 '["loop:failed","needs-human"]'),$(ticket_issue 122 '["loop:done"]'),$(ticket_issue 1200 '["loop:running"]'),$(ticket_issue 123 '["loop:blocked"]')]}"
+for item in 120 121 122 1200; do
   mkdir -p "$JDSNACK_LOOP_HOME/worktrees/item-$item/jdsnack-ticket.TEST/backend"
 done
-run_worker
+mkdir "$TEST_ROOT/windows-cleanup"
+export CLEANUP_LOG="$TEST_ROOT/cleanup.log"
+cat > "$TEST_ROOT/windows-cleanup/wslpath" <<'SH'
+#!/usr/bin/env bash
+test "$1" = -aw && printf '%s\n' "$2"
+SH
+cat > "$TEST_ROOT/windows-cleanup/powershell.exe" <<'SH'
+#!/usr/bin/env bash
+set -eu
+test "$5" = -File && test -f "$6" && test "$7" = -Worktree && test -d "$8"
+printf '%s\n' "$8" >> "$CLEANUP_LOG"
+SH
+chmod +x "$TEST_ROOT/windows-cleanup/"*
+PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
 [ ! -e "$JDSNACK_LOOP_HOME/worktrees/item-120" ] || fail 'closed item copy must be removed'
 [ ! -e "$JDSNACK_LOOP_HOME/worktrees/item-122" ] || fail 'done item copy must be removed'
 [ -d "$JDSNACK_LOOP_HOME/worktrees/item-121/jdsnack-ticket.TEST" ] || fail 'failed item copy must be kept'
+[ -d "$JDSNACK_LOOP_HOME/worktrees/item-1200/jdsnack-ticket.TEST" ] || fail 'similarly named running copy must be kept'
+[ "$(labels_of 1200)" = '["loop:running"]' ] || fail 'running item must retain its label'
+printf '%s\n' "$JDSNACK_LOOP_HOME/worktrees/item-"{120,122}/jdsnack-ticket.TEST > "$TEST_ROOT/expected-cleanup.log"
+diff -u "$TEST_ROOT/expected-cleanup.log" "$CLEANUP_LOG" || fail 'only completed copies may release processes'
+
+# AC-01 / TC-01: --once takes one of two items in both single-slot settings.
+for slots in unset 1; do
+  set_state "{\"issues\":[$(ticket_issue 160 '["loop:queued"]'),$(ticket_issue 161 '["loop:queued"]')],$branch_commits}"
+  if [ "$slots" = unset ]; then
+    run_worker
+  else
+    JDSNACK_LOOP_SLOTS="$slots" run_worker
+  fi
+  [ "$(labels_of 160)" = '["loop:done"]' ] || fail "first item must finish with slot setting $slots"
+  [ "$(labels_of 161)" = '["loop:queued"]' ] || fail "second item must stay queued with slot setting $slots"
+  status_of 160 | grep -Fq '완료 · 슬롯 1' || fail 'worker must show slot 1 for both settings'
+done
 
 printf 'Loop worker tests passed\n'
 
