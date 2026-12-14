@@ -83,6 +83,7 @@ case "${EXECUTOR_MODE:-ok}" in
     printf '%s\n' "$number" > "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock/item"
     printf '%s\n' "$JDSNACK_WORKTREE_TMPDIR" "$JDSNACK_LOOP_STATE_DIR" "$GRADLE_USER_HOME" "$PLAYWRIGHT_PORT" "$WSLENV" \
       >> "$BARRIER/$number.started"
+    touch "$BARRIER/$number.ready"
     for (( tick=0; tick<600; tick++ )); do
       [ ! -f "$BARRIER/$number.release" ] || break
       sleep 0.1
@@ -403,6 +404,8 @@ done
 rm -rf "$JDSNACK_LOOP_HOME/state/worker.lock"
 grep -q 'loop worker (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
 [ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
+# Retained copies in later cases must share the worker clone's origin.
+git -C "$REPO" remote set-url origin "$remote"
 
 # 10. AC-04 / TC-05: only completed copies are passed to process cleanup and removed.
 closed_item="$(ticket_issue 120 '["loop:done"]' | jq -c '.state = "closed"')"
@@ -485,8 +488,8 @@ other_recovery_payload="${ticket_payload//current/other-slot-recovery}"
 set_state "{\"issues\":[$(parallel_issue 201 '["loop:queued"]'),$(parallel_issue 202 '["loop:queued"]'),$(parallel_issue 203 '["loop:queued"]'),$(ticket_issue 204 '[]' '' "$recovery_payload"),$(ticket_issue 205 '[]' '' "$other_recovery_payload")]}"
 run_parallel &
 first_cycle=$!
-wait_for test -s "$BARRIER/201.started"
-wait_for test -s "$BARRIER/202.started"
+wait_for test -f "$BARRIER/201.ready"
+wait_for test -f "$BARRIER/202.ready"
 free_slot="$(sed -n '4p' "$BARRIER/201.started")"
 free_slot="$((free_slot - 4173))"
 busy_slot="$((3 - free_slot))"
@@ -503,7 +506,8 @@ for number in 201 202; do
 done
 
 touch "$BARRIER/201.release"
-wait_for test ! -d "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock"
+# The slot removes its status directory before the kernel releases its guard.
+wait_for flock -sn "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock.guard" true
 mkdir -p "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock" \
   "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock"
 printf '204\n' > "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock/item"
@@ -532,6 +536,7 @@ if [[ "$*" == *gradlew.bat* ]]; then
   number="${BASH_REMATCH[1]}"
   # WSL reads this list to convert the Gradle path and pass the port to PowerShell.
   printf '%s\n' "$GRADLE_USER_HOME" "$PLAYWRIGHT_PORT" "$WSLENV" >> "$BARRIER/$number.started"
+  touch "$BARRIER/$number.ready"
   for (( tick=0; tick<300; tick++ )); do
     [ ! -f "$BARRIER/$number.release" ] || exit 0
     sleep 0.1
@@ -542,7 +547,7 @@ SH
 chmod +x "$TEST_ROOT/slot-windows/"*
 PATH="$TEST_ROOT/slot-windows:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 run_parallel &
 recovery_cycle=$!
-wait_for test -s "$BARRIER/204.started"
+wait_for test -f "$BARRIER/204.ready"
 diff -u <(sed -n '3,5p' "$BARRIER/201.started") "$BARRIER/204.started" || fail 'Windows revalidation must receive the freed slot resources'
 [ ! -e "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock" ] || fail 'stale executor lock must be removed'
 [ "$(cat "$JDSNACK_LOOP_HOME/state/executor-$busy_slot/.autonomous-loop.lock/item")" = 202 ] || fail 'busy executor lock must survive'
@@ -550,7 +555,7 @@ assert_slot_start 202 "$busy_slot"
 run_parallel
 [ "$(wc -l < "$BARRIER/204.started")" -eq 3 ] || fail 'overlapping cycles must not duplicate recovery'
 touch "$BARRIER/204.release"
-wait_for test -s "$BARRIER/203.started"
+wait_for test -f "$BARRIER/203.ready"
 assert_slot_start 203 "$free_slot"
 git -C "$remote" show-ref --verify --quiet refs/heads/codex/slot-recovery-T1 || fail 'retained work must publish'
 touch "$BARRIER/202.release"
@@ -578,8 +583,8 @@ run_parallel
 "$GH_BIN" api -X DELETE "repos/$GITHUB_REPOSITORY/issues/210/labels/loop:blocked" >/dev/null
 QUOTA_ITEM=211 run_parallel &
 quota_cycle=$!
-wait_for test -s "$BARRIER/211.started"
-wait_for test -s "$BARRIER/212.started"
+wait_for test -f "$BARRIER/211.ready"
+wait_for test -f "$BARRIER/212.ready"
 touch "$BARRIER/211.release"
 wait_for first_status_contains 211 '중단: Codex 한도 또는 로그인 문제'
 set_fixture_label 213 loop:queued

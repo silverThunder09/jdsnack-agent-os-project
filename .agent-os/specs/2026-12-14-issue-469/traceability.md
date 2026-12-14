@@ -21,6 +21,7 @@
 | T1 | TC-03 | Vitest 설정 테스트 3건 통과. 기본 4173과 명시 포트의 서버 명령·준비 URL·브라우저 주소, 범위 밖 포트를 확인했습니다. 별도 Vite 서버가 4188을 점유한 상태에서 Playwright의 시작 거부를 확인했습니다. 브라우저 E2E는 `spawn EPERM`으로 시작하지 못했습니다. |
 | T1 | TC-05 | Windows PowerShell 프로세스 대역 검사 통과. 대상 사본의 두 프로세스만 종료 대상으로 선택됐으며, 유사 경로의 다른 프로세스는 유지됐습니다. 완료 사본만 정리하는 워커 회귀는 Bash 실행 권한 오류로 확인하지 못했습니다. |
 | T2 | TC-02, TC-04, TC-06, TC-07, TC-08 및 TC-01 회귀 | `scripts/loop-worker-test.sh`에 대역 장벽으로 실행 겹침, 이슈 소유권, 각 슬롯의 Windows 재검증 환경, 차단·중단 복구와 상태 댓글 검증을 추가했습니다. 워커·게시·실행기 회귀와 문서 하네스 실행은 Git Bash의 `CreateFileMapping` 권한 오류로 시작하지 못했습니다. WSL과 임시 Cygwin도 시작 권한 오류가 발생했습니다. |
+| T2 (#501) | TC-02, TC-04, TC-07 | PR #500의 `Workflow CI`에서 #202와 #203은 동시에 실행 중이었고, #204는 보존 사본의 `origin`이 워커와 달라 재대기열로 돌아갔습니다. 루프 갱신 검증 후 `origin`을 복원하고, 빈 슬롯의 파일 잠금 해제와 대역의 환경 기록 완료를 확인한 뒤 기존 검증을 수행하도록 수정했습니다. Linux VM에서 `bash scripts/loop-worker-test.sh` 전체를 통과했습니다. |
 | T2 | TC-03, TC-05 회귀 | Node로 Playwright 설정을 불러와 4173·4174·4175의 준비 URL, 브라우저 주소와 명시 포트의 서버 재사용 금지를 검증했습니다. 두 슬롯 포트에 Vite 서버를 따로 띄워 HTTP 200과 점유 포트의 시작 거부를 확인했습니다. `scripts/stop-worktree-processes-test.ps1`의 Windows 경로 대역 테스트도 통과했습니다. |
 | T2 | 정적 검증 | `python scripts/check-ai-readiness.py`, `python scripts/autonomous_spec_loop.py validate`, `git diff --check` 및 변경된 Bash·PowerShell·Python 구문 검사가 통과했습니다. |
 | T2 | 백엔드 회귀 | `gradlew.bat test --quiet` 451건 중 449건 통과, 스위트에서 제외한 2건, 실패 0건입니다. 테스트용 Gradle 데몬을 중지했습니다. |
