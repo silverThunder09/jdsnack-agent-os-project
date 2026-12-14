@@ -2,6 +2,8 @@
 
 [워커 테스트](../../../scripts/loop-worker-test.sh)의 GitHub·실행기 대역을 사용합니다. 실제 GitHub 이슈나 운영 작업 사본을 변경하지 않고 실행기 진입 장벽으로 두 작업의 실행 겹침을 확인합니다. 검증 기준은 [테스트 표준](../../standards/testing-standards.md)을 따릅니다.
 
+T1의 포트 설정은 [Playwright 설정 테스트](../../../frontend/playwright.config.test.ts)로 검증하고, 명시한 포트의 점유 여부는 Vite를 띄운 상태에서 확인합니다. [프로세스 정리 테스트](../../../scripts/stop-worktree-processes-test.ps1)는 Windows 프로세스 조회와 종료를 대역으로 바꿔 유사한 경로의 프로세스가 유지되는지 확인합니다.
+
 | ID | 실행 | 기대 결과 |
 |---|---|---|
 | TC-01 | 슬롯 설정 없이 기존 워커 회귀 테스트를 실행합니다. 미설정과 `1`에서 각각 대기 항목 두 개로 `--once`를 호출합니다. | 기존 검증이 통과하고 두 설정에서 첫 항목만 실행합니다. 두 번째 항목은 `loop:queued`를 유지합니다. |
