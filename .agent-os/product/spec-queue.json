@@ -221,11 +221,22 @@
       "slug": "issue-463",
       "title": "[Feature] AI 사용 한도를 분석 기준 하루 5회로 줄이고 한도 밖 Gemini 호출 막기",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-12-issue-463",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-12-issue-463",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 463
+    },
+    {
+      "id": "issue-465",
+      "slug": "issue-465",
+      "title": "[Feature] 폰에서 복사한 모바일 공고 링크도 웹 링크처럼 수집하고 이미지 공고는 OCR로 읽기",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/2026-12-14-issue-465",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 465
     }
   ]
 }
