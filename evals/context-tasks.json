@@ -42,6 +42,22 @@
       "constraints": ["문서 없는 API 변경을 하지 않는다.", "Entity를 API 응답으로 직접 반환하지 않는다."],
       "status": "not-run",
       "not_run_reason": "모델 실행 runner가 아직 연결되지 않아 경로와 검증 명령만 정적으로 확인한다."
+    },
+    {
+      "id": "agent-inbox-change",
+      "prompt": "AI 에이전트가 보낸 공고를 추천함에 쌓고 로그인 사용자가 가져가는 흐름을 바꾸고 회귀를 검증한다.",
+      "expected_paths": [
+        "backend/src/main/java/com/jdsnack/agentinbox/AgentInboxController.java",
+        "backend/src/main/java/com/jdsnack/agentinbox/AgentJobPostingService.java",
+        "backend/src/main/java/com/jdsnack/agentinbox/AgentInboxKeyService.java",
+        "frontend/src/features/agent-inbox/AgentInboxView.tsx",
+        "frontend/src/services/agentInbox.ts",
+        "docs/architecture/agent-inbox-api-spec.md"
+      ],
+      "required_checks": ["cd backend && ./gradlew test", "cd frontend && npm run lint && npm run build && npm test"],
+      "constraints": ["인입 연결 키는 X-Agent-Key 헤더로만 받고 원문을 응답·로그·DB에 남기지 않는다.", "비로그인 요청은 추천함 API에서 401로 거절하고 화면도 노출하지 않는다."],
+      "status": "not-run",
+      "not_run_reason": "모델 실행 runner가 아직 연결되지 않아 경로와 검증 명령만 정적으로 확인한다."
     }
   ]
 }
