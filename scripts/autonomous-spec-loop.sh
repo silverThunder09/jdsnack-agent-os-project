@@ -76,9 +76,21 @@ require_binary() {
 }
 
 run_codex() {
+  local gradle_dir
+  local -a workspace_args=()
+  if [ "${JDSNACK_LOOP_SLOTS:-1}" = 2 ] && [ -n "${GRADLE_USER_HOME:-}" ]; then
+    gradle_dir="$GRADLE_USER_HOME"
+    case "$CODEX_BIN" in
+      *.exe) gradle_dir="$(wslpath -w "$gradle_dir")" || return 1 ;;
+    esac
+    # The slot cache is persistent and outside the Codex working copy.
+    workspace_args=(--add-dir "$gradle_dir")
+  fi
+  local subcommand="$1"
+  shift
   printf 'Starting Codex exec for %s\n' "$branch"
   # Codex exec reads piped stdin until EOF; never let it wait on the caller's stdin.
-  env -u GH_TOKEN -u GITHUB_TOKEN -u JDSNACK_LOOP_FAILURE_FILE "$CODEX_BIN" "$@" </dev/null
+  env -u GH_TOKEN -u GITHUB_TOKEN -u JDSNACK_LOOP_FAILURE_FILE "$CODEX_BIN" "$subcommand" "${workspace_args[@]}" "$@" </dev/null
 }
 
 # Prints the Windows user profile as a WSL path. The scheduled worker's login

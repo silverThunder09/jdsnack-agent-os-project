@@ -17,6 +17,8 @@ param(
   [string] $LoopHome = (Join-Path $env:LOCALAPPDATA 'jdsnack-loop'),
   [string] $CodexPath = $env:JDSNACK_CODEX_BIN,
   [int] $PollSeconds = 60,
+  [ValidateRange(1, 2)]
+  [int] $Slots = 1,
   [switch] $Uninstall,
   [switch] $NoStart
 )
@@ -55,7 +57,7 @@ function Resolve-CodexPath([string] $explicitPath) {
 }
 
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { throw 'WSL is required.' }
-foreach ($tool in @('git', 'jq', 'python3', 'base64')) {
+foreach ($tool in @('git', 'jq', 'python3', 'base64', 'flock')) {
   wsl.exe bash -lc "command -v $tool >/dev/null"
   if ($LASTEXITCODE -ne 0) { throw "WSL is missing '$tool'. Install it (for example: sudo apt install $tool)." }
 }
@@ -84,7 +86,8 @@ $envLines = @(
   "export CODEX_BIN='$(Convert-ToWslPath $codexExe)'",
   "export JDSNACK_LOOP_HOME='$wslHome'",
   "export JDSNACK_LOOP_REPO='$wslRepo'",
-  "export JDSNACK_LOOP_POLL_SECONDS='$PollSeconds'"
+  "export JDSNACK_LOOP_POLL_SECONDS='$PollSeconds'",
+  "export JDSNACK_LOOP_SLOTS='$Slots'"
 )
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [System.IO.File]::WriteAllText((Join-Path $LoopHome 'worker.env'), (($envLines -join "`n") + "`n"), $utf8NoBom)
