@@ -6,8 +6,8 @@
 | REQ-02 | AC-02 | TC-03, TC-04 | api-spec.md, ui-spec.md | T2 |
 | REQ-03 | AC-03 | TC-05, TC-06 | api-spec.md, ui-spec.md | T3 |
 | REQ-04 | AC-04 | TC-07 | api-spec.md | T1, T2, T3 |
-| REQ-05 | AC-05 | TC-08 | api-spec.md, ui-spec.md, ../../../docs/architecture/analysis-api-spec.md | T4 |
-| REQ-02 | AC-06 | TC-09 | ui-spec.md, ../../../docs/architecture/interview-api-spec.md | T2, T4 |
+| REQ-05 | AC-05 | TC-08 | api-spec.md, ui-spec.md, ../../../../docs/architecture/analysis-api-spec.md | T4 |
+| REQ-02 | AC-06 | TC-09 | ui-spec.md, ../../../../docs/architecture/interview-api-spec.md | T2, T4 |
 
 ## 검증 기록
 
