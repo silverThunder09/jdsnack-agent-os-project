@@ -232,11 +232,22 @@
       "slug": "issue-465",
       "title": "[Feature] 폰에서 복사한 모바일 공고 링크도 웹 링크처럼 수집하고 이미지 공고는 OCR로 읽기",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-14-issue-465",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-14-issue-465",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 465
+    },
+    {
+      "id": "issue-469",
+      "slug": "issue-469",
+      "title": "[Feature] 자율 루프 워커가 작업 2개를 동시에 돌릴 수 있게 슬롯 나누기 (병렬 1단계)",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/2026-12-14-issue-469",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 469
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 - 구현 상태: `completed`
 
-마지막 수정일은 2026-12-14입니다. 티켓마다 [추적성](traceability.md)에 검증 결과를 남깁니다. 코드 변경 검증은 [완료 정의](../../standards/definition-of-done.md)를 따릅니다. 공고 수집 흐름을 구현할 때 [시스템 흐름도](../../../docs/architecture/system-overview.md)의 JD 수집 경로도 동기화합니다.
+마지막 수정일은 2026-12-14입니다. 티켓마다 [추적성](traceability.md)에 검증 결과를 남깁니다. 코드 변경 검증은 [완료 정의](../../../standards/definition-of-done.md)를 따릅니다. 공고 수집 흐름을 구현할 때 [시스템 흐름도](../../../../docs/architecture/system-overview.md)의 JD 수집 경로도 동기화합니다.
 
 ### T1. 모바일 상세 링크에서 텍스트·이미지 공고 가져오기
 
