@@ -24,6 +24,8 @@ public class AuthenticationFilter extends OncePerRequestFilter {
     private static final String GOOGLE_CALLBACK_PATH = "/api/auth/google/callback";
     private static final String SESSION_PATH = "/api/auth/session";
     private static final String HEALTH_PATH = "/api/health";
+    private static final String AGENT_INGEST_PATH = "/api/agent-inbox/postings";
+    private static final String POST_METHOD = "POST";
 
     private final ObjectMapper objectMapper;
 
@@ -44,7 +46,16 @@ public class AuthenticationFilter extends OncePerRequestFilter {
                 || GOOGLE_CALLBACK_PATH.equals(path)
                 || SESSION_PATH.equals(path)
                 || HEALTH_PATH.equals(path)
+                || isAgentIngest(path, request)
                 || "OPTIONS".equalsIgnoreCase(request.getMethod());
+    }
+
+    /**
+     * 공고 인입은 로그인 세션 대신 에이전트 연결 키로 인증한다. 같은 경로라도 목록 조회(GET)나
+     * 다른 메서드는 세션 검사를 그대로 받는다.
+     */
+    private boolean isAgentIngest(String path, HttpServletRequest request) {
+        return AGENT_INGEST_PATH.equals(path) && POST_METHOD.equalsIgnoreCase(request.getMethod());
     }
 
     @Override

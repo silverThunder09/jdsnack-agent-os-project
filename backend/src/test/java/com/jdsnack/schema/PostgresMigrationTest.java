@@ -52,6 +52,22 @@ class PostgresMigrationTest {
     }
 
     @Test
+    void agentInboxTablesAndUniqueConstraintExistOnPostgres() {
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM information_schema.tables
+                WHERE table_schema = current_schema()
+                  AND table_name IN ('agent_inbox_key', 'agent_job_posting')
+                """, Integer.class)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM information_schema.table_constraints
+                WHERE table_schema = current_schema()
+                  AND constraint_name = 'uq_agent_job_posting_user_url'
+                """, Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     @Transactional
     void tc07ReservesDifferentQuotaTypesForOneAccountAndDateOnPostgres() {
         String userId = UUID.randomUUID().toString();
@@ -77,7 +93,7 @@ class PostgresMigrationTest {
                 String.class
         );
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
     }
 
     private void assertSeedRows() {

@@ -9,6 +9,8 @@
 - `frontend-architecture.md`: React 프론트엔드 구조
 - `integration-architecture.md`: 프론트/백엔드 통합 흐름
 - `admin-ai-usage-api-spec.md`는 관리자 AI 사용량 요약·사용자 검색·호출 로그 계약입니다.
+- `agent-inbox-api-spec.md`: AI 에이전트가 보낸 공고의 인입·추천함·가져오기 API 계약
+- `agent-inbox-ui-spec.md`: 로그인 전용 에이전트 추천함 화면 계약
 
 ## 관련 문서
 

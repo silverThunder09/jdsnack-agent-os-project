@@ -18,6 +18,7 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 - 독립 ATS 미리보기는 서버의 결정론적 서비스에서 계산한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
+- AI 에이전트(피클 등)는 사용자별 연결 키(`X-Agent-Key`)로 `/api/agent-inbox/postings`에 공고를 보내고, 로그인 사용자는 추천함에서 확인·가져오기·삭제합니다. 인입 링크는 저장만 하고 서버가 열지 않는다
 
 ## Dependency & data flow
 
@@ -31,6 +32,10 @@ flowchart LR
   Bundle --> Analysis["JD match + sentence editing"]
   Backend --> Preview["Independent preview APIs"]
   Preview --> Gemini
+  Agent["AI 에이전트 (피클 등)"] -->|"X-Agent-Key: /api/agent-inbox/postings"| AgentInbox["연결 키 검증 → 사용자 추천함 저장"]
+  Frontend -->|"/api/agent-inbox · session cookie"| AgentInbox
+  AgentInbox -->|"목록 · 가져오기 · 삭제 · 연결 키"| Frontend
+  AgentInbox --> Store
   Backend -->|"/api/analysis/cover-letter"| CoverLetter["Cover letter draft (same ANALYSIS quota)"]
   Bundle --> Quota[("Quota by account, Seoul date, and type")]
   CoverLetter --> Quota
@@ -89,6 +94,7 @@ flowchart LR
 | `backend/.../Controller` | Service, request/response DTO, API spec, controller test |
 | `backend/.../Service` | provider/adapter, fixture test, error contract |
 | 인증·세션 | `AuthGate`, authentication filter, 보호 API 401 test, smoke test |
+| 에이전트 인입(`X-Agent-Key`) | `AuthenticationFilter` 예외 경로, `agentinbox` Controller/Service, 추천함 화면, [추천함 API 계약](agent-inbox-api-spec.md) |
 | compose·runtime | container workflow, health endpoint, `scripts/smoke-test.sh` |
 
 ## 문서 역할
@@ -106,4 +112,5 @@ flowchart LR
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
+- 에이전트가 보낸 공고는 사용자별 추천함에만 저장합니다. 키 원문은 발급 시 한 번만 보여 주고 해시만 저장하며, 인입 링크를 서버가 열지 않습니다. [추천함 API 계약](agent-inbox-api-spec.md) · [추천함 UI 계약](agent-inbox-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨우고, 디스패처는 한 번에 하나의 `loop:queued` 작업 항목만 만듭니다. Codex 실행(Spec 승격·티켓·버그)은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.

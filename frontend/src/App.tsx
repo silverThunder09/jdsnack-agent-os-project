@@ -17,6 +17,7 @@ import { InterviewPreparation, InterviewWorkspace } from './features/analysis/In
 import { InterviewQuestionsDialog } from './features/analysis/InterviewQuestionsDialog'
 import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
+import { AgentInboxView } from './features/agent-inbox/AgentInboxView'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
 import { ApiContractError, analyzeResume } from './services/api'
 import {
@@ -32,6 +33,7 @@ import {
 import { ANALYSIS_FEATURE_TASK_KEYS, type AnalysisTaskKey } from './features/analysis/analysisProgressState'
 import { quotaExceededMessage } from './features/analysis/quotaMessage'
 import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, InterviewPreviewRequest, ResultState } from './types/diagnosis'
+import type { AgentJobPosting } from './types/agentInbox'
 import './App.css'
 
 const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
@@ -46,14 +48,17 @@ const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
 }
 
 const ADMIN_PATH = '/admin/ai-usage'
+const INBOX_PATH = '/agent-inbox'
 
 function initialView(): AppView {
-  return window.location.pathname === ADMIN_PATH ? 'admin' : 'home'
+  if (window.location.pathname === ADMIN_PATH) return 'admin'
+  if (window.location.pathname === INBOX_PATH) return 'inbox'
+  return 'home'
 }
 
-/** 관리자 화면만 주소(/admin/ai-usage)를 가진다. 다른 화면으로 가면 루트 주소로 돌린다. */
+/** 관리자 화면과 에이전트 추천함만 주소를 가진다. 다른 화면으로 가면 루트 주소로 돌린다. */
 function syncViewPath(view: AppView): void {
-  const path = view === 'admin' ? ADMIN_PATH : '/'
+  const path = view === 'admin' ? ADMIN_PATH : view === 'inbox' ? INBOX_PATH : '/'
   if (window.location.pathname !== path) {
     window.history.pushState(window.history.state, '', path)
   }
@@ -298,6 +303,21 @@ function AuthenticatedApp() {
     }
   }
 
+  /** 추천함에서 가져온 공고로 분석 입력을 채우고 새 분석 화면으로 넘긴다. */
+  const handleUseAgentPosting = (posting: AgentJobPosting) => {
+    setFormError('')
+    resetJdFetchState()
+    setInputStep(1)
+    setJdUrl(posting.sourceUrl)
+    if (posting.description) {
+      setJdTab('paste')
+      setJdText(posting.description)
+    } else {
+      setJdTab('link')
+    }
+    navigate('home')
+  }
+
   const handleNewAnalysis = () => {
     navigate('home')
     setInputStep(1)
@@ -359,6 +379,8 @@ function AuthenticatedApp() {
         </>
       ) : currentView === 'admin' ? (
         <AiUsageDashboard onGoHome={() => navigate('home')} />
+      ) : currentView === 'inbox' ? (
+        <AgentInboxView onUsePosting={handleUseAgentPosting} />
       ) : currentView === 'interview' ? (
         interviewPreview?.questions.length && analysisResult?.resumeText
           ? <InterviewWorkspace preview={interviewPreview} initialIndex={practiceStart}
