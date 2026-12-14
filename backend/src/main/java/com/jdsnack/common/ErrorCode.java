@@ -147,6 +147,22 @@ public enum ErrorCode {
             HttpStatus.NOT_FOUND,
             "요청한 경로를 찾을 수 없습니다."
     ),
+    AGENT_INBOX_KEY_REQUIRED(
+            HttpStatus.UNAUTHORIZED,
+            "에이전트 연결 키가 필요합니다."
+    ),
+    AGENT_INBOX_KEY_INVALID(
+            HttpStatus.UNAUTHORIZED,
+            "에이전트 연결 키가 올바르지 않습니다. 내 추천함에서 키를 다시 확인해주세요."
+    ),
+    INVALID_AGENT_POSTING(
+            HttpStatus.BAD_REQUEST,
+            "공고 내용을 확인해주세요. 제목과 http(s) 공고 링크는 필수이고 길이 제한을 넘을 수 없습니다."
+    ),
+    AGENT_POSTING_NOT_FOUND(
+            HttpStatus.NOT_FOUND,
+            "요청한 공고를 추천함에서 찾을 수 없습니다."
+    ),
     ADMIN_FORBIDDEN(
             HttpStatus.FORBIDDEN,
             "관리자 권한이 필요합니다."
