@@ -40,7 +40,8 @@ flowchart LR
   Backend -->|"/api/interview/preview · /api/interview/feedback"| Interview["Validate input and reserve INTERVIEW quota"]
   Interview --> Quota
   Interview --> Gemini
-  Backend --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC"]
+  Backend -->|"/api/jd/fetch"| JdUrl["Validate posting URL · normalize mobile detail to desktop"]
+  JdUrl --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC"]
   Jd -->|"유효 이미지 최초 전송 전"| Ocr["Reserve JD_OCR quota once per fetch"]
   Ocr --> Quota
   Ocr -->|"예약 성공"| Gemini

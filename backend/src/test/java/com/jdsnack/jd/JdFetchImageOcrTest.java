@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -43,6 +44,7 @@ class JdFetchImageOcrTest {
 
     private static final String JOB_URL = "https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123";
     private static final String JOBKOREA_URL = "https://www.jobkorea.co.kr/Recruit/GI_Read/777777";
+    private static final String MOBILE_JOBKOREA_URL = "https://m.jobkorea.co.kr/Recruit/GI_Read/777777?utm_source=share";
     private static final String RSC_MAIN = "jd/fixtures/jobkorea-rsc-main.html";
     private static final String RSC_DETAIL = "jd/fixtures/jobkorea-rsc-detail-text.html";
     private static final String IMAGE_HTML = """
@@ -285,6 +287,7 @@ class JdFetchImageOcrTest {
     }
 
     @Test
+    @DisplayName("AC-01·AC-02 / TC-02: 잡코리아 모바일 텍스트는 데스크톱과 같고 OCR을 호출하지 않는다")
     void jobKoreaPostingReadsDetailIframeTextInsteadOfOuterSummary() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
@@ -292,9 +295,11 @@ class JdFetchImageOcrTest {
                 .thenAnswer(invocation -> jobKoreaPage(invocation.getArgument(0),
                         "jd/fixtures/jobkorea-gi-read-main.html", "jd/fixtures/jobkorea-gi-read-detail-text.html"));
 
-        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
+        var service = fetchService(httpClient, new JdHtmlExtractor(), ocr);
+        JdFetchResponse desktop = service.fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = service.fetch(USER_ID, new JdFetchRequest(MOBILE_JOBKOREA_URL));
 
+        assertThat(result).isEqualTo(desktop);
         assertThat(result.fetchMode()).isEqualTo("static-html");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
         assertThat(result.sourceUrl()).isEqualTo(JOBKOREA_URL);
@@ -305,13 +310,15 @@ class JdFetchImageOcrTest {
                         "[전형절차]", "서류전형 - 1차 면접 - 2차 면접 - 최종합격")
                 .doesNotContain("요약정보");
         var requestCaptor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
-        verify(httpClient, times(2)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
+        verify(httpClient, times(4)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
         HttpRequest detailRequest = requestCaptor.getAllValues().get(1);
         assertThat(detailRequest.uri().getHost()).isEqualTo("www.jobkorea.co.kr");
         assertThat(detailRequest.uri().getPath()).isEqualTo("/Recruit/GI_Read_Comt_Ifrm");
         assertThat(detailRequest.uri().getQuery()).startsWith("Gno=777777");
         assertThat(detailRequest.headers().firstValue("Referer")).contains(JOBKOREA_URL);
-        verify(ocr, never()).extractText(any(), any());
+        assertThat(requestCaptor.getAllValues().stream().map(HttpRequest::uri).toList())
+                .containsExactly(URI.create(JOBKOREA_URL), detailRequest.uri(), URI.create(JOBKOREA_URL), detailRequest.uri());
+        verifyNoInteractions(ocr, quotaService);
     }
 
     @Test
@@ -368,6 +375,7 @@ class JdFetchImageOcrTest {
     }
 
     @Test
+    @DisplayName("AC-02 / TC-02: 잡코리아 모바일 이미지도 데스크톱과 같은 본문을 읽고 요청별로 한도를 예약한다")
     void jobKoreaPositionPageReadsSrcdocDescriptionImagesByOcr() throws Exception {
         HttpClient httpClient = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
@@ -388,15 +396,17 @@ class JdFetchImageOcrTest {
                             fixture("jd/fixtures/jobkorea-position-description-image.html"), URI.create(JOBKOREA_URL));
                 });
 
-        JdFetchResponse result = fetchService(httpClient, new JdHtmlExtractor(), ocr)
-                .fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
+        var service = fetchService(httpClient, new JdHtmlExtractor(), ocr);
+        JdFetchResponse desktop = service.fetch(USER_ID, new JdFetchRequest(JOBKOREA_URL));
+        JdFetchResponse result = service.fetch(USER_ID, new JdFetchRequest(MOBILE_JOBKOREA_URL));
 
+        assertThat(result).isEqualTo(desktop);
         assertThat(result.fetchMode()).isEqualTo("image-ocr");
         assertThat(result.sourceSite()).isEqualTo("jobkorea");
         assertThat(result.title()).isEqualTo("㈜예시보안 채용 - Java 백엔드 개발자 신입/경력 채용 (판교) | 잡코리아");
         assertThat(result.jdText()).isEqualTo(OCR_TEXT + "\n전형절차 서류 - 면접 - 최종합격");
         var requestCaptor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
-        verify(httpClient, times(3)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
+        verify(httpClient, times(6)).send(requestCaptor.capture(), any(HttpResponse.BodyHandler.class));
         assertThat(requestCaptor.getAllValues().get(1).uri())
                 .isEqualTo(URI.create("https://imgraph.jobkorea.co.kr/images/jobkorea/sample-description.png"));
         // Relative images resolve against the posting page, never the srcdoc's own base href.
@@ -405,6 +415,16 @@ class JdFetchImageOcrTest {
         assertThat(requestCaptor.getAllValues())
                 .noneMatch(request -> "evil.example.com".equals(request.uri().getHost())
                         || request.uri().getHost().endsWith("amazonaws.com"));
+        var uris = requestCaptor.getAllValues().stream().map(HttpRequest::uri).toList();
+        assertThat(uris.get(0)).isEqualTo(URI.create(JOBKOREA_URL));
+        assertThat(uris.subList(3, 6)).containsExactlyElementsOf(uris.subList(0, 3));
+        var calls = inOrder(quotaService, ocr);
+        for (int request = 0; request < 2; request++) {
+            calls.verify(quotaService).reserveJdOcr(USER_ID);
+            calls.verify(ocr).extractText(new byte[]{1, 1, 1}, "image/png");
+            calls.verify(ocr).extractText(new byte[]{2, 2, 2}, "image/png");
+        }
+        verify(quotaService, times(2)).reserveJdOcr(USER_ID);
     }
 
     @Test
@@ -848,6 +868,39 @@ class JdFetchImageOcrTest {
                         .fetch(USER_ID, new JdFetchRequest(JOB_URL)));
         assertThat(failedError.errorCode().name()).isEqualTo("JD_FETCH_UNSUPPORTED_SOURCE");
         verify(quotaService).reserveJdOcr(USER_ID);
+    }
+
+    @Test
+    @DisplayName("AC-02 / TC-03: 잡코리아 모바일 이미지의 OCR 한도 초과 뒤에도 텍스트 공고는 읽는다")
+    void mobileJobKoreaTextStillLoadsAfterOcrQuotaError() throws Exception {
+        HttpClient client = mock(HttpClient.class);
+        JdImageOcr ocr = availableOcr();
+        var quotaError = new ApiException(ErrorCode.AI_QUOTA_EXCEEDED, Map.of("quotaType", "JD_OCR"));
+        doThrow(quotaError).when(quotaService).reserveJdOcr(USER_ID);
+        URI imagePosting = URI.create(JOBKOREA_URL);
+        URI textPosting = URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/123456");
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    URI uri = invocation.<HttpRequest>getArgument(0).uri();
+                    if (uri.equals(imagePosting)) {
+                        return htmlResponse(fixture("jd/fixtures/jobkorea-position-description-image.html"), uri);
+                    }
+                    if (uri.equals(textPosting)) {
+                        return htmlResponse(fixture("jd/fixtures/jobkorea-position-description-text.html"), uri);
+                    }
+                    return imageResponse("image/png", new byte[]{1}, uri);
+                });
+
+        var service = fetchService(client, new JdHtmlExtractor(), ocr);
+        assertThat(assertThrows(ApiException.class, () -> service.fetch(USER_ID, new JdFetchRequest(MOBILE_JOBKOREA_URL))))
+                .isSameAs(quotaError);
+        assertThat(service.fetch(USER_ID, new JdFetchRequest("https://m.jobkorea.co.kr/Recruit/GI_Read/123456")))
+                .satisfies(result -> {
+                    assertThat(result.sourceUrl()).isEqualTo(textPosting.toString());
+                    assertThat(result.fetchMode()).isEqualTo("static-html");
+                });
+        verify(quotaService).reserveJdOcr(USER_ID);
+        verify(ocr, never()).extractText(any(), any());
     }
 
     @Test

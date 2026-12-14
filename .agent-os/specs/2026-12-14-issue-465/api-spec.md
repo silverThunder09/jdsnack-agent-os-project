@@ -11,6 +11,8 @@
 | `m.jobkorea.co.kr/info/app_down.asp` | `Gno={gno}` → `https://www.jobkorea.co.kr/Recruit/GI_Read/{gno}`. 키는 대소문자를 구분하지 않으며 `positionId` 등 다른 쿼리는 무시합니다. |
 | `saram.in/s/{code}`, `r.saramin.co.kr/r={rec_idx}` | 아래 규칙으로 도착한 사람인 공고의 ID → `https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx={id}` |
 
+T1은 표의 모바일 상세 주소 두 형태에 적용합니다. 모바일 호스트에는 수집 요청을 보내지 않습니다. 정규화된 데스크톱 주소에서 기존 추출과 OCR을 실행합니다. 사람인 데스크톱 canonical·relay 주소와 원티드 공유 주소는 기존 수집 경로를 사용합니다. 앱 공유·공유 텍스트와 단축 주소는 각각 T2와 T3의 계약입니다.
+
 공고 식별자는 ASCII 숫자로 이루어진 양의 정수입니다. 식별 쿼리 키는 한 번만 허용합니다. 입력 주소를 검증하고 공고 ID로 데스크톱 주소를 만든 뒤 기존 출처별 수집으로 넘깁니다. 사람인 데스크톱의 `/zf_user/jobs/view?rec_idx={id}`와 원티드의 `/wd/{id}?utm_source=...`도 지원합니다.
 
 ## 단축 링크 안전 검사

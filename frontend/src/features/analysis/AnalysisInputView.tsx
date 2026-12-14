@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { JdFetchState } from '../../hooks/useJdFetch'
 import type { JdFetchResult } from '../../types/diagnosis'
 import type { AnalysisInputStep, AnalysisReadiness, JdTab, ResumeInputTab } from './analysisUtils'
-import { formatFileSize, JD_MAX_LENGTH } from './analysisUtils'
+import { formatFileSize, JD_MAX_LENGTH, jdSourceNames } from './analysisUtils'
 import { AnalysisStepper } from './AnalysisStepper'
 
 interface AnalysisInputViewProps {
@@ -42,7 +42,6 @@ interface AnalysisInputViewProps {
 const jdModes = [{ value: 'link', label: '공고 링크' }, { value: 'paste', label: '직접 붙여넣기' }] as const
 const resumeModes = [{ value: 'file', label: '파일 올리기' }, { value: 'text', label: '직접 붙여넣기' }] as const
 const headings = { 1: '지원할 공고', 2: '내 이력서', 3: '무엇을 받아 볼까요' }
-const sourceNames: Record<string, string> = { saramin: '사람인', jobkorea: '잡코리아', wanted: '원티드' }
 
 function InputModeTabs<T extends string>({ name, modes, selected, onSelect }: {
   name: string
@@ -81,7 +80,7 @@ function JdFetchSummary({ result }: { result: JdFetchResult }) {
         <strong>{result.title || '채용 공고'}</strong>
         <span className="home-chip home-chip--success">불러왔어요</span>
       </div>
-      <p className="field-help">{sourceNames[result.sourceSite] ?? result.sourceSite}</p>
+      <p className="field-help">{jdSourceNames.get(result.sourceSite) ?? result.sourceSite}</p>
       {result.fetchMode === 'image-ocr' && <p className="field-help">이미지형 공고의 인식 결과를 확인해 주세요.</p>}
       {counts && (
         <>
@@ -146,7 +145,7 @@ export function AnalysisInputView({
                       {isFetchingJd ? '불러오는 중…' : '불러오기'}
                     </button>
                   </div>
-                  <p className="field-help">원티드, 사람인, 잡코리아 공고를 불러올 수 있어요.</p>
+                  <p className="field-help">원티드, 사람인, 잡코리아 공고를 불러올 수 있어요. 사람인과 잡코리아는 모바일 상세 주소도 지원해요.</p>
                   {isFetchingJd && <p className="field-help" role="status">공고 본문을 불러오고 있어요.</p>}
                   {jdFetchState.status === 'fetch-error' && (
                     <>

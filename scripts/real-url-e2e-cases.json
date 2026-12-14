@@ -11,7 +11,7 @@
   },
   {
     "id": "saramin-text",
-    "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=list&rec_idx=55545937",
+    "url": "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=55805610",
     "sourceSite": "saramin",
     "minChars": 500
   },
@@ -29,5 +29,26 @@
     "fetchModes": [
       "image-ocr"
     ]
+  },
+  {
+    "id": "saramin-mobile-text",
+    "url": "https://m.saramin.co.kr/job-search/view?rec_idx=55805610",
+    "sourceSite": "saramin",
+    "minChars": 500,
+    "fetchModes": ["static-html"]
+  },
+  {
+    "id": "jobkorea-mobile-text",
+    "url": "https://m.jobkorea.co.kr/Recruit/GI_Read/50380630",
+    "sourceSite": "jobkorea",
+    "minChars": 300,
+    "fetchModes": ["static-html"]
+  },
+  {
+    "id": "jobkorea-mobile-image",
+    "url": "https://m.jobkorea.co.kr/Recruit/GI_Read/50428880",
+    "sourceSite": "jobkorea",
+    "minChars": 300,
+    "fetchModes": ["image-ocr"]
   }
 ]

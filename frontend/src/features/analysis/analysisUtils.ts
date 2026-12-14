@@ -9,6 +9,12 @@ export const JD_MAX_LENGTH = 10_000
 const RESUME_REQUIRED_MESSAGE = '이력서 파일을 올리거나 내용을 입력해 주세요.'
 const UNSUPPORTED_RESUME_FILE_MESSAGE = '지원하지 않는 파일 형식입니다. PDF 또는 DOCX 파일을 올려 주세요.'
 
+export const jdSourceNames = new Map([
+  ['saramin', '사람인'],
+  ['jobkorea', '잡코리아'],
+  ['wanted', '원티드'],
+])
+
 export interface JdSourceMetadata {
   inputType: JdInputType
   sourceSite: JdSourceSite | null
@@ -25,10 +31,14 @@ export function inferJdSourceMetadata(value: string): JdSourceMetadata {
     }
 
     const host = parsed.hostname.toLowerCase()
-    if (host === 'saramin.co.kr' || host === 'www.saramin.co.kr') {
+    const recIds = parsed.searchParams.getAll('rec_idx')
+    const mobileSaramin = host === 'm.saramin.co.kr' && parsed.pathname === '/job-search/view'
+      && recIds.length === 1 && /^0*[1-9][0-9]*$/.test(recIds[0])
+    if (host === 'saramin.co.kr' || host === 'www.saramin.co.kr' || mobileSaramin) {
       return { inputType: 'SARAMIN_URL', sourceSite: 'saramin' }
     }
-    if (host === 'jobkorea.co.kr' || host === 'www.jobkorea.co.kr') {
+    const mobileJobKorea = host === 'm.jobkorea.co.kr' && /^\/Recruit\/GI_Read\/0*[1-9][0-9]*\/?$/i.test(parsed.pathname)
+    if (host === 'jobkorea.co.kr' || host === 'www.jobkorea.co.kr' || mobileJobKorea) {
       return { inputType: 'JOBKOREA_URL', sourceSite: 'jobkorea' }
     }
     if ((host === 'wanted.co.kr' || host === 'www.wanted.co.kr') && /^\/wd\/[1-9]\d*\/?$/.test(parsed.pathname)) {
