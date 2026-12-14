@@ -141,6 +141,20 @@ describe('JD 출처 메타데이터', () => {
     })
   })
 
+  it.each([
+    ['https://m.saramin.co.kr/job-search/view?rec_idx=123&utm_source=share', 'SARAMIN_URL', 'saramin'],
+    ['https://m.jobkorea.co.kr/Recruit/GI_Read/777777', 'JOBKOREA_URL', 'jobkorea'],
+  ])('AC-06 / TC-09 모바일 상세 주소 %s의 출처를 식별한다', (url, inputType, sourceSite) => {
+    expect(inferJdSourceMetadata(url)).toEqual({ inputType, sourceSite })
+  })
+
+  it.each([
+    'https://m.saramin.co.kr/job-search/view?rec_idx=0',
+    'https://m.jobkorea.co.kr/Recruit/GI_Read/abc',
+  ])('AC-05 / TC-08 상세 공고 ID가 잘못된 %s를 공고 출처로 분류하지 않는다', (url) => {
+    expect(inferJdSourceMetadata(url)).toEqual({ inputType: 'TEXT', sourceSite: null })
+  })
+
   it('지원하지 않는 링크나 직접 입력은 URL 출처로 가장하지 않는다', () => {
     expect(inferJdSourceMetadata('https://example.com/jobs/backend')).toEqual({
       inputType: 'TEXT',

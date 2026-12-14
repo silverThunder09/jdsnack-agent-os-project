@@ -16,3 +16,5 @@
 | TC-10 | [실제 URL 검증](../../../scripts/README.md)에 사람인 모바일 텍스트, 잡코리아 모바일 텍스트, 잡코리아 모바일 이미지 OCR, 잡코리아 앱 공유(`Gno=50473897`)를 추가하고 개발자 PC에서 실행합니다. | 네 케이스에서 공고 본문, 출처와 기대 수집 방식을 확인합니다. 개발자 PC의 실행 모드와 케이스별 결과를 구현 PR 본문에 기록합니다. |
 
 실제 URL은 검증 시점에 수집 가능한 공고를 사용합니다. 만료된 공고 ID는 같은 입력 형태와 수집 방식의 진행 중 공고로 바꿉니다. 이미지 공고는 `image-ocr`를 검증해야 합니다. Gemini를 사용하는 로컬 확인은 [실호출 검증 정책](../../operations/gemini-local-test-policy.md)을 따릅니다.
+
+T1에서 TC-01·TC-08은 `JdFetchServiceTest`, TC-02·TC-03은 `JdFetchImageOcrTest`와 `JdFetchControllerTest`에서 검증합니다. TC-03·TC-09의 화면 흐름은 `upload-and-jd-preview.spec.ts`의 경로 대역을 사용합니다. 출처 식별, 이전 기록의 출처와 원본 링크, 새 분석의 비저장 회귀는 `analysisUtils.test.ts`, `AnalysisHistoryView.test.tsx`, `AnalysisControllerTest`로 확인합니다. TC-10의 T1 케이스는 `saramin-mobile-text`, `jobkorea-mobile-text`, `jobkorea-mobile-image`입니다.

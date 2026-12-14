@@ -2,8 +2,11 @@ package com.jdsnack.jd;
 
 import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
+import com.jdsnack.common.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -113,6 +116,72 @@ class JdFetchServiceTest {
         assertEquals("static-html", fetched.fetchMode());
         assertEquals(jobKoreaUrl, fetched.sourceUrl());
         assertTrue(fetched.jdText().contains("Spring Boot 기반 백엔드 API"));
+    }
+
+    @Test
+    @DisplayName("AC-01 / TC-01: 사람인 모바일·relay·canonical 주소가 같은 상세 본문을 읽는다")
+    void saraminMobileAndDesktopReadTheSamePosting() throws Exception {
+        String relay = "https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456";
+        String canonical = "https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123456";
+        String posting = """
+                <section class="job-description">
+                  <h2>주요업무</h2><p>Spring Boot 기반 API를 설계하고 운영합니다.</p>
+                  <h2>자격요건</h2><p>MySQL과 테스트 자동화 업무 경험이 필요합니다.</p>
+                </section>
+                """;
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    URI uri = invocation.<HttpRequest>getArgument(0).uri();
+                    String html = uri.toString().equals(relay) ? "<p>공고 상세 보기</p>" : posting;
+                    return response(200, html, uri);
+                });
+        var service = fetchService(client, new JdHtmlExtractor());
+
+        var mobile = service.fetch(USER_ID,
+                new JdFetchRequest(" https://m.saramin.co.kr/job-search/view?rec_idx=00123456&utm_source=share#detail "));
+        var desktop = service.fetch(USER_ID, new JdFetchRequest(relay));
+        var web = service.fetch(USER_ID, new JdFetchRequest(canonical));
+
+        assertEquals(desktop, mobile);
+        assertEquals(mobile.jdText(), web.jdText());
+        assertEquals(mobile.sectionCounts(), web.sectionCounts());
+        assertEquals(new JdFetchResponse.SectionCounts(1, 1, 0, 0), mobile.sectionCounts());
+        assertEquals("saramin", mobile.sourceSite());
+        assertEquals(relay, mobile.sourceUrl());
+        assertEquals(canonical, web.sourceUrl());
+        var requests = forClass(HttpRequest.class);
+        verify(client, times(5)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+        var ajax = URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view-ajax");
+        assertEquals(List.of(URI.create(relay), ajax, URI.create(relay), ajax, URI.create(canonical)),
+                requests.getAllValues().stream().map(HttpRequest::uri).toList());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "https://m.saramin.co.kr/job-search/view, INVALID_JD_URL",
+            "https://m.saramin.co.kr/job-search/view?rec_idx=0, INVALID_JD_URL",
+            "https://m.saramin.co.kr/job-search/view?rec_idx=abc, INVALID_JD_URL",
+            "https://m.saramin.co.kr/job-search/view?rec_idx=12&%72ec_idx=34, INVALID_JD_URL",
+            "https://m.jobkorea.co.kr/Recruit/GI_Read/, INVALID_JD_URL",
+            "https://m.jobkorea.co.kr/Recruit/GI_Read/abc, INVALID_JD_URL",
+            "https://m.jobkorea.co.kr/Recruit/GI_Read/-12, INVALID_JD_URL",
+            "https://m.saramin.co.kr/job-search/list?rec_idx=123, JD_FETCH_UNSUPPORTED_SOURCE",
+            "https://m.jobkorea.co.kr/info/app_down.asp?Gno=123, JD_FETCH_UNSUPPORTED_SOURCE",
+            "https://m.jobkorea.co.kr.example.com/Recruit/GI_Read/123, JD_FETCH_UNSUPPORTED_SOURCE",
+            "https://m.jobkorea.co.kr:443/Recruit/GI_Read/123, INVALID_JD_URL",
+            "https://someone@m.saramin.co.kr/job-search/view?rec_idx=123, INVALID_JD_URL",
+            "https://192.168.1.1/Recruit/GI_Read/123, INVALID_JD_URL"
+    })
+    @DisplayName("AC-05 / TC-08: 지원하지 않는 모바일 입력은 요청이나 OCR 없이 거절한다")
+    void invalidMobileInputStopsBeforeNetwork(String url, ErrorCode expected) {
+        HttpClient http = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        var service = new JdFetchService(http, http, new JdHtmlExtractor(), ocr, quotaService);
+
+        assertEquals(expected, assertThrows(ApiException.class,
+                () -> service.fetch(USER_ID, new JdFetchRequest(url))).errorCode());
+        verifyNoInteractions(http, ocr, quotaService);
     }
 
     @Test
@@ -454,14 +523,18 @@ class JdFetchServiceTest {
     }
 
     @Test
+    @DisplayName("AC-01 / TC-01: 원티드 추적 쿼리가 공고 본문 수집에 영향을 주지 않는다")
     void wantedStaticHtmlReturnsJobDescriptionWithoutRecommendationNoise() throws Exception {
         String url = "https://www.wanted.co.kr/wd/400228";
+        String shareUrl = url + "?utm_source=share";
+        String html = fixture("jd/fixtures/wanted-static.html");
         HttpClient http = mock(HttpClient.class);
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
-                .thenReturn(response(200, fixture("jd/fixtures/wanted-static.html"), URI.create(url)));
+                .thenAnswer(invocation -> response(200, html, invocation.<HttpRequest>getArgument(0).uri()));
 
-        JdFetchResponse result = fetchService(http, new JdHtmlExtractor())
-                .fetch(USER_ID, new JdFetchRequest(url));
+        var service = fetchService(http, new JdHtmlExtractor());
+        JdFetchResponse result = service.fetch(USER_ID, new JdFetchRequest(url));
+        JdFetchResponse shared = service.fetch(USER_ID, new JdFetchRequest(shareUrl));
 
         assertEquals("wanted", result.sourceSite());
         assertEquals("static-html", result.fetchMode());
@@ -470,6 +543,10 @@ class JdFetchServiceTest {
         assertTrue(result.jdText().contains("MySQL 데이터베이스 설계"));
         assertTrue(!result.jdText().contains("추천 채용공고"));
         assertTrue(!result.jdText().contains("예비 텍스트"));
+        assertEquals("wanted", shared.sourceSite());
+        assertEquals(shareUrl, shared.sourceUrl());
+        assertEquals(result.jdText(), shared.jdText());
+        assertEquals(result.sectionCounts(), shared.sectionCounts());
     }
 
     @Test

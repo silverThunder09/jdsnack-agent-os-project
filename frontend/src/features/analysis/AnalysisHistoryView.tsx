@@ -3,6 +3,7 @@ import type {
   AnalysisHistorySummary,
 } from '../../types/diagnosis'
 import { JdSectionDetails } from './JdSectionDetails'
+import { jdSourceNames } from './analysisUtils'
 
 interface AnalysisHistoryViewProps {
   histories: AnalysisHistorySummary[]
@@ -64,7 +65,7 @@ export function AnalysisHistoryView({ histories, selectedHistory, isLoading, err
                   onClick={() => void onSelect(history.id)}
                 >
                   <span className={`history-status history-status--${history.status.toLowerCase()}`}>{statusLabel(history.status)}</span>
-                  <strong>{history.jdLabel}</strong>
+                  <strong>{jdSourceNames.get(history.jdLabel) ?? history.jdLabel}</strong>
                   <span>{formatDate(history.createdAt)}</span>
                   <small>{history.summary ?? '분석 결과 요약이 없습니다.'}</small>
                 </button>
@@ -81,7 +82,7 @@ export function AnalysisHistoryView({ histories, selectedHistory, isLoading, err
                   <span className={`history-status history-status--${selectedHistory.status.toLowerCase()}`}>
                     {statusLabel(selectedHistory.status)}
                   </span>
-                  <h2>{selectedHistory.input.sourceSite === 'jobkorea' ? '잡코리아' : selectedHistory.input.sourceSite === 'saramin' ? '사람인' : selectedHistory.input.sourceSite === 'wanted' ? '원티드' : '직접 입력 JD'}</h2>
+                  <h2>{jdSourceNames.get(selectedHistory.input.sourceSite ?? '') ?? '직접 입력 JD'}</h2>
                   {selectedHistory.input.fetchMode === 'image-ocr' ? <p>이미지 공고를 OCR로 인식해 저장한 JD</p> : null}
                   <p>{formatDate(selectedHistory.createdAt)}</p>
                 </div>

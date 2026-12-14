@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AnalysisHistoryDetail } from '../../types/diagnosis'
+import type { AnalysisHistoryDetail, AnalysisHistorySummary } from '../../types/diagnosis'
 import { AnalysisHistoryView } from './AnalysisHistoryView'
 import { buildAnalysisHistoryMarkdown } from './analysisUtils'
 
@@ -24,10 +24,10 @@ function detail(
   }
 }
 
-function renderView(selectedHistory: AnalysisHistoryDetail) {
+function renderView(selectedHistory: AnalysisHistoryDetail, histories: AnalysisHistorySummary[] = []) {
   return render(
     <AnalysisHistoryView
-      histories={[]}
+      histories={histories}
       selectedHistory={selectedHistory}
       isLoading={false}
       error=""
@@ -103,6 +103,22 @@ describe('AnalysisHistoryView 내보내기', () => {
 
 describe('이전 분석 이력', () => {
   afterEach(() => cleanup())
+
+  it.each([
+    ['saramin', '사람인', 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123'],
+    ['jobkorea', '잡코리아', 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777'],
+  ])('AC-06 / TC-09 저장된 %s 출처를 목록·상세에 표시하고 원본 링크를 제공한다', (sourceSite, name, sourceUrl) => {
+    const history = detail('SUCCEEDED', true, null, sourceSite, 'static-html')
+    history.input.sourceUrl = sourceUrl
+    renderView(history, [{
+      id: history.id, status: history.status, createdAt: history.createdAt,
+      jdLabel: sourceSite, jdSourceUrl: sourceUrl, summary: null,
+    }])
+
+    expect(screen.getByRole('button', { name: new RegExp(name) })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '원본 공고 열기' })).toHaveAttribute('href', sourceUrl)
+  })
 
   it('판정이 있는 이력은 한 줄 판정과 항목별 인용·조언을 표시한다', () => {
     const history: AnalysisHistoryDetail = {

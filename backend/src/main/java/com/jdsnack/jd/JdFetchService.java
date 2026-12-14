@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -42,6 +43,8 @@ public class JdFetchService {
     private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private static final String JOBKOREA_DESCRIPTION_FRAME_SELECTOR =
             "[data-jobview-section=job_description] iframe[srcdoc]";
+    private static final Pattern MOBILE_JOBKOREA_DETAIL_PATH =
+            Pattern.compile("(?i)/Recruit/GI_Read(?:/([^/]+))?/?");
     private static final Pattern RSC_PUSH =
             Pattern.compile("(?s)\\s*self\\.__next_f\\.push\\s*\\((\\[.*])\\)\\s*;?\\s*");
     private static final Pattern RSC_SRC = Pattern.compile("\"src\"\\s*:\\s*(\"(?:[^\"\\\\]++|\\\\.)*+\")");
@@ -601,6 +604,13 @@ public class JdFetchService {
             if (isUnsafeHost(host) || uri.getRawUserInfo() != null || uri.getPort() != -1) {
                 throw new ApiException(ErrorCode.INVALID_JD_URL);
             }
+            String normalizedHost = host.toLowerCase(Locale.ROOT);
+            if (normalizedHost.equals("m.saramin.co.kr")) {
+                return normalizeMobileSaramin(uri);
+            }
+            if (normalizedHost.equals("m.jobkorea.co.kr")) {
+                return normalizeMobileJobKorea(uri);
+            }
             if (!isSupportedHost(host)) {
                 throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
             }
@@ -612,6 +622,43 @@ public class JdFetchService {
         } catch (URISyntaxException exception) {
             throw new ApiException(ErrorCode.INVALID_JD_URL);
         }
+    }
+
+    private URI normalizeMobileSaramin(URI uri) {
+        if (!"/job-search/view".equals(uri.getRawPath())) {
+            throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+        }
+
+        String id = null;
+        String query = uri.getRawQuery();
+        if (query != null) {
+            for (String pair : query.split("&")) {
+                String[] parameter = pair.split("=", 2);
+                if (!"rec_idx".equals(URLDecoder.decode(parameter[0], StandardCharsets.UTF_8))) {
+                    continue;
+                }
+                if (id != null || parameter.length != 2) {
+                    throw new ApiException(ErrorCode.INVALID_JD_URL);
+                }
+                id = parameter[1];
+            }
+        }
+        return URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=" + positiveMobileId(id));
+    }
+
+    private URI normalizeMobileJobKorea(URI uri) {
+        Matcher detail = MOBILE_JOBKOREA_DETAIL_PATH.matcher(uri.getRawPath());
+        if (!detail.matches()) {
+            throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+        }
+        return URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/" + positiveMobileId(detail.group(1)));
+    }
+
+    private String positiveMobileId(String id) {
+        if (id == null || !id.matches("0*[1-9][0-9]*")) {
+            throw new ApiException(ErrorCode.INVALID_JD_URL);
+        }
+        return id.replaceFirst("^0+", "");
     }
 
     private boolean isSupportedHost(String host) {

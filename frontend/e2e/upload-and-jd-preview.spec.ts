@@ -1084,10 +1084,61 @@ test('JD 링크 실패 후 직접 붙여넣기로 복구한다', async ({ page }
   await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
 })
 
+for (const posting of [
+  {
+    sourceSite: 'saramin', name: '사람인', fetchMode: 'static-html',
+    mobile: 'https://m.saramin.co.kr/job-search/view?rec_idx=123&utm_source=share',
+    desktop: 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123',
+  },
+  {
+    sourceSite: 'jobkorea', name: '잡코리아', fetchMode: 'image-ocr',
+    mobile: 'https://m.jobkorea.co.kr/Recruit/GI_Read/777777',
+    desktop: 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777',
+  },
+]) {
+  test(`AC-06 / TC-09 ${posting.name} 모바일 공고의 출처를 표시하고 분석으로 이어간다`, async ({ page }) => {
+    await mockFixtureFlow(page)
+    await page.route('**/api/jd/fetch', (route) => {
+      expect(route.request().postDataJSON()).toEqual({ jdUrl: posting.mobile })
+      return route.fulfill({ json: { success: true, data: {
+        jdText: fetchedJdText, title: '모바일 백엔드 공고',
+        sourceUrl: posting.desktop, sourceSite: posting.sourceSite, fetchMode: posting.fetchMode,
+      } } })
+    })
+    const historyWrites: string[] = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith('/api/analysis-histories') && request.method() === 'POST') {
+        historyWrites.push(request.url())
+      }
+    })
+    await page.goto('/')
+    const link = page.getByLabel('공고 주소')
+    await expect(link).toHaveAttribute('inputmode', 'url')
+    await link.fill(posting.mobile)
+    await page.getByRole('button', { name: '불러오기' }).click()
+    const summary = page.getByRole('region', { name: '지원할 공고' }).getByRole('status')
+    await expect(summary.getByText('모바일 백엔드 공고')).toBeVisible()
+    await expect(summary.getByText(posting.name, { exact: true })).toBeVisible()
+    await expect(summary.getByText('이미지형 공고의 인식 결과를 확인해 주세요.'))
+      .toHaveCount(posting.fetchMode === 'image-ocr' ? 1 : 0)
+    await page.getByRole('tab', { name: '직접 붙여넣기' }).click()
+    await expect(page.getByLabel('공고 내용')).toHaveValue(fetchedJdText)
+
+    await next(page)
+    await page.locator('#resume-file').setInputFiles(fixturePdf)
+    await next(page)
+    const analysis = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/analysis')
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
+    expect((await analysis).postData()).toContain(fetchedJdText)
+    await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
+    expect(historyWrites).toEqual([])
+  })
+}
+
 test.describe('공고 이미지 읽기 한도', () => {
   test.use({ timezoneId: 'America/Los_Angeles' })
 
-  test('AC-03 / TC-06 OCR 초과 뒤 링크를 유지하고 붙여넣기로 분석한다', async ({ page }) => {
+  test('AC-02 / TC-03 모바일 OCR 초과 뒤 링크와 기존 본문을 유지하고 붙여넣기로 분석한다', async ({ page }) => {
     await mockFixtureFlow(page)
     await page.route('**/api/jd/fetch', (route) => route.fulfill({
       status: 429,
@@ -1101,7 +1152,10 @@ test.describe('공고 이미지 읽기 한도', () => {
       },
     }))
     await page.goto('/')
-    const imageUrl = 'https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123'
+    const imageUrl = 'https://m.jobkorea.co.kr/Recruit/GI_Read/777777'
+    await page.getByRole('tab', { name: '직접 붙여넣기' }).click()
+    await page.getByLabel('공고 내용').fill(jdText)
+    await page.getByRole('tab', { name: '공고 링크' }).click()
     const link = page.getByLabel('공고 주소')
     await link.fill(imageUrl)
     await page.getByRole('button', { name: '불러오기' }).click()
@@ -1115,7 +1169,7 @@ test.describe('공고 이미지 읽기 한도', () => {
     await page.getByRole('button', { name: '본문 직접 붙여넣기로 전환' }).click()
     const jdInput = page.getByLabel('공고 내용')
     await expect(jdInput).toBeFocused()
-    await jdInput.fill(jdText)
+    await expect(jdInput).toHaveValue(jdText)
     await next(page)
     await page.locator('#resume-file').setInputFiles(fixturePdf)
     await next(page)
