@@ -50,5 +50,12 @@
     "sourceSite": "jobkorea",
     "minChars": 300,
     "fetchModes": ["image-ocr"]
+  },
+  {
+    "id": "jobkorea-app-share",
+    "url": "https://m.jobkorea.co.kr/info/app_down.asp?Gno=50380630",
+    "sourceSite": "jobkorea",
+    "minChars": 300,
+    "fetchModes": ["static-html"]
   }
 ]

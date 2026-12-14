@@ -105,6 +105,7 @@ export function AnalysisInputView({
 }: AnalysisInputViewProps) {
   const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
   const fetchedJd = jdFetchState.result
+  const hasJdFetchError = jdFetchState.status === 'fetch-error'
   const stepHeadingRef = useRef<HTMLHeadingElement>(null)
   const previousStep = useRef(inputStep)
   useEffect(() => {
@@ -139,17 +140,19 @@ export function AnalysisInputView({
                 <>
                   <label className="field-label" htmlFor="jd-url">공고 주소</label>
                   <div className="jd-link-controls">
-                    <input id="jd-url" className="text-input" type="url" inputMode="url" placeholder="https://www.wanted.co.kr/wd/123456"
+                    <textarea id="jd-url" className="text-input" rows={2} inputMode="url" spellCheck={false}
+                      placeholder="https://www.wanted.co.kr/wd/123456"
+                      aria-describedby={hasJdFetchError ? 'jd-url-help jd-url-error' : 'jd-url-help'}
                       value={jdUrl} onChange={(event) => handleJdUrlChange(event.target.value)} />
                     <button type="button" className="ghost-button" onClick={handleJdFetch} disabled={isFetchingJd || !jdUrl.trim()}>
                       {isFetchingJd ? '불러오는 중…' : '불러오기'}
                     </button>
                   </div>
-                  <p className="field-help">원티드, 사람인, 잡코리아 공고를 불러올 수 있어요. 사람인과 잡코리아는 모바일 상세 주소도 지원해요.</p>
+                  <p id="jd-url-help" className="field-help">원티드, 사람인, 잡코리아 링크를 불러올 수 있어요. 모바일 상세 링크와 잡코리아 앱 공유 링크는 제목과 함께 붙여넣어도 돼요.</p>
                   {isFetchingJd && <p className="field-help" role="status">공고 본문을 불러오고 있어요.</p>}
-                  {jdFetchState.status === 'fetch-error' && (
+                  {hasJdFetchError && (
                     <>
-                      <p className="form-error" role="alert">{jdFetchState.message}</p>
+                      <p id="jd-url-error" className="form-error" role="alert">{jdFetchState.message}</p>
                       <button type="button" className="ghost-button jd-recover-button" onClick={() => {
                         setJdTab('paste')
                         requestAnimationFrame(() => document.getElementById('jd-text')?.focus())

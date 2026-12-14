@@ -1086,17 +1086,22 @@ test('JD 링크 실패 후 직접 붙여넣기로 복구한다', async ({ page }
 
 for (const posting of [
   {
-    sourceSite: 'saramin', name: '사람인', fetchMode: 'static-html',
+    sourceSite: 'saramin', name: '사람인 모바일', sourceLabel: '사람인', fetchMode: 'static-html',
     mobile: 'https://m.saramin.co.kr/job-search/view?rec_idx=123&utm_source=share',
     desktop: 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123',
   },
   {
-    sourceSite: 'jobkorea', name: '잡코리아', fetchMode: 'image-ocr',
+    sourceSite: 'jobkorea', name: '잡코리아 모바일', sourceLabel: '잡코리아', fetchMode: 'image-ocr',
     mobile: 'https://m.jobkorea.co.kr/Recruit/GI_Read/777777',
     desktop: 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777',
   },
+  {
+    sourceSite: 'jobkorea', name: '잡코리아 앱 공유', sourceLabel: '잡코리아', fetchMode: 'static-html',
+    mobile: '백엔드 개발자 채용 | 잡코리아\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777&positionId=123456',
+    desktop: 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777',
+  },
 ]) {
-  test(`AC-06 / TC-09 ${posting.name} 모바일 공고의 출처를 표시하고 분석으로 이어간다`, async ({ page }) => {
+  test(`AC-06 / TC-09 ${posting.name} 공고의 출처를 표시하고 분석으로 이어간다`, async ({ page }) => {
     await mockFixtureFlow(page)
     await page.route('**/api/jd/fetch', (route) => {
       expect(route.request().postDataJSON()).toEqual({ jdUrl: posting.mobile })
@@ -1114,11 +1119,11 @@ for (const posting of [
     await page.goto('/')
     const link = page.getByLabel('공고 주소')
     await expect(link).toHaveAttribute('inputmode', 'url')
-    await link.fill(posting.mobile)
+    await link.fill(`${posting.mobile}  `)
     await page.getByRole('button', { name: '불러오기' }).click()
     const summary = page.getByRole('region', { name: '지원할 공고' }).getByRole('status')
     await expect(summary.getByText('모바일 백엔드 공고')).toBeVisible()
-    await expect(summary.getByText(posting.name, { exact: true })).toBeVisible()
+    await expect(summary.getByText(posting.sourceLabel, { exact: true })).toBeVisible()
     await expect(summary.getByText('이미지형 공고의 인식 결과를 확인해 주세요.'))
       .toHaveCount(posting.fetchMode === 'image-ocr' ? 1 : 0)
     await page.getByRole('tab', { name: '직접 붙여넣기' }).click()
@@ -1129,11 +1134,42 @@ for (const posting of [
     await next(page)
     const analysis = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/analysis')
     await page.getByRole('button', { name: '분석 시작하기' }).click()
-    expect((await analysis).postData()).toContain(fetchedJdText)
+    const submitted = (await analysis).postData()
+    expect(submitted).toContain(fetchedJdText)
+    expect(submitted).toContain(posting.desktop)
     await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
     expect(historyWrites).toEqual([])
   })
 }
+
+test('AC-04 / TC-05 잘못된 공유 텍스트를 유지하고 공고 본문 붙여넣기로 복구한다', async ({ page }) => {
+  await mockFixtureFlow(page)
+  const fetchRequests: string[] = []
+  await page.route('**/api/jd/fetch', (route) => {
+    fetchRequests.push(route.request().url())
+    return route.abort()
+  })
+  await page.goto('/')
+  await page.getByRole('tab', { name: '직접 붙여넣기' }).click()
+  await page.getByLabel('공고 내용').fill(jdText)
+  await page.getByRole('tab', { name: '공고 링크' }).click()
+  const link = page.getByLabel('공고 주소')
+  for (const invalid of [
+    '백엔드 개발자 채용',
+    '채용 공고\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777\nhttps://example.org/job',
+  ]) {
+    await link.fill(invalid)
+    await page.getByRole('button', { name: '불러오기' }).click()
+    await expect(page.getByRole('alert')).toContainText('공고 링크를 한 개만')
+    await expect(link).toHaveValue(invalid)
+    await page.getByRole('button', { name: '본문 직접 붙여넣기로 전환' }).click()
+    await expect(page.getByLabel('공고 내용')).toBeFocused()
+    await expect(page.getByLabel('공고 내용')).toHaveValue(jdText)
+    await page.getByRole('tab', { name: '공고 링크' }).click()
+    await expect(link).toHaveValue(invalid)
+  }
+  expect(fetchRequests).toEqual([])
+})
 
 test.describe('공고 이미지 읽기 한도', () => {
   test.use({ timezoneId: 'America/Los_Angeles' })

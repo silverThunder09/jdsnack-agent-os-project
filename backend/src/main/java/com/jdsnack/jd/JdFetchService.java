@@ -43,6 +43,8 @@ public class JdFetchService {
     private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private static final String JOBKOREA_DESCRIPTION_FRAME_SELECTOR =
             "[data-jobview-section=job_description] iframe[srcdoc]";
+    private static final String JOBKOREA_APP_SHARE_PATH = "/info/app_down.asp";
+    private static final Pattern SHARED_JD_URL = Pattern.compile("(?iU)(?:^|[\\s<>\"])(https?://[^\\s<>\"]*)");
     private static final Pattern MOBILE_JOBKOREA_DETAIL_PATH =
             Pattern.compile("(?i)/Recruit/GI_Read(?:/([^/]+))?/?");
     private static final Pattern RSC_PUSH =
@@ -583,13 +585,8 @@ public class JdFetchService {
     }
 
     private URI validateUrl(JdFetchRequest request) {
-        String jdUrl = request == null || request.jdUrl() == null ? "" : request.jdUrl().trim();
-        if (jdUrl.isBlank()) {
-            throw new ApiException(ErrorCode.INVALID_JD_URL);
-        }
-
         try {
-            URI uri = new URI(jdUrl);
+            URI uri = new URI(extractSharedUrl(request));
             String scheme = uri.getScheme();
             String host = uri.getHost();
             if (scheme == null || host == null) {
@@ -624,17 +621,35 @@ public class JdFetchService {
         }
     }
 
+    private String extractSharedUrl(JdFetchRequest request) {
+        String input = request == null || request.jdUrl() == null ? "" : request.jdUrl();
+        Matcher links = SHARED_JD_URL.matcher(input);
+        if (!links.find()) {
+            throw new ApiException(ErrorCode.INVALID_JD_URL);
+        }
+        String url = links.group(1);
+        if (links.find()) {
+            throw new ApiException(ErrorCode.INVALID_JD_URL);
+        }
+        return url;
+    }
+
     private URI normalizeMobileSaramin(URI uri) {
         if (!"/job-search/view".equals(uri.getRawPath())) {
             throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
         }
+        String id = mobileQueryId(uri, "rec_idx", false);
+        return URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=" + id);
+    }
 
+    private String mobileQueryId(URI uri, String queryKey, boolean ignoreCase) {
         String id = null;
         String query = uri.getRawQuery();
         if (query != null) {
             for (String pair : query.split("&")) {
                 String[] parameter = pair.split("=", 2);
-                if (!"rec_idx".equals(URLDecoder.decode(parameter[0], StandardCharsets.UTF_8))) {
+                String key = URLDecoder.decode(parameter[0], StandardCharsets.UTF_8);
+                if (!(ignoreCase ? queryKey.equalsIgnoreCase(key) : queryKey.equals(key))) {
                     continue;
                 }
                 if (id != null || parameter.length != 2) {
@@ -643,15 +658,22 @@ public class JdFetchService {
                 id = parameter[1];
             }
         }
-        return URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=" + positiveMobileId(id));
+        return positiveMobileId(id);
     }
 
     private URI normalizeMobileJobKorea(URI uri) {
-        Matcher detail = MOBILE_JOBKOREA_DETAIL_PATH.matcher(uri.getRawPath());
-        if (!detail.matches()) {
-            throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+        String path = uri.getRawPath();
+        String id;
+        if (JOBKOREA_APP_SHARE_PATH.equalsIgnoreCase(path)) {
+            id = mobileQueryId(uri, "Gno", true);
+        } else {
+            Matcher detail = MOBILE_JOBKOREA_DETAIL_PATH.matcher(path);
+            if (!detail.matches()) {
+                throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+            }
+            id = positiveMobileId(detail.group(1));
         }
-        return URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/" + positiveMobileId(detail.group(1)));
+        return URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/" + id);
     }
 
     private String positiveMobileId(String id) {

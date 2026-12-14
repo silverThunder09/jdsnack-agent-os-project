@@ -835,12 +835,14 @@
 
 .jd-link-controls {
   display: flex;
+  align-items: flex-start;
   gap: 0.6rem;
 }
 
 .jd-link-controls .text-input {
   flex: 1;
   min-width: 0;
+  resize: vertical;
 }
 
 .ghost-button {

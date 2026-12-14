@@ -10,6 +10,7 @@ const textValidationMessages = {
 }
 
 const invalidUrlMessage = '올바른 JD 링크 형식을 입력해주세요.'
+const invalidSharedUrlMessage = '공고 링크를 한 개만 입력해 주세요. 제목과 함께 붙여넣을 수 있어요.'
 
 export type JdFetchStatus = 'idle' | 'fetching' | 'fetched' | 'fetch-error'
 
@@ -48,7 +49,7 @@ function getJdFetchErrorMessage(code: ApiErrorCode, fallbackMessage: string): st
   }
 
   if (code === 'INVALID_JD_URL') {
-    return invalidUrlMessage
+    return '올바른 공고 링크를 입력해 주세요.'
   }
 
   return fallbackMessage
@@ -61,6 +62,12 @@ function isValidHttpUrl(value: string): boolean {
   } catch {
     return false
   }
+}
+
+export function extractJdUrl(value: string): string | undefined {
+  const links = value.matchAll(/(?:^|[\s<>"])(https?:\/\/[^\s<>"]*)/gi)
+  const url = links.next().value?.[1]
+  return url && links.next().done && isValidHttpUrl(url) ? url : undefined
 }
 
 export function validateJdText(value: string): string {
@@ -105,14 +112,13 @@ export function useJdFetch() {
     onFetched: (result: JdFetchResult) => void,
   ) => {
     const version = ++jdFetchVersion.current
-    const nextUrlError = validateJdUrl(jdUrl)
 
-    if (nextUrlError) {
+    if (!extractJdUrl(jdUrl)) {
       setIsFetchingJd(false)
       setJdFetchState({
         status: 'fetch-error',
         title: 'JD 링크 형식을 확인해 주세요',
-        message: nextUrlError,
+        message: invalidSharedUrlMessage,
       })
       return
     }

@@ -24,6 +24,38 @@ describe('useJdFetch JD fetch 안내', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockResolvedValue(successResponse())))
   afterEach(() => vi.unstubAllGlobals())
 
+  it.each([
+    '잡코리아 | 백엔드 엔지니어\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777',
+    'https://m.jobkorea.co.kr/info/app_down.asp?gno=777777  ',
+    'https://m.jobkorea.co.kr/Recruit/GI_Read/777777  ',
+  ])('AC-04 / TC-05: 링크 하나를 담은 입력 %s를 수집한다', async (input) => {
+    const { result } = renderHook(() => useJdFetch())
+    const onFetched = vi.fn()
+
+    await act(() => result.current.fetchJd(input, onFetched))
+
+    expect(globalThis.fetch).toHaveBeenCalledOnce()
+    expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/api/jd/fetch'), expect.objectContaining({
+      body: JSON.stringify({ jdUrl: input.trim() }),
+    }))
+    expect(onFetched).toHaveBeenCalledWith(expect.objectContaining({ sourceSite: 'jobkorea' }))
+  })
+
+  it.each([
+    '백엔드 엔지니어 공고',
+    '공고 링크\nhttps://m.jobkorea.co.kr/Recruit/GI_Read/777777\nhttps://example.org/job',
+  ])('AC-04 / TC-05: URL이 하나가 아닌 %s를 요청 없이 거절한다', async (input) => {
+    const { result } = renderHook(() => useJdFetch())
+    const onFetched = vi.fn()
+
+    await act(() => result.current.fetchJd(input, onFetched))
+
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    expect(onFetched).not.toHaveBeenCalled()
+    expect(result.current.jdFetchState.status).toBe('fetch-error')
+    expect(result.current.jdFetchState.message).toContain('공고 링크를 한 개만')
+  })
+
   it('image-ocr 성공을 OCR 인식 안내로 표시하고 수집 결과를 전달한다', async () => {
     const onFetched = vi.fn()
     const { result } = renderHook(() => useJdFetch())
