@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -92,7 +93,7 @@ public class AgentJobPostingRepository {
 
     public AgentJobPosting insert(String userId, AgentJobPostingDraft draft) {
         String postingId = UUID.randomUUID().toString();
-        Instant now = Instant.now();
+        Timestamp now = toTimestamp(Instant.now());
 
         jdbcTemplate.update(
                 """
@@ -139,7 +140,7 @@ public class AgentJobPostingRepository {
                 draft.companyName(),
                 draft.deadline(),
                 draft.description(),
-                Instant.now(),
+                toTimestamp(Instant.now()),
                 current.id(),
                 current.userId()
         );
@@ -148,6 +149,7 @@ public class AgentJobPostingRepository {
     }
 
     public Optional<AgentJobPosting> markImported(String postingId, String userId) {
+        Timestamp now = toTimestamp(Instant.now());
         jdbcTemplate.update(
                 """
                         UPDATE agent_job_posting
@@ -157,8 +159,8 @@ public class AgentJobPostingRepository {
                         WHERE posting_id = ? AND user_id = ? AND status = ?
                         """,
                 AgentJobPostingStatus.IMPORTED.name(),
-                Instant.now(),
-                Instant.now(),
+                now,
+                now,
                 postingId,
                 userId,
                 AgentJobPostingStatus.NEW.name()
@@ -173,6 +175,15 @@ public class AgentJobPostingRepository {
                 postingId,
                 userId
         ) > 0;
+    }
+
+    /**
+     * PgJDBC는 {@link Instant}를 파라미터로 받으면 SQL 타입을 추론하지 못해 예외를 던진다.
+     * TIMESTAMP 컬럼에는 {@link Timestamp}로 바꿔 바인딩하고, 읽을 때는
+     * {@code getTimestamp(...).toInstant()}로 되돌려 같은 시각이 유지된다.
+     */
+    private static Timestamp toTimestamp(Instant instant) {
+        return Timestamp.from(instant);
     }
 
     private RowMapper<AgentJobPosting> rowMapper() {

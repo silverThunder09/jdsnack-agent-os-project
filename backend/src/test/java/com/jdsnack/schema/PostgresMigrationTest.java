@@ -1,5 +1,11 @@
 package com.jdsnack.schema;
 
+import com.jdsnack.agentinbox.AgentInboxKey;
+import com.jdsnack.agentinbox.AgentInboxKeyRepository;
+import com.jdsnack.agentinbox.AgentJobPosting;
+import com.jdsnack.agentinbox.AgentJobPostingDraft;
+import com.jdsnack.agentinbox.AgentJobPostingRepository;
+import com.jdsnack.agentinbox.AgentJobPostingStatus;
 import com.jdsnack.analysis.AiUsageQuotaService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -10,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,6 +39,12 @@ class PostgresMigrationTest {
 
     @Autowired
     private AiUsageQuotaService quotaService;
+
+    @Autowired
+    private AgentInboxKeyRepository agentInboxKeyRepository;
+
+    @Autowired
+    private AgentJobPostingRepository agentJobPostingRepository;
 
     @Test
     void appliesSchemaAndSeedOnceAndIsIdempotentOnPostgres() {
@@ -85,6 +98,55 @@ class PostgresMigrationTest {
                 SELECT quota_type, used_count FROM ai_usage_quota WHERE user_id = ? ORDER BY quota_type
                 """, (row, index) -> row.getString("quota_type") + ":" + row.getInt("used_count"), userId))
                 .containsExactly("ANALYSIS:2", "INTERVIEW:2");
+    }
+
+    /**
+     * 인박스 키·추천 공고 저장은 TIMESTAMP 컬럼에 시각을 바인딩한다. H2만 쓰던 때는
+     * {@code java.time.Instant}를 그대로 넘겨도 통과했지만 PgJDBC는 그 값의 SQL 타입을
+     * 추론하지 못해 프로덕션에서 500을 냈다. 이 테스트는 실제 PostgreSQL 바인딩 경로를 지난다.
+     */
+    @Test
+    @Transactional
+    void agentInboxRepositoriesBindTimestampsOnPostgres() {
+        String userId = UUID.randomUUID().toString();
+        jdbcTemplate.update("""
+                INSERT INTO app_user (user_id, provider, provider_subject, created_at, updated_at)
+                VALUES (?, 'google', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, userId, userId);
+
+        Instant before = Instant.now().minusSeconds(5);
+        String keyHash = "hash-" + userId;
+
+        AgentInboxKey issued = agentInboxKeyRepository.insert(userId, keyHash, "jdsnack-abcd");
+        assertThat(issued.createdAt()).isAfter(before);
+        assertThat(issued.lastUsedAt()).isNull();
+
+        agentInboxKeyRepository.touchLastUsed(issued.id());
+        assertThat(agentInboxKeyRepository.findActiveByHash(keyHash).orElseThrow().lastUsedAt())
+                .isNotNull();
+
+        assertThat(agentInboxKeyRepository.revokeAllByUserId(userId)).isEqualTo(1);
+        assertThat(agentInboxKeyRepository.findActiveByUserId(userId)).isEmpty();
+
+        String sourceUrl = "https://example.com/jobs/" + userId;
+        AgentJobPosting created = agentJobPostingRepository.insert(userId, new AgentJobPostingDraft(
+                "테스트 에이전트", "백엔드 신입 채용", "JDSnack", sourceUrl, "2026-12-31", "설명"
+        ));
+        assertThat(created.status()).isEqualTo(AgentJobPostingStatus.NEW);
+        assertThat(created.createdAt()).isAfter(before);
+        assertThat(created.importedAt()).isNull();
+
+        AgentJobPosting refreshed = agentJobPostingRepository.refresh(created, new AgentJobPostingDraft(
+                null, "백엔드 신입 채용(수정)", null, sourceUrl, null, null
+        ));
+        assertThat(refreshed.title()).isEqualTo("백엔드 신입 채용(수정)");
+        assertThat(refreshed.agentName()).isEqualTo("테스트 에이전트");
+
+        AgentJobPosting imported = agentJobPostingRepository.markImported(created.id(), userId).orElseThrow();
+        assertThat(imported.isImported()).isTrue();
+        assertThat(imported.importedAt()).isNotNull();
+
+        assertThat(agentJobPostingRepository.deleteByIdAndUserId(created.id(), userId)).isTrue();
     }
 
     private void assertMigrationHistory() {

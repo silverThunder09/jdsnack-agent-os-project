@@ -4,6 +4,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,7 +54,7 @@ public class AgentInboxKeyRepository {
                 userId,
                 keyHash,
                 keyPrefix,
-                Instant.now()
+                toTimestamp(Instant.now())
         );
 
         return findActiveByUserId(userId).orElseThrow();
@@ -63,7 +64,7 @@ public class AgentInboxKeyRepository {
     public int revokeAllByUserId(String userId) {
         return jdbcTemplate.update(
                 "UPDATE agent_inbox_key SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
-                Instant.now(),
+                toTimestamp(Instant.now()),
                 userId
         );
     }
@@ -71,9 +72,18 @@ public class AgentInboxKeyRepository {
     public void touchLastUsed(String keyId) {
         jdbcTemplate.update(
                 "UPDATE agent_inbox_key SET last_used_at = ? WHERE key_id = ?",
-                Instant.now(),
+                toTimestamp(Instant.now()),
                 keyId
         );
+    }
+
+    /**
+     * PgJDBC는 {@link Instant}를 파라미터로 받으면 SQL 타입을 추론하지 못해 예외를 던진다.
+     * TIMESTAMP 컬럼에는 {@link Timestamp}로 바꿔 바인딩하고, 읽을 때는
+     * {@code getTimestamp(...).toInstant()}로 되돌려 같은 시각이 유지된다.
+     */
+    private static Timestamp toTimestamp(Instant instant) {
+        return Timestamp.from(instant);
     }
 
     private RowMapper<AgentInboxKey> rowMapper() {
