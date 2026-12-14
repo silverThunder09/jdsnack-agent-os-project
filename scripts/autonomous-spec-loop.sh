@@ -786,7 +786,10 @@ PROMPT
   "$PYTHON_BIN" "$worktree/scripts/autonomous_spec_loop.py" validate --repo "$worktree"
   "$PYTHON_BIN" "$worktree/scripts/check-ai-readiness.py"
   git -C "$worktree" diff --check
-  git -C "$worktree" add .agent-os/product/spec-queue.json .agent-os/standards/index.yml .agent-os/specs .agent-os/archive/specs .agent-os/product/roadmap.md .agent-os/product/spec-backlog.md
+  # Archiving the previous Spec rewrites links in other harness docs (ADR, decisions).
+  # Stage all of .agent-os so those fixes ship with the promotion instead of
+  # leaving the worktree dirty and blocking the push.
+  git -C "$worktree" add .agent-os
   # Archiving the finished spec moves its files, so the planner also fixes
   # links to them in docs/. Those edits belong in the same promotion commit;
   # left unstaged they block the push.

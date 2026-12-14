@@ -635,6 +635,8 @@ cd "$3"
 mkdir -p .agent-os/specs/issue-304
 printf '# Requirements\n' > .agent-os/specs/issue-304/requirements.md
 printf 'active_specs:\n  - .agent-os/specs/issue-304\n' > .agent-os/standards/index.yml
+mkdir -p .agent-os/adr
+printf '# ADR link moved to archive\n' > .agent-os/adr/adr-001-fixture.md
 EOF
 chmod +x "$TEST_ROOT/bin/spec-planner-fixture"
 
@@ -687,5 +689,7 @@ promotion_title='docs(spec): Export analysis report Spec을 활성화 (#304)'
 test "$(cat "$TEST_ROOT/promotion-meta/title")" = "$promotion_title"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$(cat "$TEST_ROOT/promotion-meta/branch")")" = "$promotion_title"
 diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/promotion-meta/body")
+# Harness doc link fixes made while archiving must ship with the promotion.
+git --git-dir="$runner_remote" cat-file -e "$(cat "$TEST_ROOT/promotion-meta/branch"):.agent-os/adr/adr-001-fixture.md"
 
 printf 'Autonomous Spec loop tests passed\n'
