@@ -2,7 +2,7 @@
 
 로그인한 사용자는 `POST /api/analysis`로 분석을 실행합니다. 텍스트 입력은 JSON 본문으로 보내고, PDF·DOCX는 `resumeFile`과 JSON 형식의 `input` 파트를 사용합니다. `jdText`는 두 요청 형식에 필요하고 `jdUrl`은 선택입니다. JSON 요청에는 `resumeText`도 필요합니다. 구버전 클라이언트에서 보낸 `options`는 무시합니다.
 
-유효한 분석 요청은 자기소개서 초안(`/api/analysis/cover-letter`, 문항 묶음당 1회)과 공유하는 계정별 분석 한도를 한 번 예약합니다. 기본값은 5회입니다. 초과 시 제공자 호출 전에 `429 AI_QUOTA_EXCEEDED`와 `metadata.quotaType=ANALYSIS`, `limit`, `remaining=0`, `resetAt`(다음 서울 자정), `retryAfter`를 반환합니다. `GET /api/auth/session`은 로그인 여부와 무관하게 `data.dailyAnalysisLimit`에 현재 상한을 제공합니다. [AI 한도 계약](../../.agent-os/specs/2026-12-12-issue-463/api-spec.md)
+유효한 분석 요청은 자기소개서 초안(`/api/analysis/cover-letter`, 문항 묶음당 1회)과 공유하는 계정별 분석 한도를 한 번 예약합니다. 기본값은 5회입니다. 초과 시 제공자 호출 전에 `429 AI_QUOTA_EXCEEDED`와 `metadata.quotaType=ANALYSIS`, `limit`, `remaining=0`, `resetAt`(다음 서울 자정), `retryAfter`를 반환합니다. `GET /api/auth/session`은 로그인 여부와 무관하게 `data.dailyAnalysisLimit`에 현재 상한을 제공합니다. [AI 한도 계약](../../.agent-os/archive/specs/2026-12-12-issue-463/api-spec.md)
 
 성공 응답의 `data`는 `resumeText`, `match`, `sentence`로 구성됩니다. `match`와 `sentence`의 `{result, error}`로 성공 결과와 실패 원인을 각각 전달합니다. 누락 키워드는 `match.result.missingKeywords`에 포함됩니다.
 

@@ -1,6 +1,6 @@
 # AI 사용 한도 화면 계약
 
-기존 공고 입력·분석 결과·자기소개서 위치는 [분석 UI](../../../docs/architecture/analysis-ui-spec.md), 예상 질문과 답변 상태는 [모의 면접 UI](../../../docs/architecture/interview-ui-spec.md)를 따릅니다.
+기존 공고 입력·분석 결과·자기소개서 위치는 [분석 UI](../../../../docs/architecture/analysis-ui-spec.md), 예상 질문과 답변 상태는 [모의 면접 UI](../../../../docs/architecture/interview-ui-spec.md)를 따릅니다.
 
 | 상황 | 안내 위치와 문구 |
 |---|---|

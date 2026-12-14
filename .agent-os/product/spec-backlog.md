@@ -4,10 +4,11 @@
 
 ## 현재 active Feature Spec
 
-- [분석·면접·JD 이미지 OCR의 AI 사용 한도](../specs/2026-12-12-issue-463/requirements.md)
+- [모바일 공고 링크 수집과 이미지 OCR](../specs/2026-12-14-issue-465/requirements.md)
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **분석·면접·JD 이미지 OCR의 AI 사용 한도**는 [Spec](../archive/specs/2026-12-12-issue-463/requirements.md)에 보관합니다(Issue #463).
 - 완료된 **전체 화면 디자인 개편 (데스크톱·폰, 관리자 포함)**은 [Spec](../archive/specs/2026-12-08-issue-330-montage-redesign/requirements.md)에 보관합니다(Issue #330).
 - 완료된 **JD 적합도 주요업무 중심 매칭**은 [Spec](../archive/specs/2026-12-08-issue-329/requirements.md)에 보관되어 있습니다(PR #429, Issue #329).
 - 완료된 **분석 화면 단순화**는 [Spec](../archive/specs/2026-12-07-issue-304/requirements.md)에 보관되어 있습니다(PR #319·#336·#341, Issue #304).
