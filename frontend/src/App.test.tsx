@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -291,6 +291,63 @@ describe('새로운 분석 시작 페이지', () => {
     expect(within(screen.getByRole('region', { name: '지원할 공고' })).getByText('불러왔어요')).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
     expect(screen.getByLabelText('공고 내용')).toHaveValue(validJdText)
+  })
+
+  it('AC-04·AC-06 / TC-05·TC-09 공유 문구를 붙여넣고 데스크톱 공고 주소로 분석한다', async () => {
+    const user = userEvent.setup()
+    const sourceUrl = 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777'
+    const shareText = '잡코리아 | 백엔드 개발자 채용\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777'
+    const fetchMock = vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(mockJsonResponse({
+        success: true,
+        data: { jdText: validJdText, title: '백엔드 개발자', sourceUrl, sourceSite: 'jobkorea', fetchMode: 'static-html' },
+      }))
+      .mockResolvedValueOnce(analysisPayload())
+    await renderAuthenticatedApp()
+
+    const link = screen.getByLabelText('공고 주소')
+    await user.click(link)
+    await user.paste(shareText)
+    expect(link).toHaveValue(shareText)
+    await user.click(screen.getByRole('button', { name: '불러오기' }))
+    expect(await screen.findByText('잡코리아', { exact: true })).toBeVisible()
+    const fetchCall = fetchMock.mock.calls.find(([url]) => url === '/api/jd/fetch')
+    expect(fetchCall?.[1]?.body).toBe(JSON.stringify({ jdUrl: shareText }))
+
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
+    await user.click(screen.getByLabelText('이력서 내용'))
+    await user.paste(resumeSourceText)
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
+    const analysisCall = fetchMock.mock.calls.find(([url]) => url === '/api/analysis')
+    expect(JSON.parse(String(analysisCall?.[1]?.body))).toMatchObject({ jdUrl: sourceUrl, jdText: validJdText })
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/analysis-histories'))).toBe(false)
+  })
+
+  it('AC-04 / TC-05 링크 두 개를 거절한 뒤 공유 문구와 기존 본문을 복구한다', async () => {
+    const user = userEvent.setup()
+    const shareText = '공고 공유\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777\nhttps://example.org/job'
+    const fetchMock = vi.mocked(globalThis.fetch)
+    await renderAuthenticatedApp()
+    await fillJd(user)
+    await user.click(screen.getByRole('tab', { name: '공고 링크' }))
+
+    const link = screen.getByLabelText('공고 주소')
+    await user.click(link)
+    await user.paste(shareText)
+    await user.click(screen.getByRole('button', { name: '불러오기' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('공고 링크를 한 개만')
+    expect(link).toHaveValue(shareText)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/session'])
+
+    await user.click(screen.getByRole('button', { name: '본문 직접 붙여넣기로 전환' }))
+    const jdInput = screen.getByLabelText('공고 내용')
+    expect(jdInput).toHaveValue(validJdText)
+    await waitFor(() => expect(jdInput).toHaveFocus())
+    await user.click(screen.getByRole('tab', { name: '공고 링크' }))
+    expect(screen.getByLabelText('공고 주소')).toHaveValue(shareText)
   })
 
   it('AC-03 / TC-06 OCR 한도 안내 뒤 텍스트 링크와 직접 입력을 계속 사용할 수 있다', async () => {

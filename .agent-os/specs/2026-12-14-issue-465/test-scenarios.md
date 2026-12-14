@@ -13,8 +13,10 @@
 | TC-07 | 단축 주소의 직접 HTML 응답, 허용되지 않은 호스트·사람인 비공고 경로·사설 주소·포트 지정 대상으로 향하는 이동, 한도 초과, 잘못된 `Location`을 각각 대역으로 검증합니다. | 직접 HTML과 허용 범위 밖 이동은 422, 횟수 초과와 잘못된 `Location`은 502입니다. 금지되거나 한도를 넘긴 다음 주소엔 요청을 보내지 않습니다. |
 | TC-08 | 직접 입력에서 누락·비숫자 ID를 가진 모바일 상세 주소, 미지원 호스트, 사설 IP·명시적 포트·사용자 정보가 든 주소를 검사합니다. | 각 입력에 해당하는 [오류 계약](api-spec.md#응답과-오류)이 적용되며 외부 요청과 OCR 호출이 없습니다. |
 | TC-09 | 모바일·앱 공유·단축 공고 수집 응답으로 가져오기 화면과 분석 제출을 확인합니다. 사람인·잡코리아 출처가 저장된 이전 이력 fixture를 목록·상세에서 엽니다. | 가져오기 성공에 올바른 한글 출처를 표시하고 지원 모바일의 URL 유형을 식별합니다. 이전 이력에 저장된 출처와 원본 링크가 표시되고 새 분석으로 이력 레코드가 생성되지 않습니다. |
-| TC-10 | [실제 URL 검증](../../../scripts/README.md)에 사람인 모바일 텍스트, 잡코리아 모바일 텍스트, 잡코리아 모바일 이미지 OCR, 잡코리아 앱 공유(`Gno=50473897`)를 추가하고 개발자 PC에서 실행합니다. | 네 케이스에서 공고 본문, 출처와 기대 수집 방식을 확인합니다. 개발자 PC의 실행 모드와 케이스별 결과를 구현 PR 본문에 기록합니다. |
+| TC-10 | [실제 URL 검증](../../../scripts/README.md)에 사람인 모바일 텍스트, 잡코리아 모바일 텍스트, 잡코리아 모바일 이미지 OCR, 잡코리아 앱 공유를 추가하고 개발자 PC에서 실행합니다. | 네 케이스에서 공고 본문, 출처와 기대 수집 방식을 확인합니다. 개발자 PC의 실행 모드와 케이스별 결과를 구현 PR 본문에 기록합니다. |
 
 실제 URL은 검증 시점에 수집 가능한 공고를 사용합니다. 만료된 공고 ID는 같은 입력 형태와 수집 방식의 진행 중 공고로 바꿉니다. 이미지 공고는 `image-ocr`를 검증해야 합니다. Gemini를 사용하는 로컬 확인은 [실호출 검증 정책](../../operations/gemini-local-test-policy.md)을 따릅니다.
 
 T1에서 TC-01·TC-08은 `JdFetchServiceTest`, TC-02·TC-03은 `JdFetchImageOcrTest`와 `JdFetchControllerTest`에서 검증합니다. TC-03·TC-09의 화면 흐름은 `upload-and-jd-preview.spec.ts`의 경로 대역을 사용합니다. 출처 식별, 이전 기록의 출처와 원본 링크, 새 분석의 비저장 회귀는 `analysisUtils.test.ts`, `AnalysisHistoryView.test.tsx`, `AnalysisControllerTest`로 확인합니다. TC-10의 T1 케이스는 `saramin-mobile-text`, `jobkorea-mobile-text`, `jobkorea-mobile-image`입니다.
+
+T2에서 TC-04·TC-05의 수집 주소, ID 검증, 요청 횟수와 오류는 `JdFetchServiceTest`에서 확인합니다. TC-05·TC-09의 공유 문구 전달, 오류 복구, 출처 표시, 정규화된 주소로 분석 제출, 이력 비저장은 `useJdFetch.test.tsx`, `App.test.tsx`와 `upload-and-jd-preview.spec.ts`에서 검증합니다. TC-10의 T2 케이스 `jobkorea-app-share`는 `Gno=50380630`을 사용합니다. 최초 후보 `50473897`의 검증 결과는 [추적성](traceability.md)에 기록합니다.

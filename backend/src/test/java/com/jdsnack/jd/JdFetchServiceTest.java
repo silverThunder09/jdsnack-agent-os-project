@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -167,7 +168,7 @@ class JdFetchServiceTest {
             "https://m.jobkorea.co.kr/Recruit/GI_Read/abc, INVALID_JD_URL",
             "https://m.jobkorea.co.kr/Recruit/GI_Read/-12, INVALID_JD_URL",
             "https://m.saramin.co.kr/job-search/list?rec_idx=123, JD_FETCH_UNSUPPORTED_SOURCE",
-            "https://m.jobkorea.co.kr/info/app_down.asp?Gno=123, JD_FETCH_UNSUPPORTED_SOURCE",
+            "https://m.jobkorea.co.kr/info/other.asp?Gno=123, JD_FETCH_UNSUPPORTED_SOURCE",
             "https://m.jobkorea.co.kr.example.com/Recruit/GI_Read/123, JD_FETCH_UNSUPPORTED_SOURCE",
             "https://m.jobkorea.co.kr:443/Recruit/GI_Read/123, INVALID_JD_URL",
             "https://someone@m.saramin.co.kr/job-search/view?rec_idx=123, INVALID_JD_URL",
@@ -182,6 +183,79 @@ class JdFetchServiceTest {
         assertEquals(expected, assertThrows(ApiException.class,
                 () -> service.fetch(USER_ID, new JdFetchRequest(url))).errorCode());
         verifyNoInteractions(http, ocr, quotaService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Gno", "gno", "%47NO"})
+    @DisplayName("AC-03 / TC-04: 잡코리아 앱 공유 주소에서 공고 ID만 읽고 데스크톱 공고를 요청한다")
+    void jobKoreaAppShareReadsTheSameDesktopPosting(String idKey) throws Exception {
+        URI desktop = URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/123456");
+        String html = fixture("jd/fixtures/jobkorea-backend-engineer.html");
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> response(200, html, desktop));
+        var service = fetchService(client, new JdHtmlExtractor());
+
+        var shared = service.fetch(USER_ID, new JdFetchRequest("https://m.jobkorea.co.kr/info/app_down.asp?"
+                + "positionId=98765&" + idKey + "=00123456&utm_source=share"));
+        var direct = service.fetch(USER_ID, new JdFetchRequest(desktop.toString()));
+
+        assertEquals(direct, shared);
+        assertEquals("jobkorea", shared.sourceSite());
+        assertEquals("static-html", shared.fetchMode());
+        assertEquals(desktop.toString(), shared.sourceUrl());
+        var requests = forClass(HttpRequest.class);
+        verify(client, times(2)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals(List.of(desktop, desktop), requests.getAllValues().stream().map(HttpRequest::uri).toList());
+        verifyNoInteractions(quotaService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"positionId=123", "Gno", "Gno=", "Gno=0", "Gno=-1", "Gno=12a", "Gno=１２",
+            "Gno=123&gno=123", "Gno=123&%67No=456"})
+    @DisplayName("AC-03 / TC-04: 누락·중복·잘못된 잡코리아 앱 공유 ID는 수집 전에 거절한다")
+    void invalidJobKoreaAppShareIdStopsBeforeNetwork(String query) {
+        HttpClient client = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        var service = new JdFetchService(client, client, new JdHtmlExtractor(), ocr, quotaService);
+
+        assertEquals(ErrorCode.INVALID_JD_URL, assertThrows(ApiException.class, () -> service.fetch(USER_ID,
+                new JdFetchRequest("https://m.jobkorea.co.kr/info/app_down.asp?" + query))).errorCode());
+        verifyNoInteractions(client, ocr, quotaService);
+    }
+
+    @Test
+    @DisplayName("AC-04 / TC-05: 제목과 줄바꿈이 있는 공유 문구에서 공고 링크 하나를 읽는다")
+    void sharedTextReturnsSamePostingAsItsSingleUrl() throws Exception {
+        URI desktop = URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/123456");
+        String html = fixture("jd/fixtures/jobkorea-backend-engineer.html");
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> response(200, html, desktop));
+        var service = fetchService(client, new JdHtmlExtractor());
+
+        var shared = service.fetch(USER_ID, new JdFetchRequest("잡코리아 | 백엔드 개발자 채용\r\n" + desktop + "  \n"));
+        var direct = service.fetch(USER_ID, new JdFetchRequest(desktop.toString()));
+
+        assertEquals(direct, shared);
+        var requests = forClass(HttpRequest.class);
+        verify(client, times(2)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals(List.of(desktop, desktop), requests.getAllValues().stream().map(HttpRequest::uri).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"백엔드 개발자 채용", "제목\nhttps://",
+            "제목\nhttps://www.jobkorea.co.kr/Recruit/GI_Read/123456\nhttps://example.org/job",
+            "https://example.org/job https://www.jobkorea.co.kr/Recruit/GI_Read/123456"})
+    @DisplayName("AC-04 / TC-05: URL이 없거나 두 개인 공유 문구는 수집 전에 거절한다")
+    void invalidSharedTextStopsBeforeNetwork(String input) {
+        HttpClient client = mock(HttpClient.class);
+        JdImageOcr ocr = mock(JdImageOcr.class);
+        var service = new JdFetchService(client, client, new JdHtmlExtractor(), ocr, quotaService);
+
+        assertEquals(ErrorCode.INVALID_JD_URL, assertThrows(ApiException.class,
+                () -> service.fetch(USER_ID, new JdFetchRequest(input))).errorCode());
+        verifyNoInteractions(client, ocr, quotaService);
     }
 
     @Test

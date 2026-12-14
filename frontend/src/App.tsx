@@ -5,7 +5,7 @@ import { AuthGate, AuthLogoutAction } from './components/AuthGate'
 import { useAuthGate } from './components/AuthGateContext'
 import { PublicHome } from './components/PublicHome'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
-import { useJdFetch } from './hooks/useJdFetch'
+import { extractJdUrl, useJdFetch } from './hooks/useJdFetch'
 import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
 import { useResumeFileCheck } from './hooks/useResumeFileCheck'
@@ -260,9 +260,10 @@ function AuthenticatedApp() {
     setCurrentView('result')
     updateAnalysisTask(runId, 'resume', 'running')
     try {
+      const analysisJdUrl = jdFetchState.result?.sourceUrl || extractJdUrl(jdUrl)
       const response = await analyzeResume({
         jdText: trimmedJd,
-        ...(jdUrl.trim() ? { jdUrl: jdUrl.trim() } : {}),
+        ...(analysisJdUrl ? { jdUrl: analysisJdUrl } : {}),
         ...(resumeInputTab === 'text' ? { resumeText } : {}),
       }, resumeInputTab === 'file' ? resumeFile : null)
       setAnalysisResult(response)
