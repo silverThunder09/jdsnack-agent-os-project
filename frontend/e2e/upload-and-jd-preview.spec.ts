@@ -1087,24 +1087,29 @@ test('JD 링크 실패 후 직접 붙여넣기로 복구한다', async ({ page }
 for (const posting of [
   {
     sourceSite: 'saramin', name: '사람인 모바일', sourceLabel: '사람인', fetchMode: 'static-html',
-    mobile: 'https://m.saramin.co.kr/job-search/view?rec_idx=123&utm_source=share',
+    input: 'https://m.saramin.co.kr/job-search/view?rec_idx=123&utm_source=share',
     desktop: 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123',
   },
   {
     sourceSite: 'jobkorea', name: '잡코리아 모바일', sourceLabel: '잡코리아', fetchMode: 'image-ocr',
-    mobile: 'https://m.jobkorea.co.kr/Recruit/GI_Read/777777',
+    input: 'https://m.jobkorea.co.kr/Recruit/GI_Read/777777',
     desktop: 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777',
   },
   {
     sourceSite: 'jobkorea', name: '잡코리아 앱 공유', sourceLabel: '잡코리아', fetchMode: 'static-html',
-    mobile: '백엔드 개발자 채용 | 잡코리아\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777&positionId=123456',
+    input: '백엔드 개발자 채용 | 잡코리아\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777&positionId=123456',
     desktop: 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777',
+  },
+  {
+    sourceSite: 'saramin', name: '사람인 단축 링크', sourceLabel: '사람인', fetchMode: 'static-html',
+    input: 'http://r.saramin.co.kr/r=123',
+    desktop: 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123',
   },
 ]) {
   test(`AC-06 / TC-09 ${posting.name} 공고의 출처를 표시하고 분석으로 이어간다`, async ({ page }) => {
     await mockFixtureFlow(page)
     await page.route('**/api/jd/fetch', (route) => {
-      expect(route.request().postDataJSON()).toEqual({ jdUrl: posting.mobile })
+      expect(route.request().postDataJSON()).toEqual({ jdUrl: posting.input })
       return route.fulfill({ json: { success: true, data: {
         jdText: fetchedJdText, title: '모바일 백엔드 공고',
         sourceUrl: posting.desktop, sourceSite: posting.sourceSite, fetchMode: posting.fetchMode,
@@ -1119,7 +1124,7 @@ for (const posting of [
     await page.goto('/')
     const link = page.getByLabel('공고 주소')
     await expect(link).toHaveAttribute('inputmode', 'url')
-    await link.fill(`${posting.mobile}  `)
+    await link.fill(`${posting.input}  `)
     await page.getByRole('button', { name: '불러오기' }).click()
     const summary = page.getByRole('region', { name: '지원할 공고' }).getByRole('status')
     await expect(summary.getByText('모바일 백엔드 공고')).toBeVisible()

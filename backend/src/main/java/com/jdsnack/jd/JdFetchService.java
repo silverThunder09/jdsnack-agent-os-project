@@ -40,6 +40,9 @@ public class JdFetchService {
 
     private static final int MAX_RESPONSE_BODY_LENGTH = 1_000_000;
     private static final int MAX_PAGE_REDIRECTS = 3;
+    private static final String SARAMIN_MOBILE_POSTING_PATH = "/job-search/view";
+    private static final String SARAMIN_RELAY_POSTING_PATH = "/zf_user/jobs/relay/view";
+    private static final Pattern SARAMIN_SHARE_PATH = Pattern.compile("/s/[A-Za-z0-9_-]+");
     private static final String JOBKOREA_DETAIL_PATH = "/Recruit/GI_Read_Comt_Ifrm";
     private static final String JOBKOREA_DESCRIPTION_FRAME_SELECTOR =
             "[data-jobview-section=job_description] iframe[srcdoc]";
@@ -105,12 +108,12 @@ public class JdFetchService {
         );
     }
 
-    private JdFetchResponse fetchContent(URI uri, JdImageOcrFallback imageOcrFallback) {
-        String jdUrl = uri.toString();
-        String sourceSite = sourceSiteFor(uri);
-        List<FetchedHtml> fetchedPages = new ArrayList<>();
-
+    private JdFetchResponse fetchContent(URI inputUri, JdImageOcrFallback imageOcrFallback) {
         try {
+            URI uri = isSaraminShortHost(inputUri.getHost()) ? resolveSaraminShortLink(inputUri) : inputUri;
+            String jdUrl = uri.toString();
+            String sourceSite = sourceSiteFor(uri);
+            List<FetchedHtml> fetchedPages = new ArrayList<>();
             FetchedHtml page = fetchHtml(buildPageRequest(uri));
             fetchedPages.add(page);
             if ("wanted".equals(sourceSite)) {
@@ -429,14 +432,7 @@ public class JdFetchService {
                 if (redirects == MAX_PAGE_REDIRECTS) {
                     throw new ApiException(ErrorCode.JD_FETCH_FAILED);
                 }
-                String location = response.headers().firstValue("Location")
-                        .orElseThrow(() -> new ApiException(ErrorCode.JD_FETCH_FAILED));
-                URI nextUri;
-                try {
-                    nextUri = responseUri.resolve(location);
-                } catch (IllegalArgumentException exception) {
-                    throw new ApiException(ErrorCode.JD_FETCH_FAILED);
-                }
+                URI nextUri = resolveRedirectLocation(response, responseUri);
                 if (!isAllowedPageUri(nextUri, httpRequest.uri())) {
                     throw new ApiException(ErrorCode.JD_FETCH_FAILED);
                 }
@@ -473,6 +469,51 @@ public class JdFetchService {
         throw new ApiException(ErrorCode.JD_FETCH_FAILED);
     }
 
+    private URI resolveSaraminShortLink(URI shortUri) throws IOException, InterruptedException {
+        URI currentUri = shortUri;
+        for (int redirects = 0; redirects <= MAX_PAGE_REDIRECTS; redirects++) {
+            HttpResponse<InputStream> response =
+                    httpClient.send(buildPageRequest(currentUri), HttpResponse.BodyHandlers.ofInputStream());
+            closeResponseBody(response);
+            switch (response.statusCode()) {
+                case 301, 302, 303, 307, 308 -> { }
+                default -> throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+            }
+            if (redirects == MAX_PAGE_REDIRECTS) {
+                break;
+            }
+
+            URI nextUri = resolveRedirectLocation(response, currentUri);
+            if (!isSafeJdUri(nextUri)) {
+                throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+            }
+            try {
+                if (isSaraminShortHost(nextUri.getHost())) {
+                    validateSaraminShortPath(nextUri);
+                    currentUri = nextUri;
+                    continue;
+                }
+                if (isSaraminPostingUri(nextUri)) {
+                    return saraminRelayUri(requirePostingQueryId(nextUri, "rec_idx", false));
+                }
+            } catch (ApiException exception) {
+                throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, exception);
+            }
+            throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+        }
+        throw new ApiException(ErrorCode.JD_FETCH_FAILED);
+    }
+
+    private URI resolveRedirectLocation(HttpResponse<?> response, URI currentUri) {
+        String location = response.headers().firstValue("Location").filter(value -> !value.isBlank())
+                .orElseThrow(() -> new ApiException(ErrorCode.JD_FETCH_FAILED));
+        try {
+            return currentUri.resolve(location);
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(ErrorCode.JD_FETCH_FAILED, exception);
+        }
+    }
+
     private HttpRequest buildRedirectRequest(HttpRequest previousRequest, URI nextUri, int statusCode) {
         if (statusCode != 307 && statusCode != 308) {
             return buildPageRequest(nextUri);
@@ -498,21 +539,21 @@ public class JdFetchService {
     }
 
     private boolean isAllowedPageUri(URI uri, URI origin) {
-        if (uri == null || uri.getScheme() == null || uri.getHost() == null
-                || uri.getUserInfo() != null || uri.getPort() != -1) {
-            return false;
-        }
-        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
-        if (!"https".equals(scheme) && !"http".equals(scheme)) {
-            return false;
-        }
-        if (isUnsafeHost(uri.getHost()) || !isSupportedHost(uri.getHost())
+        if (!isSafeJdUri(uri) || !isSupportedHost(uri.getHost())
                 || !sourceSiteFor(uri).equals(sourceSiteFor(origin))) {
             return false;
         }
         return !"wanted".equals(sourceSiteFor(origin))
                 || !wantedPostingId(uri).isBlank()
                 && wantedPostingId(uri).equals(wantedPostingId(origin));
+    }
+
+    private boolean isSafeJdUri(URI uri) {
+        return uri != null
+                && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                && uri.getHost() != null
+                && uri.getHost().equalsIgnoreCase(uri.getRawAuthority())
+                && !isUnsafeHost(uri.getHost());
     }
 
     private boolean shouldTrySaraminAjaxFallback(ApiException exception, URI uri) {
@@ -524,7 +565,7 @@ public class JdFetchService {
 
     private boolean isSaraminRelayView(URI uri) {
         String path = uri.getPath() == null ? "" : uri.getPath();
-        return isSaraminHost(uri.getHost()) && path.equals("/zf_user/jobs/relay/view");
+        return isSaraminHost(uri.getHost()) && path.equals(SARAMIN_RELAY_POSTING_PATH);
     }
 
     private String requireQueryParam(URI uri, String name) {
@@ -587,18 +628,8 @@ public class JdFetchService {
     private URI validateUrl(JdFetchRequest request) {
         try {
             URI uri = new URI(extractSharedUrl(request));
-            String scheme = uri.getScheme();
             String host = uri.getHost();
-            if (scheme == null || host == null) {
-                throw new ApiException(ErrorCode.INVALID_JD_URL);
-            }
-
-            String lowerScheme = scheme.toLowerCase(Locale.ROOT);
-            if (!"http".equals(lowerScheme) && !"https".equals(lowerScheme)) {
-                throw new ApiException(ErrorCode.INVALID_JD_URL);
-            }
-
-            if (isUnsafeHost(host) || uri.getRawUserInfo() != null || uri.getPort() != -1) {
+            if (!isSafeJdUri(uri)) {
                 throw new ApiException(ErrorCode.INVALID_JD_URL);
             }
             String normalizedHost = host.toLowerCase(Locale.ROOT);
@@ -607,6 +638,10 @@ public class JdFetchService {
             }
             if (normalizedHost.equals("m.jobkorea.co.kr")) {
                 return normalizeMobileJobKorea(uri);
+            }
+            if (isSaraminShortHost(host)) {
+                validateSaraminShortPath(uri);
+                return uri;
             }
             if (!isSupportedHost(host)) {
                 throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
@@ -635,14 +670,42 @@ public class JdFetchService {
     }
 
     private URI normalizeMobileSaramin(URI uri) {
-        if (!"/job-search/view".equals(uri.getRawPath())) {
+        if (!SARAMIN_MOBILE_POSTING_PATH.equals(uri.getRawPath())) {
             throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
         }
-        String id = mobileQueryId(uri, "rec_idx", false);
-        return URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=" + id);
+        return saraminRelayUri(requirePostingQueryId(uri, "rec_idx", false));
     }
 
-    private String mobileQueryId(URI uri, String queryKey, boolean ignoreCase) {
+    private URI saraminRelayUri(String id) {
+        return URI.create("https://www.saramin.co.kr" + SARAMIN_RELAY_POSTING_PATH + "?rec_idx=" + id);
+    }
+
+    private boolean isSaraminShortHost(String host) {
+        return "saram.in".equalsIgnoreCase(host) || "r.saramin.co.kr".equalsIgnoreCase(host);
+    }
+
+    private void validateSaraminShortPath(URI uri) {
+        String path = uri.getRawPath();
+        if ("saram.in".equalsIgnoreCase(uri.getHost()) && SARAMIN_SHARE_PATH.matcher(path).matches()) {
+            return;
+        }
+        if ("r.saramin.co.kr".equalsIgnoreCase(uri.getHost()) && path.matches("/r=[^/]*")) {
+            positivePostingId(path.substring("/r=".length()));
+            return;
+        }
+        throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
+    }
+
+    private boolean isSaraminPostingUri(URI uri) {
+        String path = uri.getRawPath();
+        if ("m.saramin.co.kr".equalsIgnoreCase(uri.getHost())) {
+            return SARAMIN_MOBILE_POSTING_PATH.equals(path);
+        }
+        return isSaraminHost(uri.getHost())
+                && ("/zf_user/jobs/view".equals(path) || SARAMIN_RELAY_POSTING_PATH.equals(path));
+    }
+
+    private String requirePostingQueryId(URI uri, String queryKey, boolean ignoreCase) {
         String id = null;
         String query = uri.getRawQuery();
         if (query != null) {
@@ -658,25 +721,25 @@ public class JdFetchService {
                 id = parameter[1];
             }
         }
-        return positiveMobileId(id);
+        return positivePostingId(id);
     }
 
     private URI normalizeMobileJobKorea(URI uri) {
         String path = uri.getRawPath();
         String id;
         if (JOBKOREA_APP_SHARE_PATH.equalsIgnoreCase(path)) {
-            id = mobileQueryId(uri, "Gno", true);
+            id = requirePostingQueryId(uri, "Gno", true);
         } else {
             Matcher detail = MOBILE_JOBKOREA_DETAIL_PATH.matcher(path);
             if (!detail.matches()) {
                 throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
             }
-            id = positiveMobileId(detail.group(1));
+            id = positivePostingId(detail.group(1));
         }
         return URI.create("https://www.jobkorea.co.kr/Recruit/GI_Read/" + id);
     }
 
-    private String positiveMobileId(String id) {
+    private String positivePostingId(String id) {
         if (id == null || !id.matches("0*[1-9][0-9]*")) {
             throw new ApiException(ErrorCode.INVALID_JD_URL);
         }

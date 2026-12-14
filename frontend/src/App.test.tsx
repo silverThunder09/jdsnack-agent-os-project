@@ -293,26 +293,39 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByLabelText('공고 내용')).toHaveValue(validJdText)
   })
 
-  it('AC-04·AC-06 / TC-05·TC-09 공유 문구를 붙여넣고 데스크톱 공고 주소로 분석한다', async () => {
+  it.each([
+    {
+      scenario: 'AC-04·AC-06 / TC-05·TC-09 잡코리아 공유 문구',
+      label: '잡코리아',
+      sourceSite: 'jobkorea',
+      sourceUrl: 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777',
+      input: '잡코리아 | 백엔드 개발자 채용\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777',
+    },
+    {
+      scenario: 'AC-05·AC-06 / TC-09 사람인 단축 링크',
+      label: '사람인',
+      sourceSite: 'saramin',
+      sourceUrl: 'https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123',
+      input: 'http://saram.in/s/share123',
+    },
+  ])('$scenario 입력을 붙여넣고 데스크톱 공고 주소로 분석한다', async ({ label, sourceSite, sourceUrl, input }) => {
     const user = userEvent.setup()
-    const sourceUrl = 'https://www.jobkorea.co.kr/Recruit/GI_Read/777777'
-    const shareText = '잡코리아 | 백엔드 개발자 채용\nhttps://m.jobkorea.co.kr/info/app_down.asp?Gno=777777'
     const fetchMock = vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(mockJsonResponse({
         success: true,
-        data: { jdText: validJdText, title: '백엔드 개발자', sourceUrl, sourceSite: 'jobkorea', fetchMode: 'static-html' },
+        data: { jdText: validJdText, title: '백엔드 개발자', sourceUrl, sourceSite, fetchMode: 'static-html' },
       }))
       .mockResolvedValueOnce(analysisPayload())
     await renderAuthenticatedApp()
 
     const link = screen.getByLabelText('공고 주소')
     await user.click(link)
-    await user.paste(shareText)
-    expect(link).toHaveValue(shareText)
+    await user.paste(input)
+    expect(link).toHaveValue(input)
     await user.click(screen.getByRole('button', { name: '불러오기' }))
-    expect(await screen.findByText('잡코리아', { exact: true })).toBeVisible()
+    expect(await screen.findByText(label, { exact: true })).toBeVisible()
     const fetchCall = fetchMock.mock.calls.find(([url]) => url === '/api/jd/fetch')
-    expect(fetchCall?.[1]?.body).toBe(JSON.stringify({ jdUrl: shareText }))
+    expect(fetchCall?.[1]?.body).toBe(JSON.stringify({ jdUrl: input }))
 
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
