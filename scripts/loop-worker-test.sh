@@ -200,7 +200,7 @@ status_of 101 | grep -Fq -- '- Codex 사용량: 확인 못함 (no session for th
 # 3b. The first visible line explains the Git check failure, even if the diff mentions a quota.
 set_state "{\"issues\":[$(ticket_issue 111 '["loop:queued"]')]}"
 EXECUTOR_MODE=staged_diff run_worker
-[ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2)' ] || fail 'status headline must give the Git check failure'
+[ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2) · 슬롯 1' ] || fail 'status headline must give the Git check failure and slot'
 [ "$(labels_of 111)" = '["loop:failed","needs-human"]' ] || fail 'Git check failure must not block the queue'
 status_of 111 | grep -Fq 'sample.txt:1: trailing whitespace.' || fail 'failure status must include the Git diagnostic'
 
@@ -210,7 +210,7 @@ set_state "{\"issues\":[$(ticket_issue 112 '["loop:queued"]')]}"
 EXECUTOR_MODE=no_action run_worker
 [ "$(labels_of 112)" = '["loop:failed","needs-human"]' ] || fail "no-publish labels: $(labels_of 112)"
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'no-publish item must stay open'
-[ "$(status_of 112 | sed -n '2p')" = '**자율 루프 워커** · 실패: 브랜치를 게시하지 못함 (실행기 결과: another_loop_is_running)' ] || fail 'no-publish headline'
+[ "$(status_of 112 | sed -n '2p')" = '**자율 루프 워커** · 실패: 브랜치를 게시하지 못함 (실행기 결과: another_loop_is_running) · 슬롯 1' ] || fail 'no-publish headline must give the reason and slot'
 
 # 3d. An executor lock left by a killed run (PC shut down) does not block new runs.
 mkdir -p "$JDSNACK_LOOP_HOME/state/executor/.autonomous-loop.lock"
