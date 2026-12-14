@@ -36,4 +36,5 @@ TC-15·TC-17·TC-18·TC-20·TC-21은 `frontend/src/features/agent-inbox/AgentInb
 - 프론트: `cd frontend && npm run lint` 통과, `npm run build`(`tsc -b && vite build`) 통과, `npm test`(`vitest run`) 19개 파일 149건 통과.
 - 로컬 실행 smoke: 빌드한 jar를 H2 기본 프로파일·스모크 세션으로 띄워 키 발급 → 인입(201) → 중복(200, `duplicate=true`, 빠진 선택 값 유지) → 목록 최신순 → 가져오기(200) → 삭제(204/404) → 재발급(이전 키 401)·해제(이후 401)와 로그에 키 원문이 없음을 HTTP로 확인했다.
 - `python3 scripts/check-ai-readiness.py` 통과.
+- PR CI(실행 49353448993): `Validate PR contract`, `Validate Agent OS docs`, `Test and build backend`, `Test and build frontend`, `Build backend container`, `Run compose smoke test`, `Verify Flyway migrations on PostgreSQL`, `PR CI Gate` 모두 통과. 첫 실행에서 `PostgresMigrationTest`의 적용 이력 목록이 V9를 담지 않아 실패했고(`AssertionFailedError at PostgresMigrationTest.java:80`), 1~9로 갱신하고 추천함 테이블·유니크 제약 검증을 추가해 재실행에서 통과했다. 로컬 PostgreSQL 재현은 이 환경에 `/etc/passwd` 항목이 없어 `initdb`가 실행 사용자 ID를 조회하지 못해 불가능했다.
 - Docker가 없는 실행 환경이라 `docker compose -f compose.local.yaml up -d --build`와 `scripts/smoke-test.sh`는 실행하지 못했고, Playwright 브라우저 내려받기가 차단돼 `npm run test:e2e`도 실행하지 못했다. 런타임 smoke 없이 로컬 실행 검증을 완료로 보고하지 않는다.
