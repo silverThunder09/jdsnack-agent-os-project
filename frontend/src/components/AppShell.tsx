@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import './AppShell.css'
 
-export type AppView = 'home' | 'result' | 'interview' | 'history' | 'admin'
+export type AppView = 'home' | 'result' | 'interview' | 'history' | 'inbox' | 'admin'
 
 interface AppShellProps {
   children: ReactNode
@@ -16,6 +16,7 @@ const navigation = [
   { view: 'result', label: '분석 결과' },
   { view: 'interview', label: '모의 면접' },
   { view: 'history', label: '분석 기록' },
+  { view: 'inbox', label: '에이전트 추천함' },
   { view: 'admin', label: '관리자' },
 ] as const
 
