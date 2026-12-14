@@ -20,3 +20,5 @@
 T1에서 TC-01·TC-08은 `JdFetchServiceTest`, TC-02·TC-03은 `JdFetchImageOcrTest`와 `JdFetchControllerTest`에서 검증합니다. TC-03·TC-09의 화면 흐름은 `upload-and-jd-preview.spec.ts`의 경로 대역을 사용합니다. 출처 식별, 이전 기록의 출처와 원본 링크, 새 분석의 비저장 회귀는 `analysisUtils.test.ts`, `AnalysisHistoryView.test.tsx`, `AnalysisControllerTest`로 확인합니다. TC-10의 T1 케이스는 `saramin-mobile-text`, `jobkorea-mobile-text`, `jobkorea-mobile-image`입니다.
 
 T2에서 TC-04·TC-05의 수집 주소, ID 검증, 요청 횟수와 오류는 `JdFetchServiceTest`에서 확인합니다. TC-05·TC-09의 공유 문구 전달, 오류 복구, 출처 표시, 정규화된 주소로 분석 제출, 이력 비저장은 `useJdFetch.test.tsx`, `App.test.tsx`와 `upload-and-jd-preview.spec.ts`에서 검증합니다. TC-10의 T2 케이스 `jobkorea-app-share`는 `Gno=50380630`을 사용합니다. 최초 후보 `50473897`의 검증 결과는 [추적성](traceability.md)에 기록합니다.
+
+T3에서 TC-06·TC-07은 `JdFetchServiceTest`의 HTTP 대역으로 두 단축 입력의 최종 본문, 요청 순서, 세 번째 이동의 성공과 네 번째 이동의 차단, 허용 범위 밖 이동의 거절을 확인합니다. TC-09는 `App.test.tsx`와 `upload-and-jd-preview.spec.ts`에서 사람인 출처, 데스크톱 주소로 분석 제출, 이력 비저장을 검증합니다.

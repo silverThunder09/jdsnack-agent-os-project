@@ -19,6 +19,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import javax.net.ssl.SSLSession;
@@ -156,6 +157,136 @@ class JdFetchServiceTest {
         var ajax = URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view-ajax");
         assertEquals(List.of(URI.create(relay), ajax, URI.create(relay), ajax, URI.create(canonical)),
                 requests.getAllValues().stream().map(HttpRequest::uri).toList());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://saram.in/s/share123, https://saramin.co.kr/zf_user/jobs/view?rec_idx=123456",
+            "http://r.saramin.co.kr/r=123456, https://m.saramin.co.kr/job-search/view?rec_idx=00123456&utm_source=share",
+            "https://saram.in/s/share123, https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456"
+    })
+    @DisplayName("AC-05·AC-06 / TC-06: 단축 주소를 데스크톱 relay 주소로 정규화하고 같은 공고를 수집한다")
+    void shortSaraminLinksReturnTheSamePosting(String shortUrl, String landingUrl) throws Exception {
+        URI shortUri = URI.create(shortUrl);
+        URI relay = URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456");
+        String posting = """
+                <section class="job-description">
+                  <h2>주요업무</h2><p>Spring Boot 기반 API를 설계하고 운영합니다.</p>
+                  <h2>자격요건</h2><p>MySQL과 테스트 자동화 업무 경험이 필요합니다.</p>
+                </section>
+                """;
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(redirect(shortUri, landingUrl), response(200, posting, relay),
+                        response(200, posting, relay));
+        var service = fetchService(client, new JdHtmlExtractor());
+
+        var shortened = service.fetch(USER_ID, new JdFetchRequest(shortUrl));
+        var desktop = service.fetch(USER_ID, new JdFetchRequest(relay.toString()));
+
+        assertEquals(desktop, shortened);
+        assertEquals("saramin", shortened.sourceSite());
+        assertEquals(relay.toString(), shortened.sourceUrl());
+        assertEquals(new JdFetchResponse.SectionCounts(1, 1, 0, 0), shortened.sectionCounts());
+        var requests = forClass(HttpRequest.class);
+        verify(client, times(3)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals(List.of(shortUri, relay, relay), requests.getAllValues().stream().map(HttpRequest::uri).toList());
+        verifyNoInteractions(quotaService);
+    }
+
+    @Test
+    @DisplayName("AC-05 / TC-06: 상대 경로와 다른 사람인 단축 주소를 거쳐 세 번째 이동에서 도착한다")
+    void followsAllowedShortLinksUpToLimit() throws Exception {
+        URI start = URI.create("http://saram.in/s/start");
+        URI relative = URI.create("http://saram.in/s/next");
+        URI intermediate = URI.create("https://r.saramin.co.kr/r=123456");
+        URI relay = URI.create("https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=123456");
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(redirect(start, "/s/next"), redirect(relative, intermediate.toString()),
+                        redirect(intermediate, "https://m.saramin.co.kr/job-search/view?rec_idx=123456"),
+                        response(200, fixture("jd/fixtures/saramin-backend-engineer.html"), relay));
+
+        var result = fetchService(client, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(start.toString()));
+
+        assertEquals(relay.toString(), result.sourceUrl());
+        var requests = forClass(HttpRequest.class);
+        verify(client, times(4)).send(requests.capture(), any(HttpResponse.BodyHandler.class));
+        assertEquals(List.of(start, relative, intermediate, relay),
+                requests.getAllValues().stream().map(HttpRequest::uri).toList());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "http://saram.in/other/share, JD_FETCH_UNSUPPORTED_SOURCE",
+            "http://r.saramin.co.kr/other, JD_FETCH_UNSUPPORTED_SOURCE",
+            "http://r.saramin.co.kr/r=, INVALID_JD_URL",
+            "http://r.saramin.co.kr/r=abc, INVALID_JD_URL",
+            "http://saram.in:80/s/share, INVALID_JD_URL"
+    })
+    @DisplayName("AC-05 / TC-07: 허용하지 않은 단축 입력은 외부 요청 전에 거절한다")
+    void invalidSaraminShortInputDoesNotFetch(String url, ErrorCode code) {
+        HttpClient client = mock(HttpClient.class);
+        var service = fetchService(client, new JdHtmlExtractor());
+
+        assertEquals(code, assertThrows(ApiException.class,
+                () -> service.fetch(USER_ID, new JdFetchRequest(url))).errorCode());
+        verifyNoInteractions(client, quotaService);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+            "200 | https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=123456 | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://www.jobkorea.co.kr/Recruit/GI_Read/123456 | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://www.saramin.co.kr/zf_user/ | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://m.saramin.co.kr/job-search/view | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=12&rec_idx=34 | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=abc | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://saram.in/other | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | http://127.0.0.1/ | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://m.saramin.co.kr:443/job-search/view?rec_idx=123456 | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://www.saramin.co.kr:/zf_user/jobs/view?rec_idx=123456 | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | https://user@www.saramin.co.kr/zf_user/jobs/view?rec_idx=123456 | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | ftp://saram.in/s/share | JD_FETCH_UNSUPPORTED_SOURCE",
+            "302 | | JD_FETCH_FAILED",
+            "302 | https://[ | JD_FETCH_FAILED"
+    }, delimiter = '|')
+    @DisplayName("AC-05 / TC-07: 비공고 응답과 허용 범위 밖 또는 잘못된 이동을 거절한다")
+    void shortLinkStopsBeforeUnsafeOrInvalidRedirect(int status, String location, ErrorCode expected)
+            throws Exception {
+        URI start = URI.create("http://saram.in/s/share123");
+        HttpClient client = mock(HttpClient.class);
+        var headers = location == null ? Map.<String, List<String>>of() : Map.of("Location", List.of(location));
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(status, "<p>안내 페이지</p>", start, headers));
+
+        var service = fetchService(client, new JdHtmlExtractor());
+        assertEquals(expected, assertThrows(ApiException.class,
+                () -> service.fetch(USER_ID, new JdFetchRequest(start.toString()))).errorCode());
+        verify(client, times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verifyNoInteractions(quotaService);
+    }
+
+    @Test
+    @DisplayName("AC-05 / TC-07: 세 번 이동한 뒤 다음 주소를 요청하지 않는다")
+    void shortLinkDoesNotFollowFourthRedirect() throws Exception {
+        var start = URI.create("http://saram.in/s/start");
+        HttpClient client = mock(HttpClient.class);
+        when(client.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(invocation -> {
+                    URI uri = invocation.<HttpRequest>getArgument(0).uri();
+                    return redirect(uri, uri.getRawPath() + "x");
+                });
+
+        var service = fetchService(client, new JdHtmlExtractor());
+        assertEquals(ErrorCode.JD_FETCH_FAILED, assertThrows(ApiException.class,
+                () -> service.fetch(USER_ID, new JdFetchRequest(start.toString()))).errorCode());
+        verify(client, times(4)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        verifyNoInteractions(quotaService);
+    }
+
+    private HttpResponse<InputStream> redirect(URI from, String location) {
+        return response(302, "", from, Map.of("Location", List.of(location)));
     }
 
     @ParameterizedTest

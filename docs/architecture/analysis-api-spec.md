@@ -12,7 +12,7 @@
 
 `POST /api/jd/fetch`는 최종 공고 본문에 기존 제목 규칙을 적용한 개수 `data.sectionCounts`를 반환합니다. 키는 `responsibilities`, `requirements`, `preferred`, `techStack`이며 항목이 없는 섹션은 0이고 최대 10개입니다. 가져오기 응답용 계산은 AI 보완 없이 수행합니다. [화면 개편 API 계약](../../.agent-os/archive/specs/2026-12-08-issue-330-montage-redesign/api-spec.md#공고-가져오기-응답-확장)
 
-`jdUrl`은 단일 URL 또는 링크 하나를 담은 공유 텍스트를 받습니다. 사람인·잡코리아 모바일 상세 링크와 잡코리아 앱 공유 링크의 공고 ID를 검증해 같은 공고의 데스크톱 주소에서 가져옵니다. 응답의 `sourceUrl`은 데스크톱 주소이고 `sourceSite`는 `saramin` 또는 `jobkorea`입니다. [모바일·공유 주소와 오류 계약](../../.agent-os/specs/2026-12-14-issue-465/api-spec.md)
+`jdUrl`은 단일 URL 또는 링크 하나를 담은 공유 텍스트를 받습니다. 사람인·잡코리아 모바일 상세 링크와 잡코리아 앱 공유 링크의 공고 ID를 검증해 같은 공고의 데스크톱 주소에서 가져옵니다. 사람인 단축 링크는 허용된 이동을 확인한 뒤 최종 공고의 ID로 데스크톱 주소를 만듭니다. 이들 응답의 `sourceUrl`은 데스크톱 주소이고 `sourceSite`는 `saramin` 또는 `jobkorea`입니다. [모바일·공유 주소와 오류 계약](../../.agent-os/specs/2026-12-14-issue-465/api-spec.md)
 
 `match.result.jdSections`는 주요업무(`responsibilities`), 필수 자격요건(`requirements`), 우대사항(`preferred`), 기술 스택(`techStack`), 기본 조건(`basics`), 분리 방식(`source`)을 담습니다. 네 목록은 최대 10개이며 값이 없으면 빈 배열입니다. 기본 조건의 고용형태·경력 조건·근무지·마감일은 각각 없으면 `null`입니다. 경력 조건이 있으면 원문과 최소·최대 연차를 반환합니다.
 
