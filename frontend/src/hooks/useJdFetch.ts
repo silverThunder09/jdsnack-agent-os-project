@@ -1,27 +1,7 @@
 import { useRef, useState } from 'react'
 import { quotaExceededMessage } from '../features/analysis/quotaMessage'
-import { ApiContractError, fetchJdFromUrl, NetworkError, previewMatch } from '../services/api'
-import type {
-  ApiErrorCode,
-  AnalysisRequestOutcome,
-  JdFetchResult,
-  MatchPreviewRequest,
-  ResultState,
-} from '../types/diagnosis'
-
-const idleState: ResultState = {
-  status: 'idle',
-  title: 'JD 비교 미리보기 단계입니다',
-  message:
-    '이력서 다음 단계로 JD를 입력하면 키워드 기준 비교 미리보기를 먼저 확인할 수 있습니다.',
-}
-
-const loadingState: ResultState = {
-  status: 'loading',
-  title: 'JD 비교 미리보기를 생성하고 있습니다',
-  message:
-    'JD 본문과 링크 형식을 검증하고, 이력서와의 키워드 또는 AI 기준 비교 결과를 정리하고 있습니다.',
-}
+import { ApiContractError, fetchJdFromUrl, NetworkError } from '../services/api'
+import type { ApiErrorCode, JdFetchResult } from '../types/diagnosis'
 
 const textValidationMessages = {
   empty: 'JD 내용을 입력해주세요.',
@@ -109,23 +89,10 @@ export function validateJdUrl(value: string): string {
   return isValidHttpUrl(trimmed) ? '' : invalidUrlMessage
 }
 
-export function useMatchPreview() {
-  const [isSubmitting, setIsSubmitting] = useState(false)
+export function useJdFetch() {
   const [isFetchingJd, setIsFetchingJd] = useState(false)
-  const [jdTextError, setJdTextError] = useState('')
-  const [jdUrlError, setJdUrlError] = useState('')
-  const [result, setResult] = useState<ResultState>(idleState)
   const [jdFetchState, setJdFetchState] = useState<JdFetchState>(jdFetchIdleState)
   const jdFetchVersion = useRef(0)
-
-  const clearErrors = () => {
-    setJdTextError('')
-    setJdUrlError('')
-  }
-
-  const resetResult = () => {
-    setResult(idleState)
-  }
 
   const resetJdFetchState = () => {
     jdFetchVersion.current += 1
@@ -133,118 +100,15 @@ export function useMatchPreview() {
     setJdFetchState(jdFetchIdleState)
   }
 
-  const handleValidationError = (code: ApiErrorCode, message: string): AnalysisRequestOutcome => {
-    if (
-      code === 'EMPTY_JD' ||
-      code === 'JD_TEXT_TOO_SHORT' ||
-      code === 'JD_TEXT_TOO_LONG'
-    ) {
-      setJdTextError(message)
-    }
-
-    if (code === 'INVALID_JD_URL') {
-      setJdUrlError(message)
-    }
-
-    setResult({
-      status: 'error',
-      title: 'JD 입력 확인이 필요합니다',
-      message,
-      code,
-    })
-    return { ok: false, message, code }
-  }
-
-  const submit = async (request: MatchPreviewRequest): Promise<AnalysisRequestOutcome> => {
-    const nextTextError = validateJdText(request.jdText)
-    const nextUrlError = validateJdUrl(request.jdUrl ?? '')
-
-    clearErrors()
-
-    if (nextTextError || nextUrlError) {
-      setJdTextError(nextTextError)
-      setJdUrlError(nextUrlError)
-      setResult({
-        status: 'error',
-        title: 'JD 입력 확인이 필요합니다',
-        message: nextTextError || nextUrlError,
-      })
-      return { ok: false, message: nextTextError || nextUrlError }
-    }
-
-    setIsSubmitting(true)
-    setResult(loadingState)
-
-    try {
-      const outcome = await previewMatch(request)
-
-      if (outcome.kind === 'success') {
-        setResult({
-          status: 'success',
-          title: 'JD 비교 미리보기를 만들었습니다',
-          message: outcome.result.summary,
-          matchPreview: outcome.result,
-        })
-        return { ok: true }
-      }
-
-      if (outcome.kind === 'validation-error') {
-        return handleValidationError(outcome.code, outcome.message)
-      }
-
-      if (outcome.kind === 'error') {
-        const isGeminiError =
-          outcome.code === 'GEMINI_API_KEY_MISSING' ||
-          outcome.code === 'GEMINI_API_REQUEST_FAILED' ||
-          outcome.code === 'GEMINI_API_RESPONSE_INVALID'
-
-        setResult({
-          status: 'error',
-          title: isGeminiError
-            ? 'JD AI 매칭을 완료하지 못했습니다'
-            : 'JD 비교 요청을 완료하지 못했습니다',
-          message: outcome.message,
-          code: outcome.code,
-        })
-        return { ok: false, message: outcome.message, code: outcome.code }
-      }
-
-      setResult({
-        status: 'error',
-        title: 'JD 비교 요청을 완료하지 못했습니다',
-        message: '예상하지 못한 응답 형식입니다.',
-      })
-      return { ok: false, message: '예상하지 못한 응답 형식입니다.' }
-    } catch (error) {
-      const message =
-        error instanceof NetworkError
-          ? error.message
-          : '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
-
-      setResult({
-        status: 'error',
-        title: 'JD 비교 요청을 완료하지 못했습니다',
-        message,
-      })
-      return { ok: false, message }
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
-
   const fetchJd = async (
     jdUrl: string,
-    handlers: {
-      onFetched: (result: JdFetchResult) => void
-      onBeforeChange?: () => void
-    },
+    onFetched: (result: JdFetchResult) => void,
   ) => {
     const version = ++jdFetchVersion.current
     const nextUrlError = validateJdUrl(jdUrl)
 
     if (nextUrlError) {
       setIsFetchingJd(false)
-      setJdUrlError(nextUrlError)
       setJdFetchState({
         status: 'fetch-error',
         title: 'JD 링크 형식을 확인해 주세요',
@@ -253,8 +117,6 @@ export function useMatchPreview() {
       return
     }
 
-    clearErrors()
-    handlers.onBeforeChange?.()
     setIsFetchingJd(true)
     setJdFetchState(jdFetchLoadingState)
 
@@ -263,7 +125,7 @@ export function useMatchPreview() {
       if (version !== jdFetchVersion.current) return
 
       if (outcome.kind === 'success') {
-        handlers.onFetched(outcome.result)
+        onFetched(outcome.result)
         const fetchedWithOcr = outcome.result.fetchMode === 'image-ocr'
         setJdFetchState({
           status: 'fetched',
@@ -277,10 +139,6 @@ export function useMatchPreview() {
       }
 
       const message = getJdFetchErrorMessage(outcome.code, outcome.message)
-      if (outcome.code === 'INVALID_JD_URL') {
-        setJdUrlError(message)
-      }
-
       setJdFetchState({
         status: 'fetch-error',
         title: 'JD 링크에서 본문을 가져오지 못했습니다',
@@ -312,16 +170,9 @@ export function useMatchPreview() {
   }
 
   return {
-    clearErrors,
     fetchJd,
-    isSubmitting,
     isFetchingJd,
     jdFetchState,
-    jdTextError,
-    jdUrlError,
     resetJdFetchState,
-    resetResult,
-    result,
-    submit,
   }
 }

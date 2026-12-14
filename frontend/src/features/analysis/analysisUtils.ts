@@ -1,5 +1,5 @@
 import type { AnalysisHistoryDetail, JdInputType, JdSourceSite, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
-import { validateJdText } from '../../hooks/useMatchPreview'
+import { validateJdText } from '../../hooks/useJdFetch'
 import { jdSectionContent } from './jdSectionContent'
 
 export type JdTab = 'link' | 'paste'

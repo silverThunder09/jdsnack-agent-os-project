@@ -23,10 +23,10 @@ class AuthenticationFilterTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "/api/diagnose",
-            "/api/match/preview",
+            "/api/analysis",
+            "/api/analysis/resume-file-check",
             "/api/ats/preview",
-            "/api/sentence/preview",
+            "/api/interview/feedback",
             "/api/jd/fetch",
             "/api/interview/preview",
             "/api/analysis-histories",
@@ -36,7 +36,7 @@ class AuthenticationFilterTest {
     void unauthenticatedProtectedRequestReturns401BeforeControllerExecution(String path) throws Exception {
         mockMvc.perform(MockMvcRequestBuilders.get(path)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"resumeText\":\"유효한 본문이지만 로그인하지 않은 요청입니다.\"}"))
+                        .content("{\"jdText\":\"유효한 본문이지만 로그인하지 않은 요청입니다.\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_REQUIRED"));
@@ -44,7 +44,7 @@ class AuthenticationFilterTest {
 
     @Test
     void protectedRequestWithContextPathStillReturns401() throws Exception {
-        mockMvc.perform(MockMvcRequestBuilders.get("/jdsnack/api/diagnose")
+        mockMvc.perform(MockMvcRequestBuilders.get("/jdsnack/api/analysis")
                         .contextPath("/jdsnack")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isUnauthorized())
@@ -55,12 +55,12 @@ class AuthenticationFilterTest {
     void authenticatedProtectedRequestPassesThroughToController() throws Exception {
         MockHttpSession session = authenticatedSession();
 
-        mockMvc.perform(MockMvcRequestBuilders.post("/api/diagnose")
+        mockMvc.perform(MockMvcRequestBuilders.post("/api/analysis")
                         .session(session)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"resumeText\":\"짧은 본문\"}"))
+                        .content("{\"jdText\":\"짧은 본문\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("TEXT_TOO_SHORT"));
+                .andExpect(jsonPath("$.error.code").value("JD_TEXT_TOO_SHORT"));
     }
 
     @Test

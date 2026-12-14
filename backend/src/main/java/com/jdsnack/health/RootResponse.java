@@ -4,6 +4,6 @@ public record RootResponse(
         String service,
         String status,
         String healthPath,
-        String diagnosePath
+        String analysisPath
 ) {
 }

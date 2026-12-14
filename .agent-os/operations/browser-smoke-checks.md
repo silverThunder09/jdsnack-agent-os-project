@@ -12,19 +12,20 @@
 
 1. 프론트 루트 페이지가 열린다.
 2. 프론트 프록시를 통해 `/api/health`가 응답한다.
-3. 짧은 이력서 입력은 `TEXT_TOO_SHORT`를 반환한다.
-4. 정상 길이 이력서 입력은 fixture 결과를 반환한다.
-5. PDF 업로드 성공 시 fixture 결과를 반환한다.
-6. DOCX 업로드 성공 시 fixture 결과를 반환한다.
+3. 짧은 이력서를 분석에 제출하면 `TEXT_TOO_SHORT`를 반환한다.
+4. 통합 분석은 fixture의 JD 적합도와 문장 첨삭을 반환한다.
+5. PDF 파일 확인에 성공하면 `READY`와 추출 글자 수를 반환한다.
+6. DOCX 파일 확인에 성공하면 `READY`와 추출 글자 수를 반환한다.
 7. TXT 업로드는 `UNSUPPORTED_FILE_TYPE`를 반환한다.
 8. 깨진 PDF 업로드는 `FILE_TEXT_EXTRACTION_FAILED`를 반환한다.
-9. fixture가 없는 업로드는 `FIXTURE_NOT_FOUND`를 반환한다.
+9. 진단 fixture에 없는 DOCX도 추출에 성공하면 `READY`를 반환한다.
+10. 로그인 세션으로 제거된 개별 진단·매칭·문장 첨삭 경로를 호출하면 HTTP 404 `NOT_FOUND`를 반환한다.
 
 ### Playwright 브라우저 smoke 기준
 
 1. PDF 업로드 후 JD 직접 입력으로 매칭 리포트를 확인한다.
 2. JD 링크 불러오기 성공 시 JD textarea가 자동 채워진다.
-3. 자동 채움된 JD 본문으로 `JD 비교 미리보기`를 실행하면 매칭 리포트가 표시된다.
+3. 자동 채움된 JD 본문으로 분석을 시작하면 JD 적합도 결과가 표시된다.
 4. JD 링크 불러오기 실패 시 `JD 본문을 직접 붙여넣어 주세요.` 안내가 표시된다.
 5. JD 링크 실패 후에도 기존 JD textarea 값이 유지되고 직접 입력으로 매칭 리포트를 확인할 수 있다.
 

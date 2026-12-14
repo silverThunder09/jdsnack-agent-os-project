@@ -63,12 +63,12 @@
 - 컴파일
 - 단위 테스트
 - `GET /api/health`
-- `POST /api/diagnose` 입력 검증
-- `stub` 모드 정상 입력 시 `501 AI_ANALYSIS_NOT_ENABLED`
-- `fixture` 모드 정상 입력 시 fixture 결과
+- `POST /api/analysis` 입력 검증
+- `fixture` 모드 정상 입력 시 JD 적합도·문장 첨삭 결과
 - 정확히 50자와 정확히 10,000자 경계값 검증
 - `resumeText` 누락, `null`, 공백 문자만 있는 입력 검증
-- `POST /api/diagnose/file` 업로드 검증과 fixture 오류 코드 검증
+- `POST /api/analysis/resume-file-check` 업로드 상태와 파일 검증 오류
+- 로그인 세션에서 제거된 개별 진단·매칭·문장 첨삭 POST 경로의 404 응답
 - 저장소 변경 시 PR CI Router의 `Verify Flyway migrations on PostgreSQL` 잡에서 실제 PostgreSQL 프로파일의 최초 migration·재적용·fixture 중복 여부를 함께 검증합니다.
 
 대표 명령 후보:
@@ -109,17 +109,13 @@ npm run build
 검증 대상:
 
 - 프론트 루트 페이지 응답
-- `/api/health` 정상 응답
-- `/api/health` 응답에 `status=UP`, `service=JDSnack`, `version=1.0.0` 포함
-- 빈 입력 요청 시 `EMPTY_RESUME`
-- 50자 미만 요청 시 `TEXT_TOO_SHORT`
-- 10,000자 초과 요청 시 `TEXT_TOO_LONG`
-- 정상 길이 텍스트 요청 시 fixture 결과
-- PDF 업로드 fixture 결과
-- DOCX 업로드 fixture 결과
-- TXT 업로드 `UNSUPPORTED_FILE_TYPE`
-- 깨진 PDF 업로드 `FILE_TEXT_EXTRACTION_FAILED`
-- fixture 없음 업로드 `FIXTURE_NOT_FOUND`
+- 프론트 프록시 경유 `/api/health` 응답에 `status=UP`, `service=JDSnack`, `version=1.0.0` 포함
+- 비로그인 세션 조회, 보호 API의 401 `AUTHENTICATION_REQUIRED`, 테스트 로그인 후 인증 세션 조회
+- 로그인 세션에서 제거된 개별 진단·매칭·문장 첨삭 POST 경로의 404 `NOT_FOUND`
+- `POST /api/analysis`에서 50자 미만 이력서 입력 시 `TEXT_TOO_SHORT`, 정상 입력 시 JD 적합도·문장 첨삭 결과 반환과 `atsScore` 미포함 확인
+- 기존 분석 이력 쓰기 요청의 410 `ANALYSIS_HISTORY_WRITE_DISABLED`
+- `POST /api/analysis/resume-file-check`에서 PDF·DOCX 파일 확인 성공 시 `READY`와 추출 글자 수 반환. 진단 fixture에 없는 DOCX도 추출에 성공하면 같은 상태를 반환합니다.
+- 파일 확인에서 TXT는 `UNSUPPORTED_FILE_TYPE`, 깨진 PDF는 `FILE_TEXT_EXTRACTION_FAILED` 반환
 
 현재 실행 기준:
 

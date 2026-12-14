@@ -352,6 +352,24 @@ class AnalysisControllerTest {
     }
 
     @Test
+    void tc08RemovedPreviewRoutesReturnNotFoundWithoutStartingAnalysis() throws Exception {
+        for (String path : List.of("/api/diagnose", "/api/match/preview", "/api/sentence/preview")) {
+            mockMvc.perform(post(path).session(session).contentType(MediaType.APPLICATION_JSON)
+                            .content(textInput(RESUME_TEXT)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        }
+        mockMvc.perform(multipart("/api/diagnose/file")
+                        .file(resumeFile(true, RESUME_TEXT))
+                        .session(session))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+
+        verifyNoInteractions(matchService, sentenceService, atsService);
+        assertThat(count("ai_usage_quota")).isZero();
+    }
+
+    @Test
     void oldClientsCannotCreateRetryOrWriteFeedback() throws Exception {
         for (String path : new String[]{HISTORY_PATH, HISTORY_PATH + "/file", HISTORY_PATH + "/old/retry",
                 HISTORY_PATH + "/old/feedback"}) {

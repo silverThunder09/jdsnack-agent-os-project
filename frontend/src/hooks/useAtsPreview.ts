@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NetworkError, previewAts } from '../services/api'
-import { validateJdText, validateJdUrl } from './useMatchPreview'
+import { validateJdText, validateJdUrl } from './useJdFetch'
 import type { AnalysisRequestOutcome, ApiErrorCode, MatchPreviewRequest, ResultState } from '../types/diagnosis'
 
 const idleState: ResultState = {
