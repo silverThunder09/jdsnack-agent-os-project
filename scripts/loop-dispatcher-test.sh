@@ -9,6 +9,7 @@ FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
 export GH_BIN="$FAKE_GH" GITHUB_REPOSITORY=fixture/repo
 export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
 export FAKE_GH_ACTOR='github-actions[bot]'
+unset JDSNACK_LOOP_SLOTS
 export JDSNACK_LOOP_NOW_EPOCH="$(date -u -d '2026-12-03T12:00:00Z' +%s)"
 export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" TEST_ROOT
 
@@ -19,11 +20,12 @@ make_repo() {
   mkdir -p "$TEST_ROOT/repo/.agent-os/standards" "$TEST_ROOT/repo/.agent-os/product" "$TEST_ROOT/repo/.agent-os/specs/current"
   if [ "$1" = active ]; then
     printf 'active_specs:\n  - .agent-os/specs/current\n' > "$TEST_ROOT/repo/.agent-os/standards/index.yml"
+    printf '{"version":1,"candidates":[{"id":"current","slug":"current","title":"Current","priority":0,"status":"active","spec_path":".agent-os/specs/current","auto_promote":true,"start_condition":{"type":"always"}}]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
   else
     printf 'active_specs: []\n' > "$TEST_ROOT/repo/.agent-os/standards/index.yml"
+    printf '{"version":1,"candidates":[]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
   fi
   printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n' > "$TEST_ROOT/repo/.agent-os/specs/current/plan.md"
-  printf '{"version":1,"candidates":[]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
 }
 
 set_state() {
@@ -284,5 +286,90 @@ set_state "$(jq -n --arg marker "<!-- jdsnack-loop-item:$untrusted_marker -->" '
 [ "$(dispatch --apply)" = 0 ] || fail 'untrusted marker must not stop an assignment'
 jq -e '.comments | map(select(.user.login == "github-actions[bot]")) | length == 1' "$FAKE_GH_STATE" >/dev/null \
   || fail 'only the trusted dispatcher can record an assignment'
+
+# TC-01 / TC-02 / TC-04: two-slot capacity and per-Spec path checks.
+make_repo active
+queue="$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
+index="$TEST_ROOT/repo/.agent-os/standards/index.yml"
+first_plan="$TEST_ROOT/repo/.agent-os/specs/current/plan.md"
+second_plan="$TEST_ROOT/repo/.agent-os/specs/second/plan.md"
+printf '%s\n' '- paths: [scripts/loop/state.json]' >> "$first_plan"
+mkdir -p "$(dirname "$second_plan")"
+cp "$first_plan" "$second_plan"
+sed -i 's@loop/state.json@loopback.sh@' "$second_plan"
+printf '  - .agent-os/specs/second\n' >> "$index"
+jq '.candidates += [.candidates[0] | .id="second" | .slug="second" | .spec_path=".agent-os/specs/second"]' "$queue" > "$queue.next"
+mv "$queue.next" "$queue"
+export JDSNACK_LOOP_SLOTS=2
+
+set_state '{}'
+[ "$(dispatch --apply)" = 0 ] || fail 'empty two-slot dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:current:T1","ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'each Spec must contribute only one ticket after list confirmation'
+[ "$(dispatch --apply)" = 0 ] || fail 'full two-slot dispatch'
+jq -e '.reason == "work_item_active" and .occupied == 2' "$TEST_ROOT/out" >/dev/null || fail 'full capacity must stop dispatch'
+
+set_state '{}'
+[ "$(JDSNACK_LOOP_SLOTS=1 dispatch --apply)" = 0 ] || fail 'explicit one-slot dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:current:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'explicit one slot must enqueue one ticket'
+jq '.issues[0].labels += ["loop:running"]' "$FAKE_GH_STATE" > "$TEST_ROOT/state.next"
+cp "$TEST_ROOT/state.next" "$TEST_ROOT/one-active"
+
+jq '.issues += [{number:20,title:"Blocked",labels:["loop:blocked"]}]' "$TEST_ROOT/one-active" > "$FAKE_GH_STATE"
+[ "$(dispatch --apply)" = 0 ] || fail 'blocked dispatch'
+jq -e '.reason == "work_item_blocked" and .issue == 20' "$TEST_ROOT/out" >/dev/null || fail 'blocked work must stop both slots'
+[ "$(JDSNACK_LOOP_SLOTS=3 dispatch --apply)" = 20 ] || fail 'invalid slot setting'
+jq -e '.reason == "invalid_loop_slots"' "$TEST_ROOT/out" >/dev/null || fail 'invalid slot setting reason'
+
+cp "$TEST_ROOT/one-active" "$FAKE_GH_STATE"
+sed -i 's@loopback.sh@loop/@' "$second_plan"
+[ "$(dispatch --apply)" = 0 ] || fail 'overlapping path dispatch'
+jq -e '.reason == "work_item_paths_overlap" and .issue == 1000 and .path == "scripts/loop/"' "$TEST_ROOT/out" >/dev/null \
+  || fail 'path collision must identify the active issue and path'
+grep -Fq 'work_item_paths_overlap' "$GITHUB_STEP_SUMMARY" || fail 'path collision must be visible in Actions summary'
+sed -i 's@loop/@loopback.sh@' "$second_plan"
+[ "$(dispatch --apply)" = 0 ] || fail 'second slot dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'dual labels on one issue must consume a single slot'
+
+for kind in issue repair; do
+  if [ "$kind" = issue ]; then
+    candidate='{"number":20,"title":"[Bug] crash","labels":["codex-auto"]}'
+  else
+    candidate='{"number":20,"title":"리뷰 반려: codex/example","labels":[]}'
+  fi
+  jq --argjson candidate "$candidate" '.branches=["codex/example"] | .issues += [$candidate]' "$TEST_ROOT/one-active" > "$FAKE_GH_STATE"
+  [ "$(dispatch --apply)" = 0 ] || fail "$kind candidate with active ticket"
+  jq -e '.reason == "work_item_paths_unknown" and .candidate_issue == 20' "$TEST_ROOT/out" >/dev/null \
+    || fail "$kind must wait for existing work to finish"
+
+  set_state "$(jq -n --argjson candidate "$candidate" '{branches:["codex/example"],issues:[$candidate]}')"
+  [ "$(dispatch --apply)" = 0 ] || fail "$kind must still dispatch alone"
+  jq -es --arg kind "$kind" 'map(select(.status == "enqueued") | .kind) == [$kind] and last.reason == "work_item_paths_unknown"' \
+    "$TEST_ROOT/out" >/dev/null || fail "existing $kind must exclude Feature candidates"
+done
+
+# TC-03: active promotion work and unpublished-to-main PRs reserve the sole promotion slot.
+make_repo active
+printf '%s\n' '- paths: [scripts/loop/state.json]' >> "$first_plan"
+set_state '{"issues":[{"number":21,"title":"[Feature] next","labels":["codex-auto"]}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'promotion beside active ticket'
+jq -es 'map(select(.status == "enqueued") | .kind) == ["ticket","spec"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'promotion should use the second slot if its scope is disjoint'
+jq 'del(.issues[] | select(.number == 1000)) | .issues[0].title="[Feature] other" | .issues[0].number=22' "$FAKE_GH_STATE" > "$TEST_ROOT/state.next"
+mv "$TEST_ROOT/state.next" "$FAKE_GH_STATE"
+# A waiting ticket with a path conflict leaves room only for another promotion, which is reserved.
+sed -i 's@scripts/loop/state.json@.agent-os/product/spec-queue.json@' "$first_plan"
+[ "$(dispatch --apply)" = 0 ] || fail 'open promotion reservation'
+jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion must prevent another promotion'
+
+make_repo none
+set_state '{"issues":[{"number":22,"title":"[Feature] other","labels":["codex-auto"]}],"pulls":[{"number":11,"head":"automation/spec-issue-21-20261215000000","state":"open"}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'pending promotion PR reservation'
+jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion PR must reserve the slot without an open work item'
+
+grep -Eq '^ *group: jdsnack-autonomous-loop$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency group'
+grep -Eq '^ *cancel-in-progress: false$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency cancellation'
 
 printf 'Loop dispatcher tests passed\n'

@@ -3,7 +3,7 @@
   "selection_policy": {
     "order": "priority_ascending_then_id",
     "when_no_eligible_candidate": "needs-human",
-    "one_active_spec": true
+    "max_active_specs": 2
   },
   "candidates": [
     {

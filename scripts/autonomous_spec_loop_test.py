@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,9 +27,11 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         queue = {
             "version": 1,
             "candidates": [
+                self.active_candidate("current"),
                 {
                     "id": "next-feature",
                     "slug": "next-feature",
+                    "title": "Next feature",
                     "priority": 1,
                     "status": "candidate",
                     "auto_promote": True,
@@ -37,6 +40,7 @@ class AutonomousSpecLoopTest(unittest.TestCase):
                 {
                     "id": "later-feature",
                     "slug": "later-feature",
+                    "title": "Later feature",
                     "priority": 2,
                     "status": "candidate",
                     "auto_promote": True,
@@ -51,11 +55,33 @@ class AutonomousSpecLoopTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp)
 
+    @staticmethod
+    def active_candidate(slug):
+        return {"id": slug, "slug": slug, "title": slug, "priority": 0, "status": "active",
+                "auto_promote": True, "start_condition": {"type": "always"},
+                "spec_path": f".agent-os/specs/{slug}"}
+
+    def set_active(self, *slugs):
+        index = "active_specs:\n" + "".join(f"  - .agent-os/specs/{slug}\n" for slug in slugs)
+        (self.temp / ".agent-os/standards/index.yml").write_text(index, encoding="utf-8")
+        queue_path = self.temp / ".agent-os/product/spec-queue.json"
+        queue = json.loads(queue_path.read_text(encoding="utf-8"))
+        queue["candidates"] = [item for item in queue["candidates"]
+                               if item["status"] != "active" and item["id"] not in slugs]
+        queue["candidates"].extend(self.active_candidate(slug) for slug in slugs)
+        queue_path.write_text(json.dumps(queue), encoding="utf-8")
+
+    def set_plan(self, slug, tickets):
+        spec = self.temp / ".agent-os/specs" / slug
+        spec.mkdir(parents=True, exist_ok=True)
+        (spec / "plan.md").write_text(f"# Plan\n- 구현 상태: `active`\n\n{tickets}", encoding="utf-8")
+
     def run_engine(self, *args):
         return subprocess.run(
-            ["python3", str(ENGINE), *args, "--repo", str(self.temp)],
+            [sys.executable, str(ENGINE), *args, "--repo", str(self.temp)],
             check=False,
             text=True,
+            encoding="utf-8",
             capture_output=True,
         )
 
@@ -88,20 +114,10 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         self.assertEqual(payload["candidate"]["id"], "next-feature")
 
     def test_activated_spec_dispatches_first_ticket(self):
-        (self.temp / ".agent-os/standards/index.yml").write_text(
-            "active_specs:\n  - .agent-os/specs/next-feature\n", encoding="utf-8"
-        )
-        (self.temp / ".agent-os/specs/next-feature").mkdir()
-        (self.temp / ".agent-os/specs/next-feature/plan.md").write_text(
-            "# Plan\n- 구현 상태: `in_progress`\n\n"
+        self.set_active("next-feature")
+        self.set_plan("next-feature",
             "### T1. First vertical slice\n- 상태: `ready`\n\n"
-            "### T2. Follow-up\n- 상태: `pending`\n",
-            encoding="utf-8",
-        )
-        queue = json.loads((self.temp / ".agent-os/product/spec-queue.json").read_text())
-        queue["candidates"][0]["status"] = "active"
-        (self.temp / ".agent-os/product/spec-queue.json").write_text(
-            json.dumps(queue), encoding="utf-8"
+            "### T2. Follow-up\n- 상태: `pending`\n"
         )
 
         result = self.run_engine("decide", "--event", "push", "--event-key", "merge:next")
@@ -109,6 +125,66 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         self.assertEqual(payload["status"], "dispatch_codex")
         self.assertEqual(payload["spec_slug"], "next-feature")
         self.assertEqual(payload["ticket_id"], "T1")
+
+    def test_tc02_ready_tickets_and_dependencies_are_evaluated_per_spec(self):
+        self.set_active("current", "second")
+        self.set_plan("second", "### T1. Second first\n- 상태: `ready`\n- paths: [scripts/second/]\n")
+        first = "### T1. First\n- 상태: `{status}`\n- paths: [scripts/first/]\n"
+        followup = "### T2. Follow-up\n- 상태: `{status}`\n- 의존성은 T1입니다.\n"
+        occupied = json.dumps([{"issue": 8, "kind": "ticket", "spec_slug": "current", "paths": ["scripts/first/"]}])
+        self.set_plan("current", first.format(status="ready") + followup.format(status="pending"))
+        result = self.run_engine("decide", "--slots", "2", "--occupied", occupied)
+        self.assertEqual(json.loads(result.stdout)["spec_slug"], "second")
+        self.set_plan("current", first.format(status="pending") + followup.format(status="ready"))
+        self.assertEqual(json.loads(self.run_engine("decide", "--slots", "2").stdout)["spec_slug"], "second")
+        self.set_plan("current", first.format(status="completed") + followup.format(status="pending"))
+        self.assertEqual(json.loads(self.run_engine("decide", "--slots", "2").stdout)["spec_slug"], "second")
+        self.set_plan("current", first.format(status="completed") + followup.format(status="ready"))
+        self.assertEqual(json.loads(self.run_engine("decide", "--slots", "2").stdout)["ticket_id"], "T2")
+
+    def test_tc02_third_index_entry_and_third_queue_candidate_fail(self):
+        self.set_active("current", "second", "third")
+        queue_path = self.temp / ".agent-os/product/spec-queue.json"
+        queue = json.loads(queue_path.read_text(encoding="utf-8"))
+        result = self.run_engine("decide", "--slots", "2")
+        self.assertEqual(result.returncode, 20)
+        self.assertIn("more than two active candidates", result.stdout)
+        queue["candidates"].pop()
+        queue_path.write_text(json.dumps(queue), encoding="utf-8")
+        result = self.run_engine("validate")
+        self.assertEqual(result.returncode, 20)
+        self.assertIn("invalid active spec list", result.stdout)
+
+    def test_tc03_promotion_checks_capacity_and_running_promotion(self):
+        self.set_plan("current", "### T1. First\n- 상태: `ready`\n- paths: [scripts/first/]\n")
+        self.assertEqual(self.run_engine("ingest-issue", "--issue-number", "89", "--issue-title", "Feature").returncode, 0)
+        current = {"issue": 8, "kind": "ticket", "spec_slug": "current", "paths": ["scripts/first/"]}
+        result = self.run_engine("decide", "--slots", "2", "--occupied", json.dumps([current]))
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "promote_spec")
+        self.assertIn(".agent-os/specs/issue-89/", payload["paths"])
+        self.assertNotIn(".agent-os/specs/current/", payload["paths"])
+        current["paths"] = [".agent-os/product/spec-queue.json"]
+        result = self.run_engine("decide", "--slots", "2", "--occupied", json.dumps([current]))
+        self.assertEqual(json.loads(result.stdout)["reason"], "work_item_paths_overlap")
+        result = self.run_engine("decide", "--slots", "2", "--exclude-spec", "current",
+                                 "--occupied", '[{"issue":9,"kind":"spec"}]')
+        self.assertEqual(json.loads(result.stdout)["reason"], "spec_promotion_in_progress")
+
+    def test_tc04_paths_compare_by_component_and_malformed_paths_are_unknown(self):
+        self.set_active("current", "second")
+        self.set_plan("current", "### T1. First\n- 상태: `ready`\n- paths: [scripts/loop/state.json]\n")
+        occupied = '[{"issue":8,"kind":"ticket","spec_slug":"current","paths":["scripts/loop/state.json"]}]'
+        cases = [("[scripts/loop/]", "work_item_paths_overlap"),
+                 ("[scripts/loop/state.json]", "work_item_paths_overlap"),
+                 ("[scripts/loopback.sh]", "active_spec_has_ready_ticket"),
+                 ("[../state.json]", "work_item_paths_unknown"), ("[]", "work_item_paths_unknown"),
+                 ("", "work_item_paths_unknown")]
+        for paths, reason in cases:
+            with self.subTest(paths=paths):
+                self.set_plan("second", f"### T1. First\n- 상태: `ready`\n- paths: {paths}\n")
+                result = self.run_engine("decide", "--slots", "2", "--occupied", occupied)
+                self.assertEqual(json.loads(result.stdout)["reason"], reason)
 
     def test_in_flight_claim_is_cleared_after_record(self):
         claimed = self.run_engine(
@@ -127,9 +203,10 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         for candidate in queue["candidates"]:
             candidate["status"] = "completed"
         queue["candidates"].append(
-            {"id": "export", "slug": "export", "priority": 3, "status": "completed",
+            {"id": "export", "slug": "export", "title": "Export", "priority": 3, "status": "completed",
              "auto_promote": True, "source_issue": "88", "start_condition": {"type": "issue"}}
         )
+        (self.temp / ".agent-os/standards/index.yml").write_text("active_specs: []\n", encoding="utf-8")
         (self.temp / ".agent-os/product/spec-queue.json").write_text(json.dumps(queue), encoding="utf-8")
         ingested = self.run_engine("ingest-issue", "--issue-number", "88", "--issue-title", "[Feature] export")
         self.assertEqual(ingested.returncode, 0, ingested.stderr)

@@ -65,8 +65,9 @@ flowchart LR
   Frontend --> UiTests["Vitest + Playwright"]
 
   MainPush["main push / product Issue"] --> Dispatcher["autonomous-loop.yml\nloop-dispatcher.sh (Actions, 5 min)"]
-  Dispatcher --> Queue["spec-queue.json + codex-auto Issues\npriority + start condition"]
-  Dispatcher --> Item["loop:queued Issue"]
+  Dispatcher --> Queue["spec-queue.json + codex-auto Issues\n활성 Spec별 준비 티켓과 승격 후보"]
+  Dispatcher --> DispatchGuard["슬롯 정원·차단·경로 겹침 확인"]
+  DispatchGuard --> Item["loop:queued Issue\n목록 반영 뒤 다음 배정 평가"]
   Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
   Worker --> Admission["신규 배정 차단 확인\n슬롯·이슈 소유권 획득"]
   Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]
@@ -113,4 +114,4 @@ flowchart LR
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
 - 에이전트가 보낸 공고는 사용자별 추천함에만 저장합니다. 키 원문은 발급 시 한 번만 보여 주고 해시만 저장하며, 인입 링크를 서버가 열지 않습니다. [추천함 API 계약](agent-inbox-api-spec.md) · [추천함 UI 계약](agent-inbox-ui-spec.md)
-- Spec 자동화는 `spec-queue.json`을 유일한 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨우고, 디스패처는 한 번에 하나의 `loop:queued` 작업 항목만 만듭니다. Codex 실행(Spec 승격·티켓·버그)은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.
+- Spec 자동화는 `spec-queue.json`을 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨웁니다. 디스패처는 활성 Spec별 준비 티켓을 평가하고 슬롯과 예상 변경 경로가 허용하는 범위에서 항목을 배정합니다. Codex 실행은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.

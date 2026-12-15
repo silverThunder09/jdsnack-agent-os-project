@@ -21,7 +21,8 @@ cat > "$TEST_ROOT/.agent-os/specs/current/plan.md" <<'EOF'
 ### T1. First
 - 상태: `completed`
 EOF
-cp "$ROOT_DIR/.agent-os/product/spec-queue.json" "$TEST_ROOT/.agent-os/product/spec-queue.json"
+current_candidate='{"id":"current","slug":"current","title":"Current","priority":0,"status":"active","spec_path":".agent-os/specs/current","auto_promote":true,"start_condition":{"type":"always"}}'
+printf '{"version":1,"candidates":[%s]}\n' "$current_candidate" > "$TEST_ROOT/.agent-os/product/spec-queue.json"
 
 mkdir -p "$TEST_ROOT/bin"
 cat > "$TEST_ROOT/bin/python3" <<'EOF'
@@ -84,6 +85,7 @@ rm "$TEST_ROOT/.agent-os/runtime/autonomous-loop-state.json"
 
 # An unfinished active Feature with no ready ticket remains blocked.
 printf 'active_specs:\n  - .agent-os/specs/current\n' > "$TEST_ROOT/.agent-os/standards/index.yml"
+printf '{"version":1,"candidates":[%s]}\n' "$current_candidate" > "$TEST_ROOT/.agent-os/product/spec-queue.json"
 cp "$TEST_ROOT/.agent-os/specs/current/plan.md" "$TEST_ROOT/completed-plan.md"
 sed 's/구현 상태: `completed`/구현 상태: `in-progress`/' \
   "$TEST_ROOT/completed-plan.md" > "$TEST_ROOT/.agent-os/specs/current/plan.md"
@@ -99,11 +101,11 @@ test ! -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
 cp "$TEST_ROOT/completed-plan.md" "$TEST_ROOT/.agent-os/specs/current/plan.md"
 
 # Replace the production queue with a minimal deterministic fixture.
-python3 - "$TEST_ROOT/.agent-os/product/spec-queue.json" <<'PY'
+python3 - "$TEST_ROOT/.agent-os/product/spec-queue.json" "$current_candidate" <<'PY'
 import json
 import sys
 path = sys.argv[1]
-json.dump({"version": 1, "candidates": [{
+json.dump({"version": 1, "candidates": [json.loads(sys.argv[2]), {
   "id": "next-feature", "slug": "next-feature", "title": "Next Feature",
   "priority": 1, "status": "candidate", "auto_promote": True,
   "start_condition": {"type": "feature_completed", "feature": "current"}
@@ -161,7 +163,7 @@ git -C "$runner_repo" config user.email test@example.com
 mkdir -p "$runner_repo/.agent-os/standards" "$runner_repo/.agent-os/product" \
   "$runner_repo/.agent-os/specs/current" "$runner_repo/scripts"
 printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/standards/index.yml"
-printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
+printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 상태: `pending`\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
 cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
@@ -629,18 +631,24 @@ grep -Fq 'integrated backend tests passed' "$TEST_ROOT/bug-output"
 git --git-dir="$runner_remote" merge-base --is-ancestor main codex/issue-349
 test "$(git --git-dir="$runner_remote" show codex/issue-349:backend/receipt.txt)" = 'draft to recover'
 
-# Execute promotion with a local Git remote and pass its actual PR metadata to the CI contract.
+# TC-03: promote beside an unfinished spec and archive only the completed spec.
 mkdir -p "$runner_repo/.agent-os/archive/specs"
+mkdir -p "$runner_repo/.agent-os/specs/finished"
+cp "$TEST_ROOT/completed-plan.md" "$runner_repo/.agent-os/specs/finished/plan.md"
+printf '  - .agent-os/specs/finished\n' >> "$runner_repo/.agent-os/standards/index.yml"
+queue="$runner_repo/.agent-os/product/spec-queue.json"
+jq '.candidates += [.candidates[0] | .id="finished" | .slug="finished" | .spec_path=".agent-os/specs/finished"]' "$queue" > "$queue.next"
+mv "$queue.next" "$queue"
 touch "$runner_repo/.agent-os/archive/specs/.gitkeep" "$runner_repo/.agent-os/product/roadmap.md" \
   "$runner_repo/.agent-os/product/spec-backlog.md"
 cp "$ROOT_DIR/scripts/autonomous_spec_loop.py" "$runner_repo/scripts/"
 printf 'print("fixture documentation check passed")\n' > "$runner_repo/scripts/check-ai-readiness.py"
-git -C "$runner_repo" add .agent-os/archive .agent-os/product scripts
+git -C "$runner_repo" add .agent-os scripts
 git -C "$runner_repo" commit -qm 'promotion fixture setup'
 git -C "$runner_repo" push -q origin main
 
 cat > "$TEST_ROOT/promotion.json" <<'EOF'
-{"status":"promote_spec","candidate":{"id":"issue-304","slug":"issue-304","title":"[Feature] Export analysis report","source_issue":304}}
+{"status":"promote_spec","spec_slots":2,"candidate":{"id":"issue-304","slug":"issue-304","title":"[Feature] Export analysis report","source_issue":304}}
 EOF
 cat > "$TEST_ROOT/bin/spec-planner-fixture" <<'EOF'
 #!/usr/bin/env bash
@@ -648,7 +656,14 @@ set -eu
 cd "$3"
 mkdir -p .agent-os/specs/issue-304
 printf '# Requirements\n' > .agent-os/specs/issue-304/requirements.md
-printf 'active_specs:\n  - .agent-os/specs/issue-304\n' > .agent-os/standards/index.yml
+printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- paths: [.agent-os/specs/issue-304/]\n' > .agent-os/specs/issue-304/plan.md
+printf 'active_specs:\n  - .agent-os/specs/current\n  - .agent-os/specs/issue-304\n' > .agent-os/standards/index.yml
+mv .agent-os/specs/finished .agent-os/archive/specs/finished
+queue=.agent-os/product/spec-queue.json
+jq '(.candidates[] | select(.id == "finished")) |= (.status="completed" | .spec_path=".agent-os/archive/specs/finished")
+  | .candidates += [{id:"issue-304",slug:"issue-304",title:"Export analysis report",priority:0,status:"active",
+      spec_path:".agent-os/specs/issue-304",auto_promote:true,source_issue:304,start_condition:{type:"issue"}}]' "$queue" > "$queue.next"
+mv "$queue.next" "$queue"
 mkdir -p .agent-os/adr
 printf '# ADR link moved to archive\n' > .agent-os/adr/adr-001-fixture.md
 EOF
@@ -705,5 +720,37 @@ test "$(git --git-dir="$runner_remote" log -1 --format=%s "$(cat "$TEST_ROOT/pro
 diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/promotion-meta/body")
 # Harness doc link fixes made while archiving must ship with the promotion.
 git --git-dir="$runner_remote" cat-file -e "$(cat "$TEST_ROOT/promotion-meta/branch"):.agent-os/adr/adr-001-fixture.md"
+promoted_branch="$(cat "$TEST_ROOT/promotion-meta/branch")"
+git --git-dir="$runner_remote" diff --exit-code "main...$promoted_branch" -- .agent-os/specs/current
+git --git-dir="$runner_remote" cat-file -e "$promoted_branch:.agent-os/archive/specs/finished/plan.md"
+git --git-dir="$runner_remote" show "$promoted_branch:.agent-os/product/spec-queue.json" |
+  jq -e '[.candidates[] | select(.status == "active") | .id] == ["current","issue-304"]' >/dev/null
+
+# TC-07: the document harness visits every active Spec and rejects a third.
+harness_repo="$TEST_ROOT/harness"
+mkdir -p "$harness_repo/scripts" "$harness_repo/.agent-os/standards" "$harness_repo/.agent-os/product" "$harness_repo/.agent-os/specs"
+cp "$ROOT_DIR/scripts/docs-harness.sh" "$harness_repo/scripts/"
+touch "$harness_repo/.agent-os/product/spec-backlog.md"
+index="$harness_repo/.agent-os/standards/index.yml"
+for slug in first second; do
+  cp -R "$ROOT_DIR/.agent-os/specs/2026-12-15-issue-470" "$harness_repo/.agent-os/specs/$slug"
+done
+harness() { bash "$harness_repo/scripts/docs-harness.sh" --specs-only; }
+printf 'active_specs:\n  - .agent-os/specs/first\n' > "$index"
+harness
+printf '  - .agent-os/specs/second\n' >> "$index"
+harness
+printf '  - .agent-os/specs/third\n' >> "$index"
+if harness > "$TEST_ROOT/harness-out" 2>&1; then exit 1; fi
+grep -Fq 'At most two active specs' "$TEST_ROOT/harness-out"
+sed -i '$d' "$index"
+second_spec="$harness_repo/.agent-os/specs/second"
+mv "$second_spec/ui-spec.md" "$TEST_ROOT/saved-ui.md"
+if harness > "$TEST_ROOT/harness-out" 2>&1; then exit 1; fi
+grep -Fq 'second/ui-spec.md' "$TEST_ROOT/harness-out"
+mv "$TEST_ROOT/saved-ui.md" "$second_spec/ui-spec.md"
+sed -i '/^| REQ-06 /d' "$second_spec/traceability.md"
+if harness > "$TEST_ROOT/harness-out" 2>&1; then exit 1; fi
+grep -Fq 'REQ-06' "$TEST_ROOT/harness-out"
 
 printf 'Autonomous Spec loop tests passed\n'

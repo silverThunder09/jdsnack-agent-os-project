@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "shellcheck": "^4.1.0"
+  },
+  "_npx": {
+    "packages": [
+      "shellcheck"
+    ]
+  }
+}

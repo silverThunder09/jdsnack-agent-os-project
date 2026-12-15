@@ -27,6 +27,15 @@ class ActiveSpec:
     slug: str
     complete: bool
     next_ticket: str | None
+    paths: list[str]
+
+
+MAX_ACTIVE_SPECS = 2
+PROMOTION_PATHS = [
+    ".agent-os/standards/index.yml",
+    ".agent-os/product/spec-queue.json",
+    ".agent-os/product/spec-backlog.md",
+]
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -60,26 +69,86 @@ def parse_active_specs(index_path: Path) -> list[str]:
     return specs
 
 
-def parse_plan(spec_path: Path) -> ActiveSpec:
+def valid_paths(repo: Path, paths: Any) -> list[str]:
+    if not isinstance(paths, list) or not paths:
+        return []
+    for path in paths:
+        if not isinstance(path, str) or re.search(r'[\\:*?"<>|\[\]\x00-\x1f]', path):
+            return []
+        name = path.removesuffix("/")
+        if any(part in ("", ".", "..") or part != part.strip() for part in name.split("/")):
+            return []
+        try:
+            if (repo / name).resolve() != repo / name:
+                return []
+        except (OSError, RuntimeError):
+            return []
+    return paths
+
+
+def ticket_paths(repo: Path, section: str) -> list[str]:
+    lines = re.findall(r"^- paths:[ \t]*(.*)$", section, re.MULTILINE)
+    paths = re.fullmatch(r"\[(.*)\]", lines[0].strip()) if len(lines) == 1 else None
+    return valid_paths(repo, [entry.strip() for entry in paths[1].split(",")] if paths else [])
+
+
+def parse_plan(repo: Path, path: str) -> ActiveSpec:
+    spec_path = repo / path
     plan_path = spec_path / "plan.md"
     if not plan_path.exists():
         raise LoopError(f"active spec has no plan.md: {spec_path}")
     text = plan_path.read_text(encoding="utf-8")
     slug = spec_path.name
     feature_complete = bool(re.search(r"구현 상태:\s*`completed`", text))
-    ticket_statuses = re.findall(r"- 상태:\s*`([^`]+)`", text)
-    if not ticket_statuses:
-        raise LoopError(f"plan has no ticket statuses: {plan_path}")
-    complete = feature_complete and all(status == "completed" for status in ticket_statuses)
-    next_ticket: str | None = None
-    sections = re.split(r"(?=^###\s+T\d+\.)", text, flags=re.MULTILINE)
-    for section in sections:
-        heading = re.search(r"^###\s+(T\d+)\.", section, flags=re.MULTILINE)
-        status = re.search(r"- 상태:\s*`([^`]+)`", section)
-        if heading and status and status.group(1) != "completed":
-            next_ticket = heading.group(1)
+    tickets = {}
+    for section in re.split(r"(?=^###\s+T\d+\.)", text, flags=re.MULTILINE)[1:]:
+        ticket = re.match(r"###\s+(T\d+)\.", section)[1]
+        status = re.search(r"^- 상태:[ \t]*`([^`]+)`", section, re.MULTILINE)
+        if status is None or ticket in tickets:
+            raise LoopError(f"missing status or duplicate ticket {ticket}: {plan_path}")
+        tickets[ticket] = (status[1], section)
+    if not tickets:
+        raise LoopError(f"plan has no tickets: {plan_path}")
+    completed = {ticket for ticket, (status, _) in tickets.items() if status == "completed"}
+    for ticket, (status, section) in tickets.items():
+        if status == "completed":
+            continue
+        dependency = re.search(r"^- 의존성[^\n]*", section, re.MULTILINE)
+        required = set(re.findall(r"\bT\d+", dependency[0])) if dependency else set()
+        if status != "ready" or not required.issubset(completed):
             break
-    return ActiveSpec(str(spec_path), slug, complete, next_ticket)
+        return ActiveSpec(str(spec_path), slug, False, ticket, ticket_paths(repo, section))
+    return ActiveSpec(str(spec_path), slug, feature_complete and len(completed) == len(tickets), None, [])
+
+
+def active_specs(repo: Path, queue: dict[str, Any]) -> list[ActiveSpec]:
+    validate_queue(queue)
+    paths = parse_active_specs(repo / ".agent-os/standards/index.yml")
+    if len(paths) > MAX_ACTIVE_SPECS or len(paths) != len(set(paths)):
+        raise LoopError(f"invalid active spec list: {paths}")
+    active_queue = [item.get("spec_path") for item in queue["candidates"] if item["status"] == "active"]
+    if set(paths) != set(active_queue) or len(paths) != len(active_queue):
+        raise LoopError("active spec index and queue do not match")
+    if any(not valid_paths(repo, [path]) or not re.fullmatch(r"\.agent-os/specs/[^/]+", path) for path in paths):
+        raise LoopError(f"invalid active spec path: {paths}")
+    return [parse_plan(repo, path) for path in paths]
+
+
+def path_conflict(repo: Path, paths: list[str], occupied: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for item in occupied:
+        other = item.get("paths", [])
+        if not paths or not valid_paths(repo, other):
+            return {"reason": "work_item_paths_unknown", "issue": item["issue"]}
+        for path in paths:
+            left = path.casefold()
+            for other_path in other:
+                right = other_path.casefold()
+                if (left.rstrip("/") == right.rstrip("/") or
+                        (left.endswith("/") and right.startswith(left)) or
+                        (right.endswith("/") and left.startswith(right))):
+                    return {"reason": "work_item_paths_overlap", "issue": item["issue"],
+                            "path": path, "active_path": other_path}
+    return None
 
 
 def load_state(path: Path) -> dict[str, Any]:
@@ -131,8 +200,62 @@ def choose_candidate(
     return eligible[0] if eligible else None
 
 
-def decision(repo: Path, event: str, event_key: str, signals: set[str]) -> dict[str, Any]:
-    index_path = repo / ".agent-os/standards/index.yml"
+def promotion_scope(repo: Path, specs: list[ActiveSpec], candidate: dict[str, Any], slots: int) -> dict[str, Any]:
+    slug = candidate.get("slug", "")
+    target = candidate.get("spec_path") or f".agent-os/specs/{slug}"
+    if not valid_paths(repo, [target]) or not re.fullmatch(r"\.agent-os/specs/[^/]+", target):
+        raise LoopError(f"invalid promotion path: {target}")
+    archived = next((spec for spec in specs if spec.complete), None)
+    archive_source = Path(archived.path).relative_to(repo).as_posix() if archived else None
+    archive_target = f".agent-os/archive/specs/{archived.slug}" if archived else None
+    preserved = [Path(spec.path).relative_to(repo).as_posix() for spec in specs if spec != archived]
+    unfinished = sum(not spec.complete for spec in specs)
+    if (unfinished >= slots or len(preserved) >= MAX_ACTIVE_SPECS or
+            (repo / target).exists() or (archive_target and (repo / archive_target).exists())):
+        raise LoopError("promotion has no available active spec path")
+    paths = [*PROMOTION_PATHS, f"{target}/"]
+    if archived:
+        paths.extend([f"{archive_source}/", f"{archive_target}/"])
+    return {"target": target, "archive_source": archive_source, "archive_target": archive_target,
+            "preserved": preserved, "paths": valid_paths(repo, paths)}
+
+
+def validate_promotion(repo: Path, promotion: dict[str, Any]) -> None:
+    queue = load_json(repo / ".agent-os/product/spec-queue.json")
+    specs = active_specs(repo, queue)
+    paths = [Path(spec.path).relative_to(repo).as_posix() for spec in specs]
+    if set(paths) != set([*promotion["preserved"], promotion["target"]]):
+        raise LoopError("promotion changed unrelated active specs")
+    if promotion["archive_source"] and ((repo / promotion["archive_source"]).exists() or
+                                       not (repo / promotion["archive_target"] / "plan.md").is_file()):
+        raise LoopError("completed spec was not archived")
+    before = {item["id"]: item for item in promotion["candidates"]}
+    after = {item["id"]: item for item in queue["candidates"]}
+    candidate_id = promotion["candidate_id"]
+    new_active = after.pop(candidate_id, {})
+    if new_active.get("status") != "active" or new_active.get("spec_path") != promotion["target"]:
+        raise LoopError("promotion did not activate the selected candidate")
+    if (new_active.get("slug") != promotion["candidate_slug"] or
+            str(new_active.get("source_issue")) != str(promotion["source_issue"])):
+        raise LoopError("promotion changed the selected candidate identity")
+    before.pop(candidate_id, None)
+    for item in before.values():
+        if item.get("spec_path") == promotion["archive_source"] and item["status"] == "active":
+            item.update(status="completed", spec_path=promotion["archive_target"])
+    if before != after:
+        raise LoopError("promotion changed unrelated queue candidates")
+    plan = (repo / promotion["target"] / "plan.md").read_text(encoding="utf-8")
+    tickets = re.split(r"(?=^###\s+T\d+\.)", plan, flags=re.MULTILINE)[1:]
+    if not re.match(r"###\s+T1\.", tickets[0]) or not re.search(r"^- 상태:[ \t]*`ready`", tickets[0], re.MULTILINE):
+        raise LoopError("promoted spec must start with a ready T1")
+    if any(not ticket_paths(repo, ticket) for ticket in tickets):
+        raise LoopError("promoted spec tickets must declare valid paths")
+    if any(not re.search(r"^- 상태:[ \t]*`pending`", ticket, re.MULTILINE) for ticket in tickets[1:]):
+        raise LoopError("promoted spec follow-up tickets must be pending")
+
+
+def decision(repo: Path, event: str, event_key: str, signals: set[str], slots: int,
+             occupied: list[dict[str, Any]], excluded_specs: set[str]) -> dict[str, Any]:
     queue_path = repo / ".agent-os/product/spec-queue.json"
     state_path = repo / ".agent-os/runtime/autonomous-loop-state.json"
     queue = load_json(queue_path)
@@ -141,9 +264,7 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str]) -> dict[
     if event_key and event_key in set(state.get("processed_events", [])):
         return {"status": "no_action", "reason": "duplicate_event", "event_key": event_key}
 
-    active_paths = parse_active_specs(index_path)
-    if len(active_paths) > 1:
-        raise LoopError(f"more than one active spec: {active_paths}")
+    specs = active_specs(repo, queue)
 
     completed = {
         str(candidate.get("id"))
@@ -153,31 +274,33 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str]) -> dict[
     completed.update(state.get("completed_features", []))
     signals = set(signals) | set(state.get("signals", []))
 
-    if active_paths:
-        active = parse_plan(repo / active_paths[0])
-        if not active.complete:
-            if active.next_ticket:
-                return {
-                    "status": "dispatch_codex",
-                    "reason": "active_spec_has_ready_ticket",
-                    "event": event,
-                    "event_key": event_key,
-                    "spec_path": active.path,
-                    "spec_slug": active.slug,
-                    "ticket_id": active.next_ticket,
-                }
-            return {
-                "status": "needs_human",
-                "reason": "active_spec_has_no_ready_ticket",
-                "event": event,
-                "event_key": event_key,
-                "spec_path": active.path,
-            }
+    waiting = None
+    unfinished = [spec for spec in specs if not spec.complete]
+    for active in unfinished:
+        if active.slug in excluded_specs:
+            waiting = waiting or {"status": "no_action", "reason": "active_spec_ticket_unavailable"}
+            continue
+        same_spec = next((item for item in occupied if item.get("spec_slug") == active.slug), None)
+        if same_spec:
+            waiting = waiting or {"status": "no_action", "reason": "spec_ticket_in_progress", "issue": same_spec["issue"]}
+            continue
+        if active.next_ticket:
+            conflict = path_conflict(repo, active.paths, occupied)
+            if conflict:
+                waiting = {"status": "no_action", **conflict}
+                continue
+            return {"status": "dispatch_codex", "reason": "active_spec_has_ready_ticket", "event": event,
+                    "event_key": event_key, "spec_path": active.path, "spec_slug": active.slug,
+                    "ticket_id": active.next_ticket, "paths": active.paths}
+        waiting = waiting or {"status": "needs_human", "reason": "active_spec_has_no_ready_ticket",
+                              "spec_path": active.path}
 
-        completed.add(active.slug)
-        for candidate_item in queue.get("candidates", []):
-            if candidate_item.get("slug") == active.slug:
-                completed.add(str(candidate_item.get("id")))
+    if len(unfinished) >= slots:
+        return {**waiting, "event": event, "event_key": event_key}
+    for active in specs:
+        if active.complete:
+            completed.add(active.slug)
+            completed.update(item["id"] for item in queue["candidates"] if item["slug"] == active.slug)
 
     issue_candidates = state.get("issue_candidates", [])
     if not isinstance(issue_candidates, list):
@@ -196,14 +319,27 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str]) -> dict[
     ]
     candidate = choose_candidate(queue, completed, signals, issue_candidates)
     if candidate:
+        promotion_item = next((item for item in occupied if item.get("kind") == "spec"), None)
+        if promotion_item:
+            return {"status": "no_action", "reason": "spec_promotion_in_progress", "issue": promotion_item["issue"]}
+        scope = promotion_scope(repo, specs, candidate, slots)
+        conflict = path_conflict(repo, scope["paths"], occupied)
+        if conflict:
+            return {"status": "no_action", **conflict}
         return {
             "status": "promote_spec",
-            "reason": "completed_feature_has_eligible_candidate" if active_paths else "no_active_spec_has_eligible_candidate",
+            "reason": "active_spec_slot_has_eligible_candidate" if unfinished else (
+                "completed_feature_has_eligible_candidate" if specs else "no_active_spec_has_eligible_candidate"),
             "event": event,
             "event_key": event_key,
             "candidate": candidate,
             "completed_features": sorted(completed),
+            "spec_slots": slots,
+            "paths": scope["paths"],
         }
+
+    if waiting:
+        return {**waiting, "event": event, "event_key": event_key}
 
     remaining = [c for c in queue.get("candidates", []) if c.get("status") == "candidate"]
     remaining.extend(c for c in issue_candidates if c.get("status") == "candidate")
@@ -300,14 +436,15 @@ def validate_queue(queue: dict[str, Any]) -> int:
             raise LoopError(f"candidate {candidate['id']} has invalid start_condition")
         if candidate["status"] == "active":
             active.append(candidate)
-    if len(active) > 1:
-        raise LoopError("spec queue contains more than one active candidate")
+    if len(active) > MAX_ACTIVE_SPECS:
+        raise LoopError("spec queue contains more than two active candidates")
     return len(candidates)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["decide", "record", "validate", "ingest-issue", "claim"])
+    parser.add_argument("command", choices=["decide", "record", "validate", "ingest-issue", "claim",
+                                            "promotion-plan", "validate-promotion"])
     parser.add_argument("--repo", default=".")
     parser.add_argument("--event", default="manual")
     parser.add_argument("--event-key", default="")
@@ -318,13 +455,32 @@ def main() -> int:
     parser.add_argument("--issue-title")
     parser.add_argument("--status")
     parser.add_argument("--branch")
+    parser.add_argument("--slots", type=int, choices=[1, 2], default=1)
+    parser.add_argument("--occupied", default="[]")
+    parser.add_argument("--exclude-spec", action="append", default=[])
+    parser.add_argument("--promotion")
     args = parser.parse_args()
     repo = Path(args.repo).resolve()
     try:
         if args.command == "validate":
             queue = load_json(repo / ".agent-os/product/spec-queue.json")
-            candidate_count = validate_queue(queue)
-            print(json.dumps({"status": "valid", "candidate_count": candidate_count}, ensure_ascii=False))
+            active_specs(repo, queue)
+            print(json.dumps({"status": "valid", "candidate_count": len(queue["candidates"])}))
+            return 0
+        if args.command == "promotion-plan":
+            queue = load_json(repo / ".agent-os/product/spec-queue.json")
+            candidate = json.loads(args.promotion)
+            specs = active_specs(repo, queue)
+            existing = next((item for item in queue["candidates"] if item["id"] == candidate["id"]), None)
+            if existing is not None and existing["status"] != "candidate":
+                raise LoopError("promotion candidate is no longer available")
+            selected = existing or candidate
+            scope = promotion_scope(repo, specs, selected, args.slots)
+            print(json.dumps({**scope, "candidate_id": selected["id"], "candidate_slug": selected["slug"],
+                              "source_issue": selected.get("source_issue"), "candidates": queue["candidates"]}))
+            return 0
+        if args.command == "validate-promotion":
+            validate_promotion(repo, json.loads(args.promotion))
             return 0
         if args.command == "ingest-issue":
             if not args.issue_number or not args.issue_title:
@@ -348,7 +504,8 @@ def main() -> int:
             )
             print(json.dumps({"status": "recorded", "event_key": args.event_key}, ensure_ascii=False))
             return 0
-        print(json.dumps(decision(repo, args.event, args.event_key, set(args.signal)), ensure_ascii=False, indent=2))
+        print(json.dumps(decision(repo, args.event, args.event_key, set(args.signal), args.slots,
+                                  json.loads(args.occupied), set(args.exclude_spec)), ensure_ascii=False, indent=2))
         return 0
     except LoopError as exc:
         print(json.dumps({"status": "needs_human", "reason": "invalid_loop_state", "details": str(exc)}, ensure_ascii=False))

@@ -6,20 +6,17 @@ cd "$ROOT_DIR"
 
 specs="$(awk '/^active_specs:/ { active=1; next } /^[^[:space:]]/ { active=0 } active && /^[[:space:]]+- / { sub(/^[[:space:]]*- /, ""); print }' .agent-os/standards/index.yml)"
 active_count="$(printf '%s\n' "$specs" | sed '/^$/d' | wc -l | tr -d ' ')"
-test "$active_count" -le 1 || { echo "At most one active spec is allowed; found $active_count"; exit 1; }
+test "$active_count" -le 2 || { echo "At most two active specs are allowed; found $active_count"; exit 1; }
 test -f .agent-os/product/spec-backlog.md
 
 for spec in $specs; do
-  for file in requirements.md acceptance-criteria.md test-scenarios.md traceability.md api-spec.md plan.md; do
-    test -f "$spec/$file"
+  for file in requirements.md acceptance-criteria.md test-scenarios.md traceability.md api-spec.md ui-spec.md plan.md; do
+    test -f "$spec/$file" || { echo "Missing active spec document: $spec/$file"; exit 1; }
   done
   grep -Eq 'REQ-[0-9]{2}' "$spec/requirements.md"
   grep -Eq 'AC-[0-9]{2}' "$spec/acceptance-criteria.md"
   grep -Eq 'TC-[0-9]{2}' "$spec/test-scenarios.md"
   grep -Eq 'REQ-[0-9]{2}.*AC-[0-9]{2}.*TC-[0-9]{2}' "$spec/traceability.md"
-done
-
-for spec in $specs; do
   temp_dir="$(mktemp -d)"
   trap 'rm -rf "$temp_dir"' EXIT
   grep -oE 'REQ-[0-9]{2}' "$spec/requirements.md" | sort -u > "$temp_dir/reqs"
@@ -40,7 +37,14 @@ for spec in $specs; do
       exit 1
     }
   }' "$spec/traceability.md"
+  rm -rf "$temp_dir"
+  trap - EXIT
 done
+
+if [ "${1:-}" = --specs-only ]; then
+  echo "Active spec documents passed"
+  exit 0
+fi
 
 while IFS= read -r path; do
   test -e "$path" || { echo "Missing indexed document: $path"; exit 1; }
