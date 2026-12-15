@@ -215,7 +215,8 @@ def promotion_scope(repo: Path, specs: list[ActiveSpec], candidate: dict[str, An
         raise LoopError("promotion has no available active spec path")
     paths = [*PROMOTION_PATHS, f"{target}/"]
     if archived:
-        paths.extend([f"{archive_source}/", f"{archive_target}/"])
+        # autonomous-spec-loop.sh stages archive link repairs under both directories.
+        paths.extend([f"{archive_source}/", f"{archive_target}/", ".agent-os/", "docs/"])
     return {"target": target, "archive_source": archive_source, "archive_target": archive_target,
             "preserved": preserved, "paths": valid_paths(repo, paths)}
 

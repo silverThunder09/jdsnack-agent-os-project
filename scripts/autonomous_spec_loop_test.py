@@ -164,12 +164,40 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         self.assertEqual(payload["status"], "promote_spec")
         self.assertIn(".agent-os/specs/issue-89/", payload["paths"])
         self.assertNotIn(".agent-os/specs/current/", payload["paths"])
+        current["paths"] = [".agent-os/adr/adr-001.md", "docs/architecture/system-overview.md"]
+        result = self.run_engine("decide", "--slots", "2", "--occupied", json.dumps([current]))
+        self.assertEqual(json.loads(result.stdout)["status"], "promote_spec")
         current["paths"] = [".agent-os/product/spec-queue.json"]
         result = self.run_engine("decide", "--slots", "2", "--occupied", json.dumps([current]))
         self.assertEqual(json.loads(result.stdout)["reason"], "work_item_paths_overlap")
         result = self.run_engine("decide", "--slots", "2", "--exclude-spec", "current",
                                  "--occupied", '[{"issue":9,"kind":"spec"}]')
         self.assertEqual(json.loads(result.stdout)["reason"], "spec_promotion_in_progress")
+
+    def test_tc04_archiving_promotion_conflicts_with_link_edits_in_both_orders(self):
+        self.set_active("current", "second")
+        self.set_plan("second", "### T1. First\n- 상태: `ready`\n- paths: [scripts/second/]\n")
+        ticket = {"issue": 8, "kind": "ticket", "spec_slug": "second", "paths": ["scripts/second/"]}
+        planned = self.run_engine("decide", "--slots", "2", "--occupied", json.dumps([ticket]))
+        promotion = json.loads(planned.stdout)
+        self.assertEqual(promotion["status"], "promote_spec")
+        occupied_promotion = json.dumps([{"issue": 9, "kind": "spec", "paths": promotion["paths"]}])
+        for path, scope in ((".agent-os/adr/adr-001.md", ".agent-os/"),
+                            (".agent-os/product/decisions.md", ".agent-os/"),
+                            ("docs/architecture/system-overview.md", "docs/")):
+            with self.subTest(path=path):
+                self.set_plan("second", f"### T1. First\n- 상태: `ready`\n- paths: [{path}]\n")
+                ticket["paths"] = [path]
+                result = self.run_engine("decide", "--slots", "2", "--occupied", json.dumps([ticket]))
+                self.assertEqual(json.loads(result.stdout), {
+                    "status": "no_action",
+                    "reason": "work_item_paths_overlap",
+                    "issue": 8,
+                    "path": scope,
+                    "active_path": path,
+                })
+                result = self.run_engine("decide", "--slots", "2", "--occupied", occupied_promotion)
+                self.assertEqual(json.loads(result.stdout)["status"], "no_action")
 
     def test_tc04_paths_compare_by_component_and_malformed_paths_are_unknown(self):
         self.set_active("current", "second")
