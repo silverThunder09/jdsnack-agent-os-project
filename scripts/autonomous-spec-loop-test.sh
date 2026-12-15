@@ -753,4 +753,45 @@ sed -i '/^| REQ-06 /d' "$second_spec/traceability.md"
 if harness > "$TEST_ROOT/harness-out" 2>&1; then exit 1; fi
 grep -Fq 'REQ-06' "$TEST_ROOT/harness-out"
 
+# #496: a trusted decision must use a merge already present on main. A valid
+# decision publishes only the plan update and hands off the PR body.
+recovery_repo="$TEST_ROOT/recovery"
+recovery_remote="$TEST_ROOT/recovery-origin.git"
+git init --bare -q "$recovery_remote"
+git init -q -b main "$recovery_repo"
+git -C "$recovery_repo" config user.name test
+git -C "$recovery_repo" config user.email test@example.com
+mkdir -p "$recovery_repo/scripts"
+cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$recovery_repo/scripts/"
+cp -R "$TEST_ROOT/.agent-os" "$recovery_repo/"
+rm -rf "$recovery_repo/.agent-os/runtime"
+plan="$recovery_repo/.agent-os/specs/current/plan.md"
+sed -i 's/`completed`/`in-progress`/g' "$plan"
+printf '%s\n' '- [x] AC-01 검증 완료' > "${plan%/*}/acceptance-criteria.md"
+git -C "$recovery_repo" add .
+git -C "$recovery_repo" commit -qm 'merged ticket fixture'
+git -C "$recovery_repo" remote add origin "$recovery_remote"
+git -C "$recovery_repo" push -q -u origin main
+
+recovery_decision="$TEST_ROOT/recovery.json"
+recovery() {
+  jq -cn --arg sha "$1" '{status:"reconcile_ticket", spec_slug:"current", ticket_id:"T1", pull:400, merge_sha:$sha}' > "$recovery_decision"
+  GH_BIN=true CODEX_BIN=missing-codex CLAUDE_BIN=missing-claude \
+  JDSNACK_PR_BODY_FILE="$TEST_ROOT/recovery-body.md" JDSNACK_WORKTREE_TMPDIR="$TEST_ROOT/recovery-worktrees" \
+    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$recovery_repo" \
+      --decision-file "$recovery_decision" --event-key "recovery:$1" --apply > "$TEST_ROOT/recovery-output" 2>&1
+}
+recovery_code=0
+recovery 0000000000000000000000000000000000000000 || recovery_code=$?
+test "$recovery_code" -eq 20
+grep -q '"reason":"ticket_merge_not_on_main"' "$TEST_ROOT/recovery-output"
+if git --git-dir="$recovery_remote" show-ref --verify --quiet refs/heads/codex/plan-sync-400; then exit 1; fi
+
+recovery "$(git -C "$recovery_repo" rev-parse HEAD)" || { tail -n 20 "$TEST_ROOT/recovery-output" >&2; exit 1; }
+grep -q 'codex push verified: .*origin/codex/plan-sync-400' "$TEST_ROOT/recovery-output"
+test "$(git --git-dir="$recovery_remote" diff --name-only main...codex/plan-sync-400)" = .agent-os/specs/current/plan.md
+git --git-dir="$recovery_remote" show codex/plan-sync-400:.agent-os/specs/current/plan.md |
+  grep -qx -- '- 구현 상태: `completed`'
+diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/recovery-body.md")
+
 printf 'Autonomous Spec loop tests passed\n'

@@ -27,6 +27,7 @@ JDSnack 기능 구현 해줘.
 - 구현 대상은 `index.yml`의 `active_specs`에서 배정받은 티켓 하나입니다. 디스패처는 각 Spec의 `plan.md`에서 준비 티켓을 선택하며, 계획서가 누락되면 `needs-human`을 반환합니다.
 - 티켓 브랜치는 `codex/<active-spec-slug>-<ticket-id>`로 만들고, 티켓별 구현·테스트·PR·리뷰·머지를 독립적으로 수행합니다.
 - **티켓 전진(원자적)**: 티켓 PR에는 코드뿐 아니라 `plan.md`의 티켓 상태와 관련 traceability·테스트 결과 갱신을 포함합니다. 머지 후 active Spec은 유지한 채 다음 준비 티켓을 claim합니다.
+- 계획서 상태가 늦게 반영된 경우에는 [머지된 티켓의 완료 기록 복구](loop-worker.md#머지된-티켓의-완료-기록-복구)를 거칩니다.
 - **Feature 완료**: 마지막 티켓과 전체 수용 기준이 `main`에 반영되면 디스패처가 다음 적격 후보의 승격을 평가합니다. [PC 워커](loop-worker.md)는 승격과 함께 해당 완료 Spec 한 건을 보관할 수 있습니다. `main` push는 경로와 상관없이 디스패처를 깨웁니다. 자동 판정 가능한 후보가 없을 때는 정책에 따라 대기합니다.
 - **Spec 순환**: Codex가 승격 후보의 필수 문서와 traceability를 생성하고, 실행기는 다른 활성 Spec과 큐 항목이 보존됐는지 검증한 뒤 승격 PR을 만듭니다. 활성 집합 전이는 [문서 생명주기](../standards/doc-lifecycle.md)를 따릅니다.
 - 변경요청(`리뷰 반려: <branch>` 또는 `리뷰 후속: <branch>` 이슈)이 있으면 같은 `codex/*` 브랜치에서 반영합니다.

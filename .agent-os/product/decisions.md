@@ -247,3 +247,9 @@
 - 결정: 활성 Spec을 최대 두 개 유지하고, 디스패처는 슬롯이 남고 예상 변경 경로가 겹치지 않을 때 병렬로 배정합니다.
 - 상태: `accepted` (2026-12-15 Issue #470 T2)
 - 상세: [adr-037-parallel-feature-dispatch](../adr/adr-037-parallel-feature-dispatch.md)
+
+## ADR-038 머지된 티켓의 완료 기록 복구
+
+- 결정: 원본 PR 머지와 수용 기준을 확인한 뒤 계획서 갱신을 표준 PR 경로에 태웁니다. 검증이 남으면 Actions에서 사람 확인을 요청합니다.
+- 상태: `accepted` (2026-12-15 Issue #496)
+- 상세: [adr-038-reconcile-merged-spec-tickets](../adr/adr-038-reconcile-merged-spec-tickets.md)

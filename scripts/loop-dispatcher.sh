@@ -80,7 +80,11 @@ branch_exists() {
   # $1: exact branch name or prefix ending with '-'
   local found
   found="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/$1" --jq '.[].ref' 2>/dev/null)" || return 1
-  [ -n "$found" ]
+  if [[ "$1" == *- ]]; then
+    [ -n "$found" ]
+  else
+    grep -Fxq -- "refs/heads/$1" <<<"$found"
+  fi
 }
 
 # 1. Watch running items. A worker that stopped updating its status comment
@@ -388,11 +392,77 @@ exclusive_work() {
   no_action "{\"status\":\"no_action\",\"reason\":\"work_item_paths_unknown\",\"issue\":$active_numbers,\"candidate_issue\":$1}"
 }
 
+merged_ticket_pull() {
+  local branch="$1" repo owner pulls
+  repo="$(loop_repo)"
+  owner="${repo%%/*}"
+  pulls="$(loop_gh api "repos/$repo/pulls?state=closed&base=main&head=$owner:$branch&per_page=100" --paginate)" || return 1
+  "$JQ_BIN" -cs --arg repo "$repo" --arg branch "$branch" '
+    first(.[][] | select(.merged_at != null and .head.ref == $branch and .head.repo.full_name == $repo
+      and .base.ref == "main" and .base.repo.full_name == $repo)
+      | {pull: .number, merge_sha: .merge_commit_sha}) // empty' <<<"$pulls"
+}
+
+reconcile_merged_ticket() {
+  local slug="$1" ticket="$2" merge="$3" pull branch key plan status reason unchecked existing_items labels open_pull
+  pull="$("$JQ_BIN" -er '.pull | select(type == "number" and . > 0 and . == floor)' <<<"$merge")" ||
+    needs_human ticket_merge_metadata_invalid
+  "$JQ_BIN" -e '.merge_sha | strings | test("^[0-9a-f]{40}$")' <<<"$merge" >/dev/null ||
+    needs_human ticket_merge_metadata_invalid
+  plan="$("$PYTHON_BIN" "$ENGINE" reconcile-ticket --repo "$REPO" --spec-slug "$slug" --ticket-id "$ticket" \
+    --occupied "$occupied")" || needs_human ticket_plan_reconciliation_failed
+  plan="$("$JQ_BIN" -c --argjson merge "$merge" '. + $merge' <<<"$plan")"
+  status="$("$JQ_BIN" -r '.status' <<<"$plan")"
+  case "$status" in
+    needs_human)
+      result "$plan"
+      reason="$("$JQ_BIN" -r '.reason' <<<"$plan")"
+      unchecked="$("$JQ_BIN" -r '(.unchecked // []) | join(", ")' <<<"$plan")"
+      summary "### JDSnack loop dispatcher: needs human" "" "- Merged ticket: `$slug $ticket` (PR #$pull)" \
+        "- Reason: `$reason`"
+      if [ -n "$unchecked" ]; then summary "- Unchecked acceptance criteria: $unchecked"; fi
+      summary "- Verify the remaining acceptance criteria and update the Spec before resuming."
+      printf '%s\n' "::error title=JDSnack ticket completion needs verification::$slug $ticket (PR #$pull). See the dispatch summary."
+      return 20
+      ;;
+    no_action)
+      no_action "$plan"
+      return 1
+      ;;
+    reconcile_ticket) ;;
+    *) needs_human ticket_plan_reconciliation_failed ;;
+  esac
+
+  branch="codex/plan-sync-$pull"
+  key="plan-sync:$slug:$ticket:$pull"
+  open_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%%/*}:$branch&per_page=1" \
+    --jq '.[0].number // empty')" || needs_human ticket_plan_pull_lookup_failed
+  if [ -n "$open_pull" ]; then
+    no_action "$("$JQ_BIN" -cn --argjson pull "$open_pull" '{status:"no_action", reason:"ticket_plan_pull_in_progress", pull:$pull}')"
+    return 1
+  fi
+  existing_items="$(work_item_numbers "$key")" || needs_human ticket_work_item_lookup_failed
+  if [ -n "$existing_items" ]; then
+    existing_items="${existing_items%%$'\n'*}"
+    labels="$(loop_issue_labels "$existing_items")" || needs_human ticket_work_item_lookup_failed
+    if grep -Fxq "$LOOP_LABEL_DONE" <<<"$labels"; then
+      needs_human ticket_plan_pull_missing ticket "$existing_items"
+    fi
+    no_action "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_exists\",\"issue\":$existing_items}"
+    return 1
+  fi
+  if branch_exists "$branch"; then
+    needs_human ticket_plan_pull_missing
+  fi
+  enqueue "" ticket "$key" "[Loop] $slug $ticket 완료 기록 갱신" "$plan"
+}
+
 dispatch_feature() {
   local decision status reason slug ticket merged_pull existing_items candidate_id key promotion_items promotion_refs promotion_pulls
+  local reconciliation
   local excluded=()
   while :; do
-    if ! decision="$("$PYTHON_BIN" "$ENGINE" decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" --slots "$SLOTS" --occupied "$occupied" "${excluded[@]}" "$@")"; then
+    if ! decision="$("$PYTHON_BIN" "$ENGINE" decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" --slots "$SLOTS" --occupied "$occupied" --check-ticket-merges "${excluded[@]}" "$@")"; then
       printf '%s\n' "$decision"
       needs_human loop_decision_failed
     fi
@@ -414,23 +484,28 @@ dispatch_feature() {
         summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
         return 20
         ;;
-      dispatch_codex)
+      dispatch_codex|check_ticket_merge)
         slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.spec_slug')"
         ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
-        if branch_exists "codex/${slug}-${ticket}"; then
-          no_action "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
-          [ "$SLOTS" -eq 2 ] || return 0
+        [[ "$slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$ticket" =~ ^T[0-9]+$ ]] || needs_human ticket_branch_invalid
+        merged_pull="$(merged_ticket_pull "codex/${slug}-${ticket}")" || needs_human ticket_merge_lookup_failed
+        if [ -n "$merged_pull" ]; then
+          reconciliation=0
+          reconcile_merged_ticket "$slug" "$ticket" "$merged_pull" || reconciliation=$?
+          case "$reconciliation" in
+            0) return 0 ;;
+            1) [ "$SLOTS" -eq 2 ] || return 0 ;;
+            *) return "$reconciliation" ;;
+          esac
           excluded+=(--exclude-spec "$slug")
           continue
         fi
-        # A merged ticket whose plan.md still says ready (the branch may be
-        # deleted on merge) must not be implemented again; the plan needs updating.
-        merged_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=closed&head=${GITHUB_REPOSITORY%%/*}:codex/${slug}-${ticket}&per_page=10" \
-          --jq '[.[] | select(.merged_at != null)][0].number // empty')" || needs_human ticket_merge_lookup_failed
-        if [ -n "$merged_pull" ]; then
-          result "{\"status\":\"no_action\",\"reason\":\"ticket_already_merged\",\"pull\":$merged_pull,\"ticket\":\"${ticket}\"}"
-          printf '%s\n' "::warning title=JDSnack plan.md not updated::${slug} ${ticket} was merged in PR #${merged_pull} but plan.md still marks it ready. Mark it completed and the next ticket ready."
-          summary "### JDSnack loop dispatcher: plan.md needs update" "" "- \`${slug}\` ${ticket} merged in #${merged_pull} but still \`ready\`"
+        if [ "$status" = check_ticket_merge ]; then
+          excluded+=(--merge-checked "$slug")
+          continue
+        fi
+        if branch_exists "codex/${slug}-${ticket}"; then
+          no_action "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
           [ "$SLOTS" -eq 2 ] || return 0
           excluded+=(--exclude-spec "$slug")
           continue

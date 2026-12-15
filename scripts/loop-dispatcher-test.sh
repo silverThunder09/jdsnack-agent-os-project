@@ -86,11 +86,61 @@ marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
 [ "$(jq -r '.kind + " " + .key' <<<"$marker")" = 'repair repair:27' ] || fail 'repair marker kind and key'
 [ "$(jq -r '.decision.status + " " + .decision.branch' <<<"$marker")" = 'dispatch_repair codex/current-T1' ] || fail 'repair marker decision'
 
-# 2c. A ticket already merged (branch deleted, plan.md not updated) is not queued again.
-set_state '{"issues":[],"pulls":[{"number":400,"head":"codex/current-T1","state":"closed","merged_at":"2026-12-09T07:49:00Z"}]}'
-[ "$(dispatch --apply)" = 0 ] || fail 'merged ticket exit code'
-grep -q '"reason":"ticket_already_merged"' "$TEST_ROOT/out" || fail 'merged ticket must not be queued'
-[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'merged ticket created an item'
+# #496: The merged ticket is never reimplemented. The same recovery decision
+# applies whether GitHub deleted the ticket branch or kept it.
+merged_ticket='{"number":400,"state":"closed","merged_at":"2026-12-09T07:49:00Z",
+  "merge_commit_sha":"0123456789abcdef0123456789abcdef01234567",
+  "head":{"ref":"codex/current-T1","repo":{"full_name":"fixture/repo"}},
+  "base":{"ref":"main","repo":{"full_name":"fixture/repo"}}}'
+for ticket_status in ready in-progress; do
+  for branches in '[]' '["codex/current-T1","codex/plan-sync-4000"]'; do
+    make_repo active
+    spec="$TEST_ROOT/repo/.agent-os/specs/current"
+    sed -i "s/ready/$ticket_status/" "$spec/plan.md"
+    printf '%s\n' '- [x] AC-01 최종 검증' > "$spec/acceptance-criteria.md"
+    set_state "$(jq -cn --argjson pull "$merged_ticket" --argjson branches "$branches" \
+      '{issues:[], pulls:[$pull], branches:$branches}')"
+    [ "$(dispatch --apply)" = 0 ] || fail "merged $ticket_status ticket exit code with branches $branches"
+    marker="$(jq -r '.issues[0].body' "$FAKE_GH_STATE" | decode_marker)"
+    jq -e '.kind == "ticket" and .key == "plan-sync:current:T1:400"
+      and .decision.status == "reconcile_ticket" and .decision.pull == 400
+      and .decision.paths == [".agent-os/specs/current/plan.md"]' <<<"$marker" >/dev/null || fail 'reconciliation decision'
+    [ "$(dispatch --apply)" = 0 ] || fail 'replaying the merged ticket dispatch'
+    [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'duplicated the reconciliation item'
+
+    # Simulate the worker's deterministic update being merged, then wake the
+    # dispatcher with a candidate whose start condition needs this Feature.
+    python3 "$ROOT_DIR/scripts/autonomous_spec_loop.py" reconcile-ticket --repo "$TEST_ROOT/repo" \
+      --spec-slug current --ticket-id T1 --apply | jq -e '.status == "reconcile_ticket"' >/dev/null ||
+      fail 'worker plan update'
+    queue="$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
+    jq '.candidates += [{id:"next", slug:"next", title:"Next", priority:1, status:"candidate", auto_promote:true,
+      start_condition:{type:"feature_completed", feature:"current"}}]' "$queue" > "$queue.tmp"
+    mv "$queue.tmp" "$queue"
+    set_state '{"issues":[]}'
+    [ "$(dispatch --apply)" = 0 ] || fail 'promotion after recovery exit code'
+    grep -Fq '"key":"spec:next"' "$TEST_ROOT/out" || fail 'completion did not unlock promotion'
+  done
+done
+
+make_repo active
+spec="$TEST_ROOT/repo/.agent-os/specs/current"
+sed -i 's/ready/in-progress/' "$spec/plan.md"
+printf '%s\n' '- [ ] AC-06 브라우저 검증' > "$spec/acceptance-criteria.md"
+set_state "{\"issues\":[],\"branches\":[\"codex/current-T1\"],\"pulls\":[$merged_ticket]}"
+[ "$(dispatch --apply)" = 20 ] || fail 'unverified browser criterion must require human action'
+jq -e 'select(.status=="needs_human") | .reason == "ticket_acceptance_incomplete"
+  and .unchecked == ["AC-06"] and .pull == 400' < <(grep '^{' "$TEST_ROOT/out") >/dev/null || fail 'missing unmet criterion'
+grep -Fq 'PR #400' "$GITHUB_STEP_SUMMARY" || fail 'needs-human must cite the merged ticket'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'unverified ticket was queued'
+
+make_repo active
+set_state "$(jq -cn --argjson pull "$merged_ticket" '{issues:[],pulls:[
+  ($pull | .head.repo.full_name = "fork/repo"), ($pull | .base.ref = "develop")]}')"
+[ "$(dispatch --apply)" = 0 ] || fail 'unrelated merges exit code'
+grep -Fq '"key":"ticket:current:T1"' "$TEST_ROOT/out" || fail 'unrelated merges blocked normal dispatch'
+
+make_repo active
 set_state '{"issues":[],"pulls":[{"number":398,"head":"codex/current-T1","state":"closed","merged_at":null}]}'
 [ "$(dispatch --apply)" = 0 ] || fail 'closed unmerged ticket exit code'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'a closed but unmerged ticket PR must not block the ticket'
