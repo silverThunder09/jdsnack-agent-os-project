@@ -243,11 +243,22 @@
       "slug": "issue-469",
       "title": "[Feature] 자율 루프 워커가 작업 2개를 동시에 돌릴 수 있게 슬롯 나누기 (병렬 1단계)",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-14-issue-469",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-14-issue-469",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 469
+    },
+    {
+      "id": "issue-470",
+      "slug": "issue-470",
+      "title": "[Feature] 디스패처가 겹치지 않는 Feature 티켓을 동시에 배정하게 하기 (병렬 2단계)",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/2026-12-15-issue-470",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 470
     }
   ]
 }

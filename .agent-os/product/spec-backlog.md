@@ -4,10 +4,11 @@
 
 ## 현재 active Feature Spec
 
-- [자율 루프 워커의 병렬 실행 슬롯](../specs/2026-12-14-issue-469/requirements.md)
+- [디스패처의 Feature 티켓 병렬 배정](../specs/2026-12-15-issue-470/requirements.md)
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **자율 루프 워커의 병렬 실행 슬롯**은 [Spec](../archive/specs/2026-12-14-issue-469/requirements.md)에 보관합니다(Issue #469).
 - 완료된 **모바일 공고 링크 수집과 이미지 OCR**은 [Spec](../archive/specs/2026-12-14-issue-465/requirements.md)에 보관합니다(Issue #465).
 - 완료된 **분석·면접·JD 이미지 OCR의 AI 사용 한도**는 [Spec](../archive/specs/2026-12-12-issue-463/requirements.md)에 보관합니다(Issue #463).
 - 완료된 **전체 화면 디자인 개편 (데스크톱·폰, 관리자 포함)**은 [Spec](../archive/specs/2026-12-08-issue-330-montage-redesign/requirements.md)에 보관합니다(Issue #330).
