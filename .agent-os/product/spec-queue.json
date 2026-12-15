@@ -254,11 +254,22 @@
       "slug": "issue-470",
       "title": "[Feature] 디스패처가 겹치지 않는 Feature 티켓을 동시에 배정하게 하기 (병렬 2단계)",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/2026-12-15-issue-470",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/2026-12-15-issue-470",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 470
+    },
+    {
+      "id": "issue-471",
+      "slug": "issue-471",
+      "title": "[Feature] update-branch만 한 PR은 이전 리뷰 결과를 재사용하기 (병렬 3단계)",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/issue-471",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 471
     }
   ]
 }

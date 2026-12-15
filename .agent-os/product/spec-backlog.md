@@ -4,10 +4,11 @@
 
 ## 현재 active Feature Spec
 
-- [디스패처의 Feature 티켓 병렬 배정](../specs/2026-12-15-issue-470/requirements.md)
+- [update-branch 후 이전 PR 리뷰 재사용](../specs/issue-471/requirements.md)
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **디스패처의 Feature 티켓 병렬 배정**은 [Spec](../archive/specs/2026-12-15-issue-470/requirements.md)에 보관합니다(Issue #470).
 - 완료된 **자율 루프 워커의 병렬 실행 슬롯**은 [Spec](../archive/specs/2026-12-14-issue-469/requirements.md)에 보관합니다(Issue #469).
 - 완료된 **모바일 공고 링크 수집과 이미지 OCR**은 [Spec](../archive/specs/2026-12-14-issue-465/requirements.md)에 보관합니다(Issue #465).
 - 완료된 **분석·면접·JD 이미지 OCR의 AI 사용 한도**는 [Spec](../archive/specs/2026-12-12-issue-463/requirements.md)에 보관합니다(Issue #463).
