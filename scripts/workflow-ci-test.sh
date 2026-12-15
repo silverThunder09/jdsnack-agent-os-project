@@ -40,6 +40,8 @@ grep -Fq -- 'LOOP_TRUSTED_AUTHOR="${JDSNACK_LOOP_TRUSTED_AUTHOR:-github-actions[
   || { echo 'loop worker must only trust work markers written by the dispatcher' >&2; exit 1; }
 grep -Fq -- '-ExecutionTimeLimit ([TimeSpan]::Zero)' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
   || { echo 'loop worker task must not have a time limit' >&2; exit 1; }
+grep -Fq -- '-RepetitionInterval (New-TimeSpan -Minutes 5)' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
+  || { echo 'loop worker task must restart itself after sleep ends the worker' >&2; exit 1; }
 grep -Fq -- "-Execute 'conhost.exe'" "$ROOT_DIR/scripts/install-loop-worker.ps1" \
   || { echo 'loop worker task must run without a closable console window' >&2; exit 1; }
 grep -Fxq -- "trap '' HUP" "$LOOP_WORKER" \

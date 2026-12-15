@@ -106,7 +106,14 @@ $launcher = @(
 # Terminal never shows it as a tab that can be closed by accident.
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' `
   -Argument ('--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $launcherPath)
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+# Restart settings only cover a failed start. When sleep or a WSL shutdown ends the
+# running worker, nothing starts it again until the next logon, so a repeating
+# trigger re-launches it every 5 minutes. IgnoreNew skips the start while it runs,
+# and the worker's own flock keeps a second copy from working the queue.
+$logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$watchdogTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+  -RepetitionInterval (New-TimeSpan -Minutes 5)
+$trigger = @($logonTrigger, $watchdogTrigger)
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
   -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
   -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
