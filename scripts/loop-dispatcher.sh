@@ -16,8 +16,11 @@ ENGINE="$ROOT_DIR/scripts/autonomous_spec_loop.py"
 EVENT="${GITHUB_EVENT_NAME:-manual}"
 EVENT_KEY="${GITHUB_EVENT_NAME:-manual}:${GITHUB_RUN_ID:-local}"
 STALE_MINUTES="${JDSNACK_LOOP_STALE_MINUTES:-30}"
+SLOTS="$LOOP_SLOTS"
+CODEX_WEEKLY_THRESHOLD="${JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD:-80}"
 NOW_EPOCH="${JDSNACK_LOOP_NOW_EPOCH:-$(date -u +%s)}"
 APPLY=false
+WORK_ITEM_LABELS=("$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_DONE" "$LOOP_LABEL_FAILED")
 
 usage() {
   cat <<'USAGE'
@@ -50,7 +53,13 @@ summary() {
 }
 
 needs_human() {
-  local reason="$1"
+  local reason="$1" kind="${2:-}" number="${3:-}"
+  if [ -n "$number" ]; then
+    result "$("$JQ_BIN" -cn --arg reason "$reason" --arg kind "$kind" --arg number "$number" \
+      '{status:"needs_human", reason:$reason, kind:$kind, issue:$number}')"
+    summary "### JDSnack loop dispatcher: needs human" "" "- Work item: #$number ($kind)" "- Reason: \`$reason\`"
+    exit 20
+  fi
   result "{\"status\":\"needs_human\",\"reason\":\"$reason\"}"
   summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
   exit 20
@@ -59,6 +68,8 @@ needs_human() {
 command -v "$JQ_BIN" >/dev/null 2>&1 || needs_human jq_unavailable
 command -v "$PYTHON_BIN" >/dev/null 2>&1 || needs_human python_unavailable
 command -v "$GH_BIN" >/dev/null 2>&1 || needs_human gh_unavailable
+case "$SLOTS" in 1|2) ;; *) needs_human invalid_loop_slots ;; esac
+[[ "$CODEX_WEEKLY_THRESHOLD" =~ ^(0|[1-9][0-9]?|100)$ ]] || needs_human invalid_codex_weekly_threshold
 REPO="$(cd "$REPO" && pwd)"
 
 iso_to_epoch() {
@@ -96,209 +107,392 @@ report_stale_running_items() {
   done < <(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")
 }
 
-report_stale_running_items
+no_action() {
+  result "$1"
+  summary "### JDSnack loop dispatcher" "" "- No action: \`$1\`"
+}
 
-# 2. One item at a time. Queued, running, or blocked items stop new dispatch.
-for label in "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED"; do
-  active="$(loop_open_issue_numbers_with_label "$label" | head -n 1)"
-  if [ -n "$active" ]; then
-    result "{\"status\":\"no_action\",\"reason\":\"work_item_active\",\"issue\":$active,\"label\":\"$label\"}"
-    exit 0
+apply_weekly_slot_limit() {
+  [ "$SLOTS" -eq 2 ] || return 0
+  local repo since comments weekly_used
+  repo="$(loop_repo)"
+  since="$(date -u -d "@$((NOW_EPOCH - 10080 * 60))" '+%Y-%m-%dT%H:%M:%SZ')"
+  # The PC worker posts as the repository owner. Include completed items and
+  # compare all pages because status comments are edited in place.
+  if ! comments="$(loop_gh api -H 'Cache-Control: no-cache' \
+    "repos/$repo/issues/comments?since=$since&per_page=100" --paginate)" ||
+    ! weekly_used="$("$JQ_BIN" -sr --arg owner "${repo%%/*}" --arg status "<!-- $LOOP_STATUS_MARKER -->" \
+      --arg marker "<!-- $LOOP_CODEX_WEEKLY_MARKER:" --argjson now "$NOW_EPOCH" \
+      --argjson threshold "$CODEX_WEEKLY_THRESHOLD" '
+      [ .[][] | select((.user.login // "" | ascii_downcase) == ($owner | ascii_downcase))
+        | (.body // "" | split("\n\n<details>")[0] | split("\n")) as $lines
+        | select($lines[0] == $status)
+        | . as $comment
+        | $lines[] | select(startswith($marker))
+        | ltrimstr($marker) | capture("^(?<used>[0-9]+(\\.[0-9]+)?),(?<reset>[0-9]+) -->$")
+        | (.used | tonumber) as $used
+        | select($used <= 100 and (.reset | tonumber) > $now)
+        | {used: $used, updated: ($comment.updated_at | fromdateiso8601?), id: $comment.id}
+      ] | max_by([.updated, .id]) | select(.used > $threshold) | .used' <<<"$comments")"; then
+    summary "- Codex 주간 사용률 조회 실패. 설정된 슬롯 $SLOTS 적용."
+    return 0
   fi
-done
+  if [ -n "$weekly_used" ]; then
+    SLOTS=1
+    summary "- Codex 주간 사용률 $weekly_used% · 기준 $CODEX_WEEKLY_THRESHOLD% · 유효 슬롯 $SLOTS"
+  fi
+}
 
-open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
-  --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
+read_occupied_items() {
+  local blocked queued running number payload snapshot
+  if [ "$LOOP_SLOTS" -eq 2 ]; then
+    snapshot="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues?state=open&per_page=100" \
+      --paginate --jq '.[] | select(.pull_request == null) | {number, labels: [.labels[].name]}')" \
+      || needs_human work_item_list_failed
+    blocked="$("$JQ_BIN" -r --arg label "$LOOP_LABEL_BLOCKED" 'select(.labels | index($label)) | .number' <<<"$snapshot")" \
+      || needs_human work_item_list_failed
+    queued="$("$JQ_BIN" -r --arg queued "$LOOP_LABEL_QUEUED" --arg running "$LOOP_LABEL_RUNNING" \
+      'select(.labels | index($queued) or index($running)) | .number' <<<"$snapshot")" \
+      || needs_human work_item_list_failed
+    running=""
+  else
+    blocked="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_BLOCKED")" || needs_human work_item_list_failed
+    queued="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_QUEUED")" || needs_human work_item_list_failed
+    running="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")" || needs_human work_item_list_failed
+  fi
+  if [ -n "$blocked" ]; then
+    no_action "{\"status\":\"no_action\",\"reason\":\"work_item_blocked\",\"issue\":${blocked%%$'\n'*}}"
+    return 1
+  fi
+  # Include the last confirmed active issue if a label-filtered list still lags.
+  active_numbers="$(printf '%s\n' "$queued" "$running" "$confirmed_active" | sed '/^$/d' | sort -un)"
+  active_count="$(printf '%s\n' "$active_numbers" | sed '/^$/d' | wc -l | tr -d ' ')"
+  if [ "$active_count" -ge "$SLOTS" ]; then
+    no_action "{\"status\":\"no_action\",\"reason\":\"work_item_active\",\"issue\":${active_numbers%%$'\n'*},\"occupied\":$active_count,\"slots\":$SLOTS}"
+    return 1
+  fi
+  occupied='[]'
+  if [ "$active_count" -gt 0 ]; then
+    number="$active_numbers"
+    payload="$(loop_item_payload "$number")" || payload='{}'
+    occupied="$("$JQ_BIN" -c --argjson issue "$number" '
+      if type == "object" and .version == 1 and (.decision | type == "object") then
+        [{issue:$issue, kind:.kind, spec_slug:.decision.spec_slug,
+          paths:(if .kind == "ticket" or .kind == "spec" then .decision.paths else [] end)}]
+      else [{issue:$issue}] end' <<<"$payload")" || needs_human work_item_payload_invalid
+  fi
+}
+
+list_work_items() {
+  # The label-filtered lists can lag independently of this repository list.
+  loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues" --paginate \
+    -f state=all -f per_page=100 "$@" --jq '.[] | select(.pull_request == null)'
+}
 
 work_item_numbers() {
-  # $1 key, $2 "with-done" to also match completed items
-  local key="$1" with_done="${2:-}"
-  # A recently created issue can be absent from the label-filtered list.
-  loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues" --paginate \
-    -f state=all -f "creator=$LOOP_TRUSTED_AUTHOR" -f per_page=100 \
-    --jq '.[] | select(.pull_request == null)' |
-    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" --arg with_done "$with_done" '
-      select(.state == "open" or ($with_done == "with-done" and any(.labels[]; .name == $done)))
+  local key="$1"
+  list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
+    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
+      select(.state == "open" or any(.labels[]; .name == $done))
       | select((.body // "" | split("\n") | index($key_line)) != null)
       | .number'
 }
 
-spec_work_item_numbers() {
-  work_item_numbers "$1" with-done
+assignment_markers() {
+  local number="$1" kind="$2" key="$3"
+  loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
+    --paginate --jq '.[]' |
+    "$JQ_BIN" -r --arg author "$LOOP_TRUSTED_AUTHOR" --arg marker "$LOOP_ITEM_MARKER" --arg kind "$kind" --arg key "$key" '
+      select(.user.login == $author)
+      | (.body // "" | split("\n")[]) as $line
+      | $line | capture("^<!-- " + $marker + ":(?<encoded>[A-Za-z0-9+/=]+) -->$")
+      | try (.encoded | @base64d | fromjson)
+      | select(type == "object" and .version == 1 and .kind == $kind and .key == $key)
+      | $line'
 }
 
-wait_for_spec_work_item() {
-  local key="$1" created="$2" attempt items
-  # Keep the serialized Actions job running until the next dispatch can see this item.
+assignment_visible() {
+  local kind="$1" number="$2" key="$3" marker="$4" visible markers body_marker=""
+  local filters=()
+  case "$kind" in
+    ticket|spec)
+      filters=(-f "creator=$LOOP_TRUSTED_AUTHOR")
+      body_marker="$marker" ;;
+  esac
+  visible="$(list_work_items "${filters[@]}" |
+    "$JQ_BIN" -r --argjson number "$number" --arg marker "$body_marker" '
+      select(.number == $number)
+      | select(any(.labels[]; .name as $label | $ARGS.positional | index($label) != null))
+      | select($marker == "" or ((.body // "" | split("\n") | index($marker)) != null))
+      | [ .state, (.labels[].name) ] | join(" ")' --args "${WORK_ITEM_LABELS[@]}")" || return 1
+  [ -n "$visible" ] || return 1
+  case "$kind" in
+    issue|repair)
+      markers="$(assignment_markers "$number" "$kind" "$key")" && grep -Fxq -- "$marker" <<< "$markers" || return 1 ;;
+  esac
+  confirmed_active=""
+  case " $visible " in
+    ' open '*" $LOOP_LABEL_BLOCKED "*) confirmed_blocked="$number" ;;
+    ' open '*" $LOOP_LABEL_QUEUED "*|' open '*" $LOOP_LABEL_RUNNING "*) confirmed_active="$number" ;;
+  esac
+}
+
+wait_for_work_item() {
+  local kind="$1" number="$2" key="$3" marker="$4" attempt
   for attempt in 1 2 3 4 5 6; do
-    if items="$(spec_work_item_numbers "$key")" && grep -Fxq -- "$created" <<< "$items"; then
+    if assignment_visible "$kind" "$number" "$key" "$marker"; then
       return 0
     fi
     if [ "$attempt" -lt 6 ]; then
       sleep 5
     fi
   done
-  needs_human spec_work_item_visibility_unconfirmed
+  needs_human work_item_visibility_unconfirmed "$kind" "$number"
 }
 
 enqueue() {
   # $1 issue number to label (empty: create a new item issue), $2 kind, $3 key,
   # $4 title for a new item, $5 decision JSON
-  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body created
-  payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
-    --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
-  marker="$(loop_encode_marker "$payload")"
+  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body markers="" requeue
+  if [ -n "$target" ]; then
+    markers="$(assignment_markers "$target" "$kind" "$key")" || needs_human work_item_assignment_lookup_failed "$kind" "$target"
+  fi
+  if [ -n "$markers" ]; then
+    # A failed label write can leave only the comment. Read the issue directly
+    # because the filtered queue list can also miss a successful write.
+    requeue="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$target" |
+      "$JQ_BIN" -r '.state == "open" and all(.labels[]; .name as $label | $ARGS.positional | index($label) == null)' \
+        --args "${WORK_ITEM_LABELS[@]}" "$LOOP_LABEL_NEEDS_HUMAN")" || needs_human work_item_state_lookup_failed "$kind" "$target"
+    if [ "$requeue" != true ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"work_item_already_assigned\",\"issue\":$target}"
+      summary "### JDSnack loop dispatcher" "" "- Existing assignment: #$target ($kind)"
+      return 0
+    fi
+    marker="${markers%%$'\n'*}"
+  else
+    payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
+      --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
+    marker="$(loop_encode_marker "$payload")"
+    body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
+  fi
+  if [ "$APPLY" = true ]; then
+    if [ -n "$target" ]; then
+      if [ -z "$markers" ]; then
+        loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null \
+          || needs_human work_item_assignment_write_failed "$kind" "$target"
+        loop_remove_label "$target" "$LOOP_LABEL_DONE"
+      fi
+      loop_add_label "$target" "$LOOP_LABEL_QUEUED" || needs_human work_item_queue_label_failed "$kind" "$target"
+    else
+      target="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \
+        -f "labels[]=$LOOP_LABEL_QUEUED" --jq '.number')" || needs_human work_item_creation_failed
+      [[ "$target" =~ ^[0-9]+$ ]] || needs_human work_item_number_missing
+    fi
+    wait_for_work_item "$kind" "$target" "$key" "$marker"
+    enqueued=true
+  fi
   result "$("$JQ_BIN" -cn --arg key "$key" --arg kind "$kind" --arg target "$target" \
     '{status:"enqueued", kind:$kind, key:$key, issue:$target}')"
   summary "### JDSnack loop dispatcher" "" "- Enqueued \`$key\` ($kind)"
-  [ "$APPLY" = true ] || return 0
-  body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
   if [ -n "$target" ]; then
-    loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null
-    loop_remove_label "$target" "$LOOP_LABEL_DONE"
-    loop_add_label "$target" "$LOOP_LABEL_QUEUED"
-  else
-    created="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \
-      -f "labels[]=$LOOP_LABEL_QUEUED" --jq '.number')"
-    summary "- Work item issue: #$created"
-    if [ "$kind" = spec ]; then
-      wait_for_spec_work_item "$key" "$created"
-    fi
+    summary "- Work item issue: #$target"
   fi
 }
 
-# 2b. Review rejections first: a "리뷰 반려: codex/<branch>" issue from a trusted
-#     author sends the same branch back to Codex on the owner PC. The repair
-#     runs there, not in Actions, because Codex's build and git subprocesses
-#     cannot start under the self-hosted runner service.
-open_repair_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100&sort=created&direction=asc" \
-  --jq '[.[] | select(.pull_request == null) | {number, title, author: .user.login, association: (.author_association // ""), labels: [.labels[].name]}]')"
-repair_issue=""
-repair_branch=""
-while IFS=$'\t' read -r candidate candidate_branch; do
-  [ -n "$candidate" ] || continue
-  branch_exists "$candidate_branch" || continue
-  repair_issue="$candidate"
-  repair_branch="$candidate_branch"
-  break
-done < <(printf '%s' "$open_repair_issues" | "$JQ_BIN" -r \
-  --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
-  --arg needs_human "$LOOP_LABEL_NEEDS_HUMAN" '
-  .[] | select(.title | test("^리뷰 반려: codex/[A-Za-z0-9._/-]+$"))
-      | select(.author == $trusted or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
-      | select([.labels[] | select(. == $done or . == $failed or . == $needs_human)] | length == 0)
-      | [.number, (.title | sub("^리뷰 반려: "; ""))] | @tsv')
+dispatch_next() {
+  local open_auto_issues open_repair_issues repair_issue repair_branch candidate candidate_branch
+  local bug_issue bug_title decision number title signal signals=()
+  open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
+    --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
 
-if [ -n "$repair_issue" ]; then
-  decision="$("$JQ_BIN" -cn --arg issue "$repair_issue" --arg branch "$repair_branch" --arg event "$EVENT_KEY" \
-    '{status:"dispatch_repair", reason:"review_rejected", event:"dispatcher", event_key:$event, issue_number:$issue, branch:$branch}')"
-  enqueue "$repair_issue" repair "repair:$repair_issue" "" "$decision"
-  exit 0
-fi
+  # 2b. Review rejections first: a "리뷰 반려: codex/<branch>" issue from a trusted
+  #     author sends the same branch back to Codex on the owner PC. The repair
+  #     runs there, not in Actions, because Codex's build and git subprocesses
+  #     cannot start under the self-hosted runner service.
+  open_repair_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100&sort=created&direction=asc" \
+    --jq '[.[] | select(.pull_request == null) | {number, title, author: .user.login, association: (.author_association // ""), labels: [.labels[].name]}]')"
+  repair_issue=""
+  repair_branch=""
+  while IFS=$'\t' read -r candidate candidate_branch; do
+    [ -n "$candidate" ] || continue
+    grep -Fxq -- "$candidate" <<<"$active_numbers" && continue
+    branch_exists "$candidate_branch" || continue
+    repair_issue="$candidate"
+    repair_branch="$candidate_branch"
+    break
+  done < <(printf '%s' "$open_repair_issues" | "$JQ_BIN" -r \
+    --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
+    --arg needs_human "$LOOP_LABEL_NEEDS_HUMAN" '
+    .[] | select(.title | test("^리뷰 반려: codex/[A-Za-z0-9._/-]+$"))
+        | select(.author == $trusted or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+        | select([.labels[] | select(. == $done or . == $failed or . == $needs_human)] | length == 0)
+        | [.number, (.title | sub("^리뷰 반려: "; ""))] | @tsv')
 
-# 3. Trusted bug issues first, oldest first. Skip ones already finished,
-#    failed (waiting for the owner), or with a published branch.
-bug_issue=""
-while IFS= read -r candidate; do
-  [ -n "$candidate" ] || continue
-  if branch_exists "codex/issue-$candidate"; then
-    continue
+  if [ -n "$repair_issue" ]; then
+    decision="$("$JQ_BIN" -cn --arg issue "$repair_issue" --arg branch "$repair_branch" --arg event "$EVENT_KEY" \
+      '{status:"dispatch_repair", reason:"review_rejected", event:"dispatcher", event_key:$event, issue_number:$issue, branch:$branch}')"
+    if [ "$active_count" -gt 0 ]; then
+      exclusive_work "$repair_issue"
+      return
+    fi
+    enqueue "$repair_issue" repair "repair:$repair_issue" "" "$decision"
+    return 0
   fi
-  bug_issue="$candidate"
-  break
-done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" '
-  .[] | select((.labels | index($done) | not) and (.labels | index($failed) | not))
-      | select((.title + "\n" + .body) | test("\\[Bug\\]|type: ?bug"))
-      | .number')
 
-if [ -n "$bug_issue" ]; then
-  bug_title="$(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --argjson n "$bug_issue" '.[] | select(.number == $n) | .title')"
-  decision="$("$JQ_BIN" -cn --arg issue "$bug_issue" --arg title "$bug_title" --arg event "$EVENT_KEY" \
-    '{status:"dispatch_issue", reason:"trusted_bug_issue", event:"dispatcher", event_key:$event, issue_number:$issue, issue_title:$title}')"
-  enqueue "$bug_issue" issue "issue:$bug_issue" "" "$decision"
-  exit 0
-fi
+  # 3. Trusted bug issues first, oldest first. Skip ones already finished,
+  #    failed (waiting for the owner), or with a published branch.
+  bug_issue=""
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    grep -Fxq -- "$candidate" <<<"$active_numbers" && continue
+    if branch_exists "codex/issue-$candidate"; then
+      continue
+    fi
+    bug_issue="$candidate"
+    break
+  done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" '
+    .[] | select((.labels | index($done) | not) and (.labels | index($failed) | not))
+        | select((.title + "\n" + .body) | test("\\[Bug\\]|type: ?bug"))
+        | .number')
 
-# 4. Feature work: ingest every open codex-auto Feature issue, then let the
-#    deterministic engine choose between the active Spec and the queue.
-while IFS=$'\t' read -r number title; do
-  [ -n "$number" ] || continue
-  "$PYTHON_BIN" "$ENGINE" ingest-issue --repo "$REPO" --issue-number "$number" --issue-title "$title" >/dev/null
-done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r '
-  .[] | select((.title + "\n" + .body) | test("\\[Feat(ure)?\\]|type: ?feature"))
-      | [.number, (.title | gsub("[\\t\\r\\n]"; " "))] | @tsv')
+  if [ -n "$bug_issue" ]; then
+    bug_title="$(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --argjson n "$bug_issue" '.[] | select(.number == $n) | .title')"
+    decision="$("$JQ_BIN" -cn --arg issue "$bug_issue" --arg title "$bug_title" --arg event "$EVENT_KEY" \
+      '{status:"dispatch_issue", reason:"trusted_bug_issue", event:"dispatcher", event_key:$event, issue_number:$issue, issue_title:$title}')"
+    if [ "$active_count" -gt 0 ]; then
+      exclusive_work "$bug_issue"
+      return
+    fi
+    enqueue "$bug_issue" issue "issue:$bug_issue" "" "$decision"
+    return 0
+  fi
 
-signals=()
-while IFS= read -r signal; do
-  [ -n "$signal" ] && signals+=(--signal "$signal")
-done < <(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100" \
-  --jq '[.[].labels[].name | select(startswith("product-signal:"))] | unique | .[]')
+  # 4. Feature work: ingest every open codex-auto Feature issue, then let the
+  #    deterministic engine choose between the active Spec and the queue.
+  while IFS=$'\t' read -r number title; do
+    [ -n "$number" ] || continue
+    "$PYTHON_BIN" "$ENGINE" ingest-issue --repo "$REPO" --issue-number "$number" --issue-title "$title" >/dev/null
+  done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r '
+    .[] | select((.title + "\n" + .body) | test("\\[Feat(ure)?\\]|type: ?feature"))
+        | [.number, (.title | gsub("[\\t\\r\\n]"; " "))] | @tsv')
 
-if ! decision="$("$PYTHON_BIN" "$ENGINE" decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" "${signals[@]}")"; then
-  printf '%s\n' "$decision"
-  needs_human loop_decision_failed
-fi
-decision="$(printf '%s' "$decision" | "$JQ_BIN" -c .)"
-status="$(printf '%s' "$decision" | "$JQ_BIN" -r '.status // "needs_human"')"
-case "$status" in
-  no_action|idle)
-    result "$decision"
-    exit 0
-    ;;
-  needs_human)
-    result "$decision"
-    reason="$(printf '%s' "$decision" | "$JQ_BIN" -r '.reason // "unknown"')"
-    if [ "$reason" = "no_candidate_start_condition_satisfied" ]; then
-      printf '%s\n' '::notice title=JDSnack product decision required::No candidate start condition is satisfied. Work is stopped until an approved product signal arrives.'
-      summary "### JDSnack loop dispatcher: product decision required" "" "- Reason: \`$reason\`"
-      exit 0
+  while IFS= read -r signal; do
+    [ -n "$signal" ] && signals+=(--signal "$signal")
+  done < <(loop_gh api "repos/$(loop_repo)/issues?state=open&per_page=100" \
+    --jq '[.[].labels[].name | select(startswith("product-signal:"))] | unique | .[]')
+
+  dispatch_feature "${signals[@]}"
+}
+
+exclusive_work() {
+  no_action "{\"status\":\"no_action\",\"reason\":\"work_item_paths_unknown\",\"issue\":$active_numbers,\"candidate_issue\":$1}"
+}
+
+dispatch_feature() {
+  local decision status reason slug ticket merged_pull existing_items candidate_id key promotion_items promotion_refs promotion_pulls
+  local excluded=()
+  while :; do
+    if ! decision="$("$PYTHON_BIN" "$ENGINE" decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" --slots "$SLOTS" --occupied "$occupied" "${excluded[@]}" "$@")"; then
+      printf '%s\n' "$decision"
+      needs_human loop_decision_failed
     fi
-    summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
-    exit 20
-    ;;
-  dispatch_codex)
-    slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.spec_slug')"
-    ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
-    if branch_exists "codex/${slug}-${ticket}"; then
-      result "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
-      exit 0
-    fi
-    # A merged ticket whose plan.md still says ready (the branch may be
-    # deleted on merge) must not be implemented again; the plan needs updating.
-    merged_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=closed&head=${GITHUB_REPOSITORY%%/*}:codex/${slug}-${ticket}&per_page=10" \
-      --jq '[.[] | select(.merged_at != null)][0].number // empty')" || needs_human ticket_merge_lookup_failed
-    if [ -n "$merged_pull" ]; then
-      result "{\"status\":\"no_action\",\"reason\":\"ticket_already_merged\",\"pull\":$merged_pull,\"ticket\":\"${ticket}\"}"
-      printf '%s\n' "::warning title=JDSnack plan.md not updated::${slug} ${ticket} was merged in PR #${merged_pull} but plan.md still marks it ready. Mark it completed and the next ticket ready."
-      summary "### JDSnack loop dispatcher: plan.md needs update" "" "- \`${slug}\` ${ticket} merged in #${merged_pull} but still \`ready\`"
-      exit 0
-    fi
-    # An open item for the same ticket (failed and waiting for the owner, or
-    # just created) must not be duplicated; the owner re-queues that issue.
-    existing_items="$(work_item_numbers "ticket:${slug}:${ticket}")" || needs_human ticket_work_item_lookup_failed
-    if [ -n "$existing_items" ]; then
-      result "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_open\",\"issue\":${existing_items%%$'\n'*}}"
-      exit 0
-    fi
-    enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"
-    ;;
-  promote_spec)
-    slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.slug')"
-    candidate_id="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.id')"
-    key="spec:$candidate_id"
-    if branch_exists "automation/spec-${slug}-"; then
-      result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
-      exit 0
-    fi
-    existing_items="$(spec_work_item_numbers "$key")" || needs_human spec_work_item_lookup_failed
-    if [ -n "$existing_items" ]; then
-      result "{\"status\":\"no_action\",\"reason\":\"spec_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
-      exit 0
-    fi
-    enqueue "" spec "$key" "[Loop] ${slug} Spec 승격" "$decision"
-    ;;
-  *)
-    result "$decision"
-    needs_human "unexpected_decision_status"
-    ;;
-esac
+    decision="$(printf '%s' "$decision" | "$JQ_BIN" -c .)"
+    status="$(printf '%s' "$decision" | "$JQ_BIN" -r '.status // "needs_human"')"
+    case "$status" in
+      no_action|idle)
+        no_action "$decision"
+        return 0
+        ;;
+      needs_human)
+        result "$decision"
+        reason="$(printf '%s' "$decision" | "$JQ_BIN" -r '.reason // "unknown"')"
+        if [ "$reason" = "no_candidate_start_condition_satisfied" ]; then
+          printf '%s\n' '::notice title=JDSnack product decision required::No candidate start condition is satisfied. Work is stopped until an approved product signal arrives.'
+          summary "### JDSnack loop dispatcher: product decision required" "" "- Reason: \`$reason\`"
+          return 0
+        fi
+        summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
+        return 20
+        ;;
+      dispatch_codex)
+        slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.spec_slug')"
+        ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
+        if branch_exists "codex/${slug}-${ticket}"; then
+          no_action "{\"status\":\"no_action\",\"reason\":\"ticket_branch_already_published\",\"branch\":\"codex/${slug}-${ticket}\"}"
+          [ "$SLOTS" -eq 2 ] || return 0
+          excluded+=(--exclude-spec "$slug")
+          continue
+        fi
+        # A merged ticket whose plan.md still says ready (the branch may be
+        # deleted on merge) must not be implemented again; the plan needs updating.
+        merged_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=closed&head=${GITHUB_REPOSITORY%%/*}:codex/${slug}-${ticket}&per_page=10" \
+          --jq '[.[] | select(.merged_at != null)][0].number // empty')" || needs_human ticket_merge_lookup_failed
+        if [ -n "$merged_pull" ]; then
+          result "{\"status\":\"no_action\",\"reason\":\"ticket_already_merged\",\"pull\":$merged_pull,\"ticket\":\"${ticket}\"}"
+          printf '%s\n' "::warning title=JDSnack plan.md not updated::${slug} ${ticket} was merged in PR #${merged_pull} but plan.md still marks it ready. Mark it completed and the next ticket ready."
+          summary "### JDSnack loop dispatcher: plan.md needs update" "" "- \`${slug}\` ${ticket} merged in #${merged_pull} but still \`ready\`"
+          [ "$SLOTS" -eq 2 ] || return 0
+          excluded+=(--exclude-spec "$slug")
+          continue
+        fi
+        # Keep open items and completed items for the same key deduplicated.
+        existing_items="$(work_item_numbers "ticket:${slug}:${ticket}")" || needs_human ticket_work_item_lookup_failed
+        if [ -n "$existing_items" ]; then
+          no_action "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
+          [ "$SLOTS" -eq 2 ] || return 0
+          excluded+=(--exclude-spec "$slug")
+          continue
+        fi
+        enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"
+        ;;
+      promote_spec)
+        slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.slug')"
+        candidate_id="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.id')"
+        key="spec:$candidate_id"
+        if branch_exists "automation/spec-${slug}-"; then
+          result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
+          return 0
+        fi
+        existing_items="$(work_item_numbers "$key")" || needs_human spec_work_item_lookup_failed
+        if [ -n "$existing_items" ]; then
+          result "{\"status\":\"no_action\",\"reason\":\"spec_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
+          return 0
+        fi
+        promotion_items="$(list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
+          "$JQ_BIN" -r 'select(.state == "open" and ((.body // "" | split("\n") | index("- 종류: `spec`")) != null)) | .number')" \
+          || needs_human spec_work_item_lookup_failed
+        promotion_refs="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/automation/spec-" --jq '.[].ref')" \
+          || needs_human spec_promotion_ref_lookup_failed
+        promotion_pulls="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&base=main&per_page=100" --paginate \
+          --jq '.[] | select((.head | if type == "object" then .ref else . end) | strings | startswith("automation/spec-")) | .number')" \
+          || needs_human spec_promotion_pull_lookup_failed
+        if [ -n "$promotion_items$promotion_refs$promotion_pulls" ]; then
+          no_action '{"status":"no_action","reason":"spec_promotion_in_progress"}'
+          return 0
+        fi
+        enqueue "" spec "$key" "[Loop] ${slug} Spec 승격" "$decision"
+        ;;
+      *)
+        result "$decision"
+        needs_human "unexpected_decision_status"
+        ;;
+    esac
+    return 0
+  done
+}
+
+report_stale_running_items
+confirmed_active=""
+confirmed_blocked=""
+for ((assignment = 0; assignment < SLOTS; assignment++)); do
+  enqueued=false
+  apply_weekly_slot_limit
+  read_occupied_items || break
+  [ "$assignment" -lt "$SLOTS" ] || break
+  dispatch_next
+  if [ -n "$confirmed_blocked" ]; then
+    no_action "{\"status\":\"no_action\",\"reason\":\"work_item_blocked\",\"issue\":$confirmed_blocked}"
+    break
+  fi
+  [ "$enqueued" = true ] || break
+done

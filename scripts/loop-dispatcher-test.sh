@@ -9,7 +9,9 @@ FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
 export GH_BIN="$FAKE_GH" GITHUB_REPOSITORY=fixture/repo
 export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
 export FAKE_GH_ACTOR='github-actions[bot]'
+unset JDSNACK_LOOP_SLOTS JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD
 export JDSNACK_LOOP_NOW_EPOCH="$(date -u -d '2026-12-03T12:00:00Z' +%s)"
+export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" TEST_ROOT
 
 fail() { printf 'loop dispatcher test failed: %s\n' "$1" >&2; exit 1; }
 
@@ -18,14 +20,23 @@ make_repo() {
   mkdir -p "$TEST_ROOT/repo/.agent-os/standards" "$TEST_ROOT/repo/.agent-os/product" "$TEST_ROOT/repo/.agent-os/specs/current"
   if [ "$1" = active ]; then
     printf 'active_specs:\n  - .agent-os/specs/current\n' > "$TEST_ROOT/repo/.agent-os/standards/index.yml"
+    printf '{"version":1,"candidates":[{"id":"current","slug":"current","title":"Current","priority":0,"status":"active","spec_path":".agent-os/specs/current","auto_promote":true,"start_condition":{"type":"always"}}]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
   else
     printf 'active_specs: []\n' > "$TEST_ROOT/repo/.agent-os/standards/index.yml"
+    printf '{"version":1,"candidates":[]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
   fi
   printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n' > "$TEST_ROOT/repo/.agent-os/specs/current/plan.md"
-  printf '{"version":1,"candidates":[]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
 }
 
-set_state() { printf '%s\n' "$1" > "$FAKE_GH_STATE"; }
+set_state() {
+  printf '%s\n' "$1" > "$FAKE_GH_STATE"
+  : > "$FAKE_GH_LOG"
+  : > "$GITHUB_STEP_SUMMARY"
+  : > "$TEST_ROOT/waits"
+}
+
+sleep() { printf '%s\n' "$1" >> "$TEST_ROOT/waits"; }
+export -f sleep
 
 dispatch() {
   local code=0
@@ -109,11 +120,17 @@ failed_body="$(printf -- '- 키: `ticket:current:T1`')"
 set_state "$(jq -n --arg body "$failed_body" '{"issues":[
   {"number":50,"title":"[Loop] current T1 구현","body":$body,"labels":["loop:failed","needs-human"],"state":"open","author":"github-actions[bot]"}]}')"
 [ "$(dispatch --apply)" = 0 ] || fail 'open failed ticket exit code'
-grep -Fq '"reason":"ticket_work_item_already_open"' "$TEST_ROOT/out" || fail 'open failed ticket item must block a duplicate'
+grep -Fq '"reason":"ticket_work_item_already_exists"' "$TEST_ROOT/out" || fail 'open failed ticket item must block a duplicate'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'open failed ticket created a duplicate item'
 
+# A finished item still protects the key while its branch or merge is invisible.
+open_failed_ticket="$(cat "$FAKE_GH_STATE")"
+set_state "$(jq '.issues[0] |= (.state = "closed" | .labels = ["loop:done"])' <<< "$open_failed_ticket")"
+[ "$(dispatch --apply)" = 0 ] || fail 'completed ticket exit code'
+grep -Fq '"reason":"ticket_work_item_already_exists"' "$TEST_ROOT/out" || fail 'completed ticket must remain deduplicated'
+
 # A closed failed item lets the ticket be dispatched again.
-set_state "$(jq '(.issues[0]).state = "closed"' "$FAKE_GH_STATE")"
+set_state "$(jq '.issues[0].state = "closed"' <<< "$open_failed_ticket")"
 [ "$(dispatch --apply)" = 0 ] || fail 'closed failed ticket exit code'
 grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'closed failed ticket must allow a new item'
 
@@ -167,5 +184,258 @@ set_state '{"issues":[{"number":41,"title":"[Loop] x","body":"","labels":["loop:
  "comments":[{"id":1,"issue":41,"body":"<!-- jdsnack-loop-status -->\nrunning","user":{"login":"silverThunder09"},"updated_at":"2026-12-03T11:50:00Z"}]}'
 [ "$(dispatch --apply)" = 0 ] || fail 'fresh exit code'
 jq -e '.issues[0].labels | index("needs-human") | not' "$FAKE_GH_STATE" >/dev/null || fail 'fresh item must not get needs-human'
+
+# AC-05 / TC-05: all four mutations wait for the list, accept a fast claim,
+# and leave one assignment even if replay cannot see the filtered queue label.
+for kind in ticket spec issue repair; do
+  make_repo active
+  number=1000
+  fixture='{"issues":[]}'
+  case "$kind" in
+    spec)
+      make_repo none
+      fixture='{"issues":[{"number":30,"title":"[Feature] export","labels":["codex-auto"]}]}' ;;
+    issue)
+      number=20
+      fixture='{"issues":[{"number":20,"title":"[Bug] crash","labels":["codex-auto"]}]}' ;;
+    repair)
+      number=27
+      fixture='{"branches":["codex/current-T1"],"issues":[{"number":27,"title":"리뷰 반려: codex/current-T1","labels":[],"author":"silverThunder09"}]}' ;;
+  esac
+  for mode in delayed claimed timeout; do
+    reads=1
+    comment_reads=0
+    claim=0
+    case "$mode" in
+      claimed) claim="$number" ;;
+      timeout) reads=6 ;;
+    esac
+    case "$kind:$mode" in
+      issue:delayed|repair:delayed) comment_reads=1 ;;
+    esac
+    set_state "$(jq --argjson n "$number" --argjson reads "$reads" --argjson comments "$comment_reads" --argjson claim "$claim" \
+      '.assignment_visibility = {issue:$n, issue_reads:$reads, comment_reads:$comments, claim_issue:$claim}' <<< "$fixture")"
+    code="$(dispatch --apply)"
+    if [ "$mode" = timeout ]; then
+      [ "$code" = 20 ] || fail "$kind must stop after a visibility timeout"
+      jq -se --arg kind "$kind" --arg issue "$number" \
+        'length == 1 and .[0] == {status:"needs_human", reason:"work_item_visibility_unconfirmed", kind:$kind, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind timeout result must identify the assignment"
+      grep -Fq "#$number ($kind)" "$GITHUB_STEP_SUMMARY" || fail "$kind timeout summary must identify the assignment"
+      grep -Fq 'work_item_visibility_unconfirmed' "$GITHUB_STEP_SUMMARY" || fail "$kind timeout summary must give a reason"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq 5 ] || fail "$kind must stop after six reads"
+    else
+      [ "$code" = 0 ] || fail "$kind $mode exit code"
+      jq -e --arg issue "$number" --arg kind "$kind" \
+        '.status == "enqueued" and .kind == $kind and .issue == $issue' "$TEST_ROOT/out" >/dev/null || fail "$kind $mode result"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq "$((reads + comment_reads))" ] || fail "$kind $mode must wait for both lists"
+      if [ "$mode" = claimed ]; then
+        jq -e --argjson n "$number" '.issues[] | select(.number == $n) | .labels | index("loop:running")' \
+          "$FAKE_GH_STATE" >/dev/null || fail "$kind must verify a claimed assignment"
+      fi
+    fi
+
+    if [ "$mode" = timeout ]; then
+      [ "$(FAKE_GH_HIDE_QUEUED_ISSUE="$number" dispatch --apply --event-key 'push:2')" = 0 ] || fail "$kind replay exit code"
+      jq -e '.status == "no_action"' "$TEST_ROOT/out" >/dev/null || fail "$kind replay must not dispatch again"
+      case "$kind" in
+        ticket|spec)
+          [ "$(jq '[.issues[] | select(.author == "github-actions[bot]")] | length' "$FAKE_GH_STATE")" = 1 ] \
+            || fail "$kind replay must not create a second issue" ;;
+        issue|repair)
+          [ "$(jq --argjson n "$number" '[.comments[] | select(.issue == $n)] | length' "$FAKE_GH_STATE")" = 1 ] \
+            || fail "$kind replay must not write a second assignment comment"
+          [ "$(grep -Fc "api -X POST repos/fixture/repo/issues/$number/labels -f labels[]=loop:queued" "$FAKE_GH_LOG")" = 1 ] \
+            || fail "$kind replay must not add the queue label again" ;;
+      esac
+    fi
+  done
+
+  case "$kind" in
+    issue|repair)
+      # AC-05 / TC-05: the assignment comment survives a failed queue label write.
+      set_state "$(jq --argjson n "$number" \
+        '.assignment_visibility = {issue:$n, queue_label_failures:1, issue_reads:1}' <<< "$fixture")"
+      [ "$(dispatch --apply)" = 20 ] || fail "$kind queue label failure exit code"
+      jq -se --arg kind "$kind" --arg issue "$number" \
+        'length == 1 and .[0] == {status:"needs_human", reason:"work_item_queue_label_failed", kind:$kind, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind queue label failure result"
+      jq -e --argjson n "$number" '
+        ([.comments[] | select(.issue == $n)] | length == 1)
+        and (.issues[] | select(.number == $n) | .labels | index("loop:queued") == null)
+      ' "$FAKE_GH_STATE" >/dev/null || fail "$kind must have one comment and no queue label after the failure"
+
+      [ "$(dispatch --apply --event-key 'push:2')" = 0 ] || fail "$kind recovery exit code"
+      jq -e --arg kind "$kind" --arg issue "$number" --arg key "$kind:$number" \
+        '. == {status:"enqueued", kind:$kind, key:$key, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind must recover the missing queue label on replay"
+      jq -e --argjson n "$number" '
+        ([.comments[] | select(.issue == $n)] | length == 1)
+        and (.issues[] | select(.number == $n) | .labels | index("loop:queued") != null)
+      ' "$FAKE_GH_STATE" >/dev/null || fail "$kind must reuse the comment and restore the queue label"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq 1 ] || fail "$kind recovery must wait for list visibility" ;;
+  esac
+done
+
+make_repo active
+untrusted_marker="$(printf '%s' '{"version":1,"kind":"issue","key":"issue:20"}' | base64 | tr -d '\n')"
+set_state "$(jq -n --arg marker "<!-- jdsnack-loop-item:$untrusted_marker -->" '{
+  issues:[{number:20,title:"[Bug] crash",labels:["codex-auto"]}],
+  comments:[{id:1,issue:20,body:$marker,user:{login:"outsider"}}]
+}')"
+[ "$(dispatch --apply)" = 0 ] || fail 'untrusted marker must not stop an assignment'
+jq -e '.comments | map(select(.user.login == "github-actions[bot]")) | length == 1' "$FAKE_GH_STATE" >/dev/null \
+  || fail 'only the trusted dispatcher can record an assignment'
+
+# TC-01 / TC-02 / TC-04: two-slot capacity and per-Spec path checks.
+make_repo active
+queue="$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
+index="$TEST_ROOT/repo/.agent-os/standards/index.yml"
+first_plan="$TEST_ROOT/repo/.agent-os/specs/current/plan.md"
+second_plan="$TEST_ROOT/repo/.agent-os/specs/second/plan.md"
+printf '%s\n' '- paths: [scripts/loop/state.json]' >> "$first_plan"
+mkdir -p "$(dirname "$second_plan")"
+cp "$first_plan" "$second_plan"
+sed -i 's@loop/state.json@loopback.sh@' "$second_plan"
+printf '  - .agent-os/specs/second\n' >> "$index"
+jq '.candidates += [.candidates[0] | .id="second" | .slug="second" | .spec_path=".agent-os/specs/second"]' "$queue" > "$queue.next"
+mv "$queue.next" "$queue"
+export JDSNACK_LOOP_SLOTS=2
+
+set_state '{}'
+[ "$(dispatch --apply)" = 0 ] || fail 'empty two-slot dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:current:T1","ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'each Spec must contribute only one ticket after list confirmation'
+[ "$(dispatch --apply)" = 0 ] || fail 'full two-slot dispatch'
+jq -e '.reason == "work_item_active" and .occupied == 2' "$TEST_ROOT/out" >/dev/null || fail 'full capacity must stop dispatch'
+
+set_state '{}'
+[ "$(JDSNACK_LOOP_SLOTS=1 dispatch --apply)" = 0 ] || fail 'explicit one-slot dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:current:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'explicit one slot must enqueue one ticket'
+jq '.issues[0].labels += ["loop:running"]' "$FAKE_GH_STATE" > "$TEST_ROOT/state.next"
+cp "$TEST_ROOT/state.next" "$TEST_ROOT/one-active"
+
+jq '.issues += [{number:20,title:"Blocked",labels:["loop:blocked"]}]' "$TEST_ROOT/one-active" > "$FAKE_GH_STATE"
+[ "$(dispatch --apply)" = 0 ] || fail 'blocked dispatch'
+jq -e '.reason == "work_item_blocked" and .issue == 20' "$TEST_ROOT/out" >/dev/null || fail 'blocked work must stop both slots'
+[ "$(JDSNACK_LOOP_SLOTS=3 dispatch --apply)" = 20 ] || fail 'invalid slot setting'
+jq -e '.reason == "invalid_loop_slots"' "$TEST_ROOT/out" >/dev/null || fail 'invalid slot setting reason'
+
+cp "$TEST_ROOT/one-active" "$FAKE_GH_STATE"
+sed -i 's@loopback.sh@loop/@' "$second_plan"
+[ "$(dispatch --apply)" = 0 ] || fail 'overlapping path dispatch'
+jq -e '.reason == "work_item_paths_overlap" and .issue == 1000 and .path == "scripts/loop/"' "$TEST_ROOT/out" >/dev/null \
+  || fail 'path collision must identify the active issue and path'
+grep -Fq 'work_item_paths_overlap' "$GITHUB_STEP_SUMMARY" || fail 'path collision must be visible in Actions summary'
+sed -i 's@loop/@loopback.sh@' "$second_plan"
+[ "$(dispatch --apply)" = 0 ] || fail 'second slot dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'dual labels on one issue must consume a single slot'
+
+# AC-06 / TC-06: use the latest valid weekly marker from the repository owner.
+weekly_comment() {
+  jq -cn --arg author "$1" --arg updated "$2" --argjson id "$3" --arg detail "$4" \
+    '{id:$id, issue:90, user:{login:$author}, updated_at:$updated,
+      body:("<!-- jdsnack-loop-status -->\n**자율 루프 워커** · 완료\n\n" + $detail)}'
+}
+
+with_weekly_comments() {
+  local fixture="$1"; shift
+  jq -c --slurpfile comments <(printf '%s\n' "$@") \
+    '.comments = $comments | .issues += [{number:90,title:"[Loop] finished",state:"closed",labels:["loop:done"]}]' \
+    "$fixture"
+}
+
+recent='2026-12-03T11:30:00Z'
+later='2026-12-03T11:45:00Z'
+reset=$((JDSNACK_LOOP_NOW_EPOCH + 3600))
+high="$(weekly_comment fixture "$recent" 10 "<!-- jdsnack-loop-codex-weekly:81,$reset -->")"
+for used in 79 80; do
+  lower="$(weekly_comment Fixture "$later" 9 "<!-- jdsnack-loop-codex-weekly:$used,$reset -->")"
+  set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$lower" "$high")"
+  [ "$(dispatch --apply)" = 0 ] || fail "$used% weekly dispatch"
+  jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+    || fail "the latest valid $used% sample must keep both slots"
+done
+
+set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$high")"
+[ "$(dispatch --apply)" = 0 ] || fail '81% weekly dispatch'
+jq -e '.reason == "work_item_active" and .occupied == 1 and .slots == 1' "$TEST_ROOT/out" >/dev/null \
+  || fail '81% must restrict capacity to one'
+grep -Fq 'Codex 주간 사용률 81% · 기준 80% · 유효 슬롯 1' "$GITHUB_STEP_SUMMARY" \
+  || fail 'summary must explain the weekly limit'
+grep -Eq 'issues/comments\?since=.*--paginate' "$FAKE_GH_LOG" || fail 'weekly comments lookup must paginate'
+
+set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$high")"
+[ "$(JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=81 dispatch --apply)" = 0 ] || fail 'changed weekly threshold dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'a custom threshold must allow equality'
+jq '.issues[0].labels = ["loop:running"]' "$FAKE_GH_STATE" > "$TEST_ROOT/full"
+set_state "$(cat "$TEST_ROOT/full")"
+[ "$(JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=79 dispatch --apply)" = 0 ] || fail 'throttle with two occupied slots'
+jq -e '.reason == "work_item_active" and .occupied == 2 and .slots == 1' "$TEST_ROOT/out" >/dev/null \
+  || fail 'weekly limit must report existing work past capacity'
+jq -e --slurpfile original "$TEST_ROOT/full" '. == $original[0]' "$FAKE_GH_STATE" >/dev/null \
+  || fail 'weekly limit must preserve the two existing assignments'
+
+short="$(weekly_comment fixture "$later" 11 '- Codex 한도: 5시간 99% 사용')"
+expired="$(weekly_comment fixture "$later" 12 "<!-- jdsnack-loop-codex-weekly:99,$JDSNACK_LOOP_NOW_EPOCH -->")"
+untrusted="$(weekly_comment outsider "$later" 13 "<!-- jdsnack-loop-codex-weekly:99,$reset -->")"
+invalid="$(weekly_comment fixture "$later" 14 "<!-- jdsnack-loop-codex-weekly:101,$reset -->")"
+logged="$(weekly_comment fixture "$later" 15 $'실패 기록\n\n<details>\n'"<!-- jdsnack-loop-codex-weekly:99,$reset -->")"
+set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$short" "$expired" "$untrusted" "$invalid" "$logged")"
+[ "$(dispatch --apply)" = 0 ] || fail 'dispatch with no valid weekly data'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'short-window, expired, untrusted and invalid samples must leave capacity at two'
+
+set_state "$(jq '.repository_comment_lookup_failure = true' "$TEST_ROOT/one-active")"
+[ "$(dispatch --apply)" = 0 ] || fail 'dispatch when weekly data lookup fails'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'lookup failure must use the configured capacity'
+grep -Fq 'Codex 주간 사용률 조회 실패' "$GITHUB_STEP_SUMMARY" || fail 'weekly lookup failure must be visible'
+[ "$(JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=101 dispatch --apply)" = 20 ] || fail 'invalid weekly threshold'
+jq -e '.reason == "invalid_codex_weekly_threshold"' "$TEST_ROOT/out" >/dev/null || fail 'invalid weekly threshold reason'
+
+for kind in issue repair; do
+  if [ "$kind" = issue ]; then
+    candidate='{"number":20,"title":"[Bug] crash","labels":["codex-auto"]}'
+  else
+    candidate='{"number":20,"title":"리뷰 반려: codex/example","labels":[]}'
+  fi
+  jq --argjson candidate "$candidate" '.branches=["codex/example"] | .issues += [$candidate]' "$TEST_ROOT/one-active" > "$FAKE_GH_STATE"
+  [ "$(dispatch --apply)" = 0 ] || fail "$kind candidate with active ticket"
+  jq -e '.reason == "work_item_paths_unknown" and .candidate_issue == 20' "$TEST_ROOT/out" >/dev/null \
+    || fail "$kind must wait for existing work to finish"
+
+  set_state "$(jq -n --argjson candidate "$candidate" '{branches:["codex/example"],issues:[$candidate]}')"
+  [ "$(dispatch --apply)" = 0 ] || fail "$kind must still dispatch alone"
+  jq -es --arg kind "$kind" 'map(select(.status == "enqueued") | .kind) == [$kind] and last.reason == "work_item_paths_unknown"' \
+    "$TEST_ROOT/out" >/dev/null || fail "existing $kind must exclude Feature candidates"
+done
+
+# TC-03: active promotion work and unpublished-to-main PRs reserve the sole promotion slot.
+make_repo active
+printf '%s\n' '- paths: [scripts/loop/state.json]' >> "$first_plan"
+set_state '{"issues":[{"number":21,"title":"[Feature] next","labels":["codex-auto"]}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'promotion beside active ticket'
+jq -es 'map(select(.status == "enqueued") | .kind) == ["ticket","spec"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'promotion should use the second slot if its scope is disjoint'
+jq 'del(.issues[] | select(.number == 1000)) | .issues[0].title="[Feature] other" | .issues[0].number=22' "$FAKE_GH_STATE" > "$TEST_ROOT/state.next"
+mv "$TEST_ROOT/state.next" "$FAKE_GH_STATE"
+# A waiting ticket with a path conflict leaves room only for another promotion, which is reserved.
+sed -i 's@scripts/loop/state.json@.agent-os/product/spec-queue.json@' "$first_plan"
+[ "$(dispatch --apply)" = 0 ] || fail 'open promotion reservation'
+jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion must prevent another promotion'
+
+make_repo none
+set_state '{"issues":[{"number":22,"title":"[Feature] other","labels":["codex-auto"]}],"pulls":[{"number":11,"head":"automation/spec-issue-21-20261215000000","state":"open"}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'pending promotion PR reservation'
+jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion PR must reserve the slot without an open work item'
+
+grep -Eq '^ *group: jdsnack-autonomous-loop$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency group'
+grep -Eq '^ *cancel-in-progress: false$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency cancellation'
+grep -Fq 'JDSNACK_LOOP_SLOTS: ${{ vars.JDSNACK_LOOP_SLOTS }}' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'Actions slot setting'
+grep -Fq 'JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD: ${{ vars.JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD }}' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'Actions weekly threshold setting'
 
 printf 'Loop dispatcher tests passed\n'

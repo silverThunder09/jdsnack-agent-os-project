@@ -16,13 +16,13 @@
 
 - 현재 구현 중인 기능 문서
 - `requirements`, `acceptance-criteria`, `test-scenarios`, `traceability`를 갖춘 상태
-- `specs/YYYY-MM-DD-<slug>/`에 위치
-- **구현 중 활성 spec(`active_specs`)은 정확히 1개**만 유지합니다(현재 구현 대상). Feature Spec 완료 PR에서 이전 spec을 archive한 뒤 다음 spec을 아직 시작하지 않은 전환 상태는 0개를 허용합니다.
+- `specs/` 아래의 Spec 경로에 위치합니다. 자동 승격은 큐에 경로가 없으면 `specs/<slug>/`를 씁니다.
+- `active_specs`와 실행 큐의 `active` 상태에 같은 Spec 집합을 유지합니다. 활성 Spec은 최대 두 개이며, 전환 상태에서는 0개를 허용합니다. [ADR-037](../adr/adr-037-parallel-feature-dispatch.md)
 - 실행 큐의 정본은 `.agent-os/product/spec-queue.json`입니다. `spec-backlog.md`는 사람이 읽는 후보 설명과 시작조건을 제공하고, 큐는 우선순위·상태·기계적으로 판정할 수 있는 승격조건을 보관합니다.
-- 다중 티켓 Feature Spec은 `plan.md`에 `T1…Tn`의 상태·의존성·완료 조건을 둡니다. 자동화는 준비된 티켓 하나만 claim합니다.
+- 다중 티켓 Feature Spec은 `plan.md`에 `T1…Tn`의 상태·의존성·완료 조건과 `paths:`를 둡니다. 예상 경로에는 같이 갱신할 계획서와 추적성 문서를 포함합니다. 자동화는 각 Spec에서 의존성이 완료된 준비 티켓을 한 번에 하나 선택합니다.
 - 티켓 PR이 머지되면 같은 Feature Spec의 티켓 상태와 traceability를 갱신하고, 다음 준비 티켓으로 진행합니다. 티켓 완료만으로 Spec을 archive하지 않습니다.
-- 마지막 티켓과 Feature Spec 전체 수용 기준이 통과하면, 같은 완료 PR에서 active Spec을 `.agent-os/archive/specs/`로 이동하고 `active_specs`를 비웁니다.
-- 마지막 티켓과 전체 수용 기준이 통과하면 이벤트 기반 자율 루프가 큐의 첫 번째 eligible 후보를 선택합니다. 후보가 자동 판정 가능한 조건을 충족하면 새 Feature Spec을 생성·활성화하고 T1을 Codex에 디스패치합니다.
+- 승격 PR은 완료된 Spec 한 건을 `.agent-os/archive/specs/`로 옮기고 해당 색인과 큐 항목을 갱신할 수 있습니다. 다른 활성 Spec과 큐 항목은 보존합니다.
+- 유효 슬롯과 활성 자리가 남으면 자율 루프가 큐의 첫 번째 eligible 후보를 평가합니다. 승격은 한 번에 하나씩 진행하며, 새 Spec이 `main`에 반영되면 T1을 배정할 수 있습니다.
 - 시작조건이 사람의 제품 판단이나 외부 신호를 요구하면 해당 후보를 추측해 승격하지 않고 `needs-human`으로 알립니다. `product-signal:*` Issue 라벨은 검증된 외부 신호로 큐의 조건을 해제합니다.
 
 ### 3. 안정화

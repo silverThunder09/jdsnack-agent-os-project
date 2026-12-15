@@ -1,6 +1,6 @@
 # JDSnack 에이전트 안내 지도
 
-JDSnack은 개발자 이력서와 JD를 AI로 분석하는 웹 서비스입니다. `./.agent-os/standards/index.yml`에는 현재 구현할 `active_specs` 하나만 두고, 다음 후보는 `./.agent-os/product/spec-backlog.md`에 짧게 관리합니다. 과거·대체된 기획 문서는 archive에 보관합니다.
+JDSnack은 개발자 이력서와 JD를 AI로 분석하는 웹 서비스입니다. `./.agent-os/standards/index.yml`에는 구현 중인 `active_specs`를 최대 두 개 두고, 다음 후보는 `./.agent-os/product/spec-backlog.md`에서 관리합니다. 과거·대체된 기획 문서는 archive에 보관합니다.
 
 이 파일은 긴 설명서가 아니라, 작업을 시작할 때 보는 짧은 지도입니다.
 
@@ -29,7 +29,7 @@ JDSnack은 개발자 이력서와 JD를 AI로 분석하는 웹 서비스입니�
 2. 기술 방향: `.agent-os/product/tech-stack.md`
 3. 프로젝트 용어: `.agent-os/product/glossary.md`
 4. 하네스 규칙: `.agent-os/standards/codex-harness.md`
-5. 현재 구현 기능: `.agent-os/standards/index.yml`의 `active_specs` 1개와 `.agent-os/product/spec-queue.json`의 실행 큐 참조
+5. 현재 구현 기능: `.agent-os/standards/index.yml`의 `active_specs`에서 배정된 Spec을 찾고 `.agent-os/product/spec-queue.json`의 실행 큐를 확인합니다.
 
 ## 기준 문서 위치
 

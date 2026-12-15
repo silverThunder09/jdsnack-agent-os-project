@@ -241,3 +241,9 @@
 - 결정: 계정·서울 날짜·한도 종류별로 제공자 호출 전에 예약하고, 분석과 자기소개서는 기존 사용량을 이어받아 기본 5회를 공유합니다.
 - 상태: `accepted` (2026-12-12 Issue #463 T1)
 - 상세: [adr-036-feature-specific-ai-quotas](../adr/adr-036-feature-specific-ai-quotas.md)
+
+## ADR-037 활성 Spec 두 개와 경로 기반 병렬 배정
+
+- 결정: 활성 Spec을 최대 두 개 유지하고, 디스패처는 슬롯이 남고 예상 변경 경로가 겹치지 않을 때 병렬로 배정합니다.
+- 상태: `accepted` (2026-12-15 Issue #470 T2)
+- 상세: [adr-037-parallel-feature-dispatch](../adr/adr-037-parallel-feature-dispatch.md)

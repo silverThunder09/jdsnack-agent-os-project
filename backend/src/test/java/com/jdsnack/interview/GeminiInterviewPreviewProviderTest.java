@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -80,7 +83,8 @@ class GeminiInterviewPreviewProviderTest {
     }
 
     @Test
-    void invalidQuestionSchemaReturnsInterviewGenerationFailure() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void invalidQuestionSchemaReturnsInterviewGenerationFailure(CapturedOutput output) {
         GeminiApiException exception = assertThrows(
                 GeminiApiException.class,
                 () -> provider.parseResponse(geminiResponse("""
@@ -93,6 +97,8 @@ class GeminiInterviewPreviewProviderTest {
         );
 
         assertThat(exception.errorCode()).isEqualTo(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
+        assertThat(exception.errorCode().status().value()).isEqualTo(502);
+        assertThat(output.getAll()).contains("reasons=[no_valid_questions] received=0 retained=0");
     }
 
     @Test
@@ -148,7 +154,37 @@ class GeminiInterviewPreviewProviderTest {
     }
 
     @Test
-    void contextResponseWithoutGapQuestionFails() {
+    void matchesEvidenceWithDifferentWhitespaceInPdfAndAnalysisContext() throws Exception {
+        // AC-02 / TC-02: PDF에서 추출된 이력서 근거와 분석 근거의 공백 차이를 허용한다.
+        var request = new InterviewPreviewRequest(
+                new InterviewPreviewRequest.ResumeSource("FILE", "Spring Boot로 주문\r\n  API를\u00a0설계했습니다."),
+                null, null,
+                new InterviewPreviewRequest.AnalysisContext(List.of("테스트  자동화 사례"), List.of("지속적 통합")));
+
+        InterviewPreviewResponse response = provider.parseResponse(geminiResponse("""
+                {
+                  "questions": [
+                    {"question": "주문 API 질문", "category": "experience", "keypoints": "역할과 결과",
+                     "evidence": {"type": "RESUME", "text": "주문 API를 설계했습니다."}},
+                    {"question": "테스트 질문", "category": "technical", "keypoints": "보완 계획",
+                     "evidence": {"type": "GAP", "text": "테스트 자동화 사례"}},
+                    {"question": "통합 질문", "category": "technical", "keypoints": "인접 경험",
+                     "evidence": {"type": "MISSING_KEYWORD", "text": "지속적\\t  통합"}}
+                  ],
+                  "strategy": "전략",
+                  "summary": "요약"
+                }
+                """), request);
+
+        assertThat(response.questions()).extracting(InterviewPreviewResponse.Question::evidence).containsExactly(
+                new InterviewPreviewResponse.Evidence(InterviewPreviewResponse.EvidenceType.GAP, "테스트 자동화 사례"),
+                new InterviewPreviewResponse.Evidence(InterviewPreviewResponse.EvidenceType.MISSING_KEYWORD, "지속적\t  통합"),
+                new InterviewPreviewResponse.Evidence(InterviewPreviewResponse.EvidenceType.RESUME, "주문 API를 설계했습니다."));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void contextResponseWithoutGapQuestionFails(CapturedOutput output) {
         GeminiApiException exception = assertThrows(
                 GeminiApiException.class,
                 () -> provider.parseResponse(geminiResponse("""
@@ -164,6 +200,58 @@ class GeminiInterviewPreviewProviderTest {
         );
 
         assertThat(exception.errorCode()).isEqualTo(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
+        assertThat(output.getAll()).contains("reasons=[missing_gap_based_question] received=1 retained=1");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void logsOnlyValidationReasonsAndCountsWhenResumeQuestionsAreDropped(CapturedOutput output) {
+        // AC-02 / TC-02: 이력서 질문이 걸러지면 502와 원문 없는 집계 로그를 남긴다.
+        GeminiApiException exception = assertThrows(
+                GeminiApiException.class,
+                () -> provider.parseResponse(geminiResponse("""
+                        {
+                          "questions": [
+                            {"question": "테스트 자동화 질문 본문", "category": "technical", "keypoints": "답변 포인트",
+                             "evidence": {"type": "GAP", "text": "테스트 자동화 사례가 부족합니다."}},
+                            {"question": "키워드 질문 본문", "category": "technical", "keypoints": "답변 포인트",
+                             "evidence": {"type": "MISSING_KEYWORD", "text": "Kubernetes"}},
+                            {"question": "이력서 질문 본문", "category": "experience", "keypoints": "답변 포인트",
+                             "evidence": {"type": "RESUME", "text": "주문API를 설계"}},
+                            {"question": "분류가 잘못된 질문 본문", "category": "sensitive_category", "keypoints": "답변 포인트"}
+                          ],
+                          "strategy": "전략 원문",
+                          "summary": "요약 원문"
+                        }
+                        """), new InterviewPreviewRequest(contextRequest().resumeSource(), "직무명", "공고 원문",
+                        contextRequest().analysisContext()))
+        );
+
+        assertThat(exception.errorCode()).isEqualTo(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
+        assertThat(output.getAll())
+                .containsPattern("(?m)^.*\\bWARN\\b.*Interview preview validation failed")
+                .contains("reasons=[missing_resume_question] received=4 retained=2 gap=1 missingKeyword=1 resume=0"
+                        + " withoutEvidence=0 discardedInvalidQuestion=1 discardedUnverifiedEvidence=1")
+                .doesNotContain(RESUME, "공고 원문", "질문 본문", "답변 포인트", GAP, KEYWORD, "주문API를 설계",
+                        "sensitive_category", "전략 원문", "요약 원문", "test-api-key");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void logsMissingStrategyAndSummaryWithCounts(CapturedOutput output) {
+        GeminiApiException exception = assertThrows(
+                GeminiApiException.class,
+                () -> provider.parseResponse(geminiResponse("""
+                        {
+                          "questions": [{"question": "주문 API 질문", "category": "experience", "keypoints": "역할과 결과"}],
+                          "summary": "  "
+                        }
+                        """), plainRequest())
+        );
+
+        assertThat(exception.errorCode()).isEqualTo(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
+        assertThat(output.getAll()).contains("reasons=[missing_strategy, missing_summary] received=1 retained=1"
+                + " gap=0 missingKeyword=0 resume=0 withoutEvidence=1");
     }
 
     @Test
