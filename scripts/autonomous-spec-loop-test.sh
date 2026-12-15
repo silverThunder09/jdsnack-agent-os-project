@@ -733,7 +733,7 @@ cp "$ROOT_DIR/scripts/docs-harness.sh" "$harness_repo/scripts/"
 touch "$harness_repo/.agent-os/product/spec-backlog.md"
 index="$harness_repo/.agent-os/standards/index.yml"
 for slug in first second; do
-  cp -R "$ROOT_DIR/.agent-os/specs/2026-12-15-issue-470" "$harness_repo/.agent-os/specs/$slug"
+  cp -R "$ROOT_DIR/.agent-os/archive/specs/2026-12-15-issue-470" "$harness_repo/.agent-os/specs/$slug"
 done
 harness() { bash "$harness_repo/scripts/docs-harness.sh" --specs-only; }
 printf 'active_specs:\n  - .agent-os/specs/first\n' > "$index"
