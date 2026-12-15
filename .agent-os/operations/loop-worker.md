@@ -13,12 +13,12 @@
 - 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 디스패처가 만든 `[Loop] ...` 이슈를 씁니다.
 - 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
 - 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패에는 `needs-human`도 붙습니다(한도 중단은 자동 재개라 붙지 않음).
-- 디스패처는 열린 `loop:queued`·`loop:running` 이슈를 번호 기준으로 합쳐 슬롯 정원을 적용합니다. 열린 `loop:blocked`는 신규 배정을 중단합니다. `JDSNACK_LOOP_SLOTS`의 기본값은 1이며, Actions 연결은 [T3](../specs/2026-12-15-issue-470/plan.md)에서 적용합니다.
+- 디스패처는 열린 `loop:queued`·`loop:running` 이슈를 번호 기준으로 합쳐 슬롯 정원을 적용합니다. 열린 `loop:blocked`는 신규 배정을 중단합니다. Actions 저장소 변수 `JDSNACK_LOOP_SLOTS`의 기본값은 1입니다.
 
 ## 디스패처 결정 순서
 
 1. `loop:running` 항목의 워커 상태 댓글이 30분 넘게 갱신되지 않았으면 `needs-human` 라벨과 안내 댓글을 한 번 남깁니다. 재할당은 하지 않습니다.
-2. 정원이 찼거나 차단 이슈가 열려 있으면 `no_action`을 기록합니다.
+2. 2슬롯 설정이면 저장소 소유자의 워커 상태 댓글에서 가장 최근의 유효한 주간 사용률을 확인합니다. 기준을 초과하면 유효 정원을 1로 낮추고 Actions 요약에 사용률, 기준과 슬롯 수를 기록합니다. 정원이 찼거나 차단 이슈가 열려 있으면 `no_action`을 기록합니다.
 3. 신뢰된 반려 이슈를 우선 확인하고, 그다음 `codex-auto`가 붙은 열린 `[Bug]` 중 완료·실패 라벨과 게시 브랜치가 없는 가장 오래된 이슈를 확인합니다. 두 종류 모두 단독으로 배정합니다.
 4. `codex-auto`가 붙은 열린 `[Feature]` 이슈를 후보로 넣고 [결정 엔진](../../scripts/autonomous_spec_loop.py)으로 활성 Spec별 준비 티켓이나 승격을 고릅니다. 두 번째 항목은 배정 표식의 변경 경로를 확인해 겹치지 않을 때 배정합니다. 열린 승격 항목이나 게시된 승격 브랜치·열린 PR은 승격 자리를 예약합니다.
 
@@ -38,7 +38,7 @@
 - 성공: `loop:done`, `[Loop]` 이슈는 닫습니다. 티켓·버그는 게시된 브랜치로 `main` 대상 PR을 엽니다(같은 브랜치의 열린 PR이 있으면 재사용). 제목은 실행기 커밋 제목, 본문은 Codex가 저장소 루트에 남긴 `.jdsnack-pr-body.md`(실행기가 커밋 전에 꺼내 워커에 넘기며 커밋하지 않음)를 쓰고, 없으면 PR 템플릿과 "본문을 채워 달라"는 안내를 넣습니다. 버그 PR 본문에는 `Closes #<번호>`가 들어갑니다. 브랜치가 `backend/**`와 `frontend/**`를 함께 바꾸는데 본문에 `예외 적용 여부: 있음`이 없으면, 워커가 그 줄과 `같은 PR에 포함한 이유:`를 채워 PR 계약 실패를 막습니다(한 티켓은 한 기능). 상태 댓글에 PR 링크를 남기고, PR 생성이 실패하면 PR 만들기 링크를 남깁니다. 끝나면 디스패처를 `workflow_dispatch`로 깨웁니다.
 - 실패: `loop:failed` + `needs-human`, 종료 코드·보존된 작업 사본 경로·로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사 실패, `main`과의 충돌, `main` 반영 후 테스트 실패는 상태 댓글의 첫 표시 줄에 표시합니다. 충돌 시 merge를 중단해 원래 커밋을 보존하고, 테스트 실패 시 merge한 커밋을 보존합니다.
 - Codex 사용량(#350): 실행기는 구현·버그·반려 수정 Codex 실행이 끝나면(실패해도) 그 실행의 Codex 세션 기록(`%USERPROFILE%\.codex\sessions`, `JDSNACK_CODEX_SESSIONS_DIR`·`CODEX_HOME`으로 바꿀 수 있음)에서 작업 사본 경로가 같은 세션만 골라 `codex usage: calls=… input=… cached=… output=… total=…` 한 줄을 로그에 남깁니다. 워커는 이 줄을 상태 댓글에 "Codex 사용량: 호출 N회, 토큰 xM (입력 중 캐시, 출력)"으로 옮깁니다. 호출 수는 세션의 서로 다른 누적 토큰 값 개수입니다. 기록을 못 찾으면 "확인 못함"과 사유를 남기고 실행은 그대로 진행합니다. 티켓 간 비교에는 [#503 측정 기록](codex-command-wait-measurement.md)의 표본과 기준값을 사용합니다.
-- Codex 한도: 같은 세션 기록의 마지막 `rate_limits`(플랜 전체 기준)에서 5시간·주간 창의 사용 비율과 초기화 시각을 `codex limits: primary=사용%,창(분),초기화epoch secondary=…`로 남기고, 워커는 상태 댓글에 "Codex 한도: 5시간 N% 사용 (MM-DD HH:MM KST 초기화), 주간 N% 사용 (…)"으로 옮깁니다. 루프가 개발자 몫을 얼마나 남겼는지 매 항목에서 볼 수 있습니다. 기록에 한도 정보가 없으면 줄을 생략합니다.
+- Codex 한도: 같은 세션 기록의 마지막 `rate_limits`(플랜 전체 기준)에서 5시간·주간 창의 사용 비율과 초기화 시각을 `codex limits: primary=사용%,창(분),초기화epoch secondary=…`로 남기고, 워커는 상태 댓글에 "Codex 한도: 5시간 N% 사용 (MM-DD HH:MM KST 초기화), 주간 N% 사용 (…)"으로 옮깁니다. 10080분 주간 창에 초기화 Unix 시각이 있으면 같은 댓글에 `<!-- jdsnack-loop-codex-weekly:사용률,초기화epoch -->` 표식을 추가합니다. 디스패처는 저장소 소유자 계정이 작성한 댓글의 표식만 사용합니다.
 - 테스트 범위(#350): 구현 프롬프트는 구현 중엔 관련 테스트만, 전체 검증(백엔드 test, 프론트 lint·test, 해당 시 e2e)은 마지막에 한 번만 돌리고 출력은 요약과 실패 부분만 보라고 지시합니다. 전체 검증을 생략하거나 실패를 숨기라는 뜻은 아닙니다. 반려 수정과 Claude 자체 리뷰 후 수정은 이미 검증된 브랜치의 일부만 고치므로 고친 파일에 해당하는 검증만 돌리고 백엔드·프론트 전체 테스트는 돌리지 않습니다. 게시 전 실행기의 재검증과 PR CI가 전체를 다시 확인합니다(#427 수정에서 스크립트·문서만 고치는데 전체 테스트와 반복 진행 확인으로 58회·4.8M 토큰을 쓴 뒤 바꿈). 임시 폴더에 만든 Gradle 홈은 데몬을 끄고 지웁니다.
 - 명령 대기(#503): 티켓·버그 구현과 반려·자체 리뷰 수정 프롬프트는 실행 세션이 반환되면 `wait` 또는 빈 입력의 `write_stdin`에서 한 번에 120~300초를 기다리도록 지시합니다. 도구가 더 짧게 제한하면 허용되는 최장 시간을 씁니다. 종료 여부는 같은 세션의 반환값으로 확인하고, 실행 중일 때만 다시 길게 기다립니다. 종료 코드와 실패 요약을 확인합니다.
 - Claude 자체 리뷰([자동화 목표 흐름](automation-flow.md) 4단계): 티켓·버그·반려 수정 커밋을 게시하기 직전에 실행기가 Claude CLI로 읽기 전용 리뷰를 합니다. CLI는 `CLAUDE_BIN` → PATH의 `claude`/`claude.exe` → `%USERPROFILE%\.local\bin\claude.exe` → Claude 데스크톱 앱의 `claude-code\<버전>\claude.exe` 순으로 찾습니다. 결과와 관계없이 게시하고, 미통과여도 Codex 수정은 하지 않습니다(PR 리뷰 반려 때 한 번 수정, `JDSNACK_SELF_REVIEW_FIX=1`이면 예전처럼 게시 전 수정 1회). 상태 댓글에 "Claude 자체 리뷰: 통과/미통과/건너뜀"과 점수가 남습니다. `JDSNACK_CLAUDE_SELF_REVIEW=0`이면 끕니다. 시간 제한은 `JDSNACK_CLAUDE_REVIEW_TIMEOUT`(기본 1200초).
@@ -71,6 +71,8 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 - 기본값과 `-Slots 1`은 기존 경로인 `state/worker.lock`과 `state/executor`로 한 항목을 처리합니다.
 - 2슬롯 적용 전에 실행 중인 항목이 없는지 이슈의 `loop:running`과 `worker.log`에서 확인합니다. Windows에서 4174·4175가 비어 있는지, Codex 로그인과 병렬 검증에 필요한 메모리·디스크 여유를 확인합니다.
 - 작업이 비어 있을 때 작업 스케줄러의 `JDSnack Loop Worker`를 중지합니다. 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Slots 2`를 실행해 다시 등록합니다. 설치기는 `worker.env`에 `JDSNACK_LOOP_SLOTS=2`를 기록하고 WSL 워커가 시작할 때 읽습니다. 수동 `--once`에서는 같은 환경 변수를 직접 지정합니다. 1슬롯으로 되돌릴 때는 작업을 마친 후 같은 절차에서 `-Slots 1`을 사용합니다.
+- GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables**에서 `JDSNACK_LOOP_SLOTS`를 PC 워커와 같은 값으로 맞춥니다. 두 곳을 모두 2로 설정한 뒤 Actions의 디스패처 실행 요약과 워커 상태 댓글에서 배정을 확인합니다. 1슬롯 복귀 시 저장소 변수를 1로 설정하거나 삭제합니다.
+- 주간 기준을 바꿀 때는 같은 위치에서 `JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`를 0~100의 정수로 설정합니다. 기본값 80에서 주간 사용률이 80%를 초과하면 신규 배정 정원이 1로 내려갑니다. 이미 대기·실행 중인 항목은 그대로 진행합니다. 유효한 주간 기록이 없으면 설정된 슬롯 수를 사용합니다.
 - 병렬 슬롯 N은 `state/worker-slot-N.lock`, `state/executor-N`, `gradle/slot-N`을 사용합니다. Playwright 포트는 슬롯 1이 4174, 슬롯 2가 4175입니다. 실행과 게시 전 재검증에는 같은 환경을 전달하며 WSL은 `WSLENV`로 Windows에 Gradle 경로와 포트를 전달합니다. 작업 사본은 `worktrees/item-<번호>/`에 있습니다.
 - `--once`는 빈 슬롯마다 새 항목을 최대 하나 배정하고 자신이 시작한 실행이 끝나면 종료합니다. `loop:blocked`가 열려 있으면 두 슬롯의 신규 배정을 모두 멈춥니다. 기존 실행은 끝까지 진행합니다. 자동 재시도 시간이 되면 대기열로 돌려보내며, 수동으로 차단을 해제하려면 해당 항목의 `loop:blocked`를 제거합니다.
 - 중단 뒤 다음 주기는 파일 잠금이 풀린 슬롯의 잔여 상태와 해당 슬롯의 실행기 잠금을 회수합니다. `state`의 `.guard` 파일 자체는 잠금의 기준으로 남겨 둡니다. 이슈 잠금이 남아 있는 항목은 실행·복구·정리에서 건너뜁니다. 복구 결과와 배정 번호는 각 이슈의 기존 상태 댓글에서 확인합니다.
