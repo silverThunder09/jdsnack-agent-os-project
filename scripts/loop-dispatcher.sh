@@ -18,6 +18,7 @@ EVENT_KEY="${GITHUB_EVENT_NAME:-manual}:${GITHUB_RUN_ID:-local}"
 STALE_MINUTES="${JDSNACK_LOOP_STALE_MINUTES:-30}"
 NOW_EPOCH="${JDSNACK_LOOP_NOW_EPOCH:-$(date -u +%s)}"
 APPLY=false
+WORK_ITEM_LABELS=("$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_DONE" "$LOOP_LABEL_FAILED")
 
 usage() {
   cat <<'USAGE'
@@ -157,8 +158,7 @@ assignment_visible() {
       select(.number == $number)
       | select(any(.labels[]; .name as $label | $ARGS.positional | index($label) != null))
       | select($marker == "" or ((.body // "" | split("\n") | index($marker)) != null))
-      | .number' --args "$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED" \
-        "$LOOP_LABEL_DONE" "$LOOP_LABEL_FAILED")" || return 1
+      | .number' --args "${WORK_ITEM_LABELS[@]}")" || return 1
   [ -n "$visible" ] || return 1
   case "$kind" in
     issue|repair)
@@ -182,24 +182,35 @@ wait_for_work_item() {
 enqueue() {
   # $1 issue number to label (empty: create a new item issue), $2 kind, $3 key,
   # $4 title for a new item, $5 decision JSON
-  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body markers
+  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body markers="" requeue
   if [ -n "$target" ]; then
     markers="$(assignment_markers "$target" "$kind" "$key")" || needs_human work_item_assignment_lookup_failed "$kind" "$target"
-    if [ -n "$markers" ]; then
+  fi
+  if [ -n "$markers" ]; then
+    # A failed label write can leave only the comment. Read the issue directly
+    # because the filtered queue list can also miss a successful write.
+    requeue="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$target" |
+      "$JQ_BIN" -r '.state == "open" and all(.labels[]; .name as $label | $ARGS.positional | index($label) == null)' \
+        --args "${WORK_ITEM_LABELS[@]}" "$LOOP_LABEL_NEEDS_HUMAN")" || needs_human work_item_state_lookup_failed "$kind" "$target"
+    if [ "$requeue" != true ]; then
       result "{\"status\":\"no_action\",\"reason\":\"work_item_already_assigned\",\"issue\":$target}"
       summary "### JDSnack loop dispatcher" "" "- Existing assignment: #$target ($kind)"
       return 0
     fi
-  fi
-  payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
-    --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
-  marker="$(loop_encode_marker "$payload")"
-  if [ "$APPLY" = true ]; then
+    marker="${markers%%$'\n'*}"
+  else
+    payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
+      --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
+    marker="$(loop_encode_marker "$payload")"
     body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
+  fi
+  if [ "$APPLY" = true ]; then
     if [ -n "$target" ]; then
-      loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null \
-        || needs_human work_item_assignment_write_failed "$kind" "$target"
-      loop_remove_label "$target" "$LOOP_LABEL_DONE"
+      if [ -z "$markers" ]; then
+        loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null \
+          || needs_human work_item_assignment_write_failed "$kind" "$target"
+        loop_remove_label "$target" "$LOOP_LABEL_DONE"
+      fi
       loop_add_label "$target" "$LOOP_LABEL_QUEUED" || needs_human work_item_queue_label_failed "$kind" "$target"
     else
       target="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \

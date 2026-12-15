@@ -248,6 +248,31 @@ for kind in ticket spec issue repair; do
       esac
     fi
   done
+
+  case "$kind" in
+    issue|repair)
+      # AC-05 / TC-05: the assignment comment survives a failed queue label write.
+      set_state "$(jq --argjson n "$number" \
+        '.assignment_visibility = {issue:$n, queue_label_failures:1, issue_reads:1}' <<< "$fixture")"
+      [ "$(dispatch --apply)" = 20 ] || fail "$kind queue label failure exit code"
+      jq -se --arg kind "$kind" --arg issue "$number" \
+        'length == 1 and .[0] == {status:"needs_human", reason:"work_item_queue_label_failed", kind:$kind, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind queue label failure result"
+      jq -e --argjson n "$number" '
+        ([.comments[] | select(.issue == $n)] | length == 1)
+        and (.issues[] | select(.number == $n) | .labels | index("loop:queued") == null)
+      ' "$FAKE_GH_STATE" >/dev/null || fail "$kind must have one comment and no queue label after the failure"
+
+      [ "$(dispatch --apply --event-key 'push:2')" = 0 ] || fail "$kind recovery exit code"
+      jq -e --arg kind "$kind" --arg issue "$number" --arg key "$kind:$number" \
+        '. == {status:"enqueued", kind:$kind, key:$key, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind must recover the missing queue label on replay"
+      jq -e --argjson n "$number" '
+        ([.comments[] | select(.issue == $n)] | length == 1)
+        and (.issues[] | select(.number == $n) | .labels | index("loop:queued") != null)
+      ' "$FAKE_GH_STATE" >/dev/null || fail "$kind must reuse the comment and restore the queue label"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq 1 ] || fail "$kind recovery must wait for list visibility" ;;
+  esac
 done
 
 make_repo active

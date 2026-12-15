@@ -14,7 +14,7 @@
 - 파일 경로의 일치와 디렉터리의 경로 구성 요소 단위 포함 관계를 검사합니다. `scripts/loop/`는 `scripts/loop/state.json`을 포함하며 `scripts/loopback.sh`와는 겹치지 않습니다. 승격은 활성 색인·큐·백로그와 승격·보관 대상 문서 경로를 변경 범위로 사용합니다. 범위를 확인할 수 없는 승격도 단독으로 처리합니다.
 - [워커 운영 정본](../../operations/loop-worker.md#작업-항목)의 신뢰된 배정 표식과 키를 재사용합니다. `ticket`·`spec`은 저장소 이슈 목록에서 새 이슈 번호, 배정 표식이 있는 본문, 작업 상태 라벨을 확인합니다. `issue`·`repair`는 기존 이슈 번호와 상태 라벨을 확인한 뒤 댓글 목록에서 같은 배정 표식을 찾습니다. 두 조회 모두 페이지를 순회하며, 워커가 먼저 가져가 `running`, `blocked`, `done`, `failed`로 전이된 결과도 인식합니다.
 - 최초 조회를 포함해 최대 6회 확인하고 조회 사이에 5초씩 기다립니다. `--apply`의 `enqueued`는 확인을 마친 뒤 실제 이슈 번호와 함께 출력합니다. 확인에 실패하면 `needs_human`에 `reason=work_item_visibility_unconfirmed`, `kind`, `issue`를 기록하고 종료 코드 `20`으로 중단합니다.
-- 재실행에서는 같은 키의 열린 작업 이슈와 `loop:done` 이슈를 재사용합니다. 기존 버그·반려 이슈에 신뢰된 작성자의 같은 종류·키 표식이 있으면 `work_item_already_assigned`를 반환합니다. 기존 표식으로 다시 실행할 때는 해당 이슈를 `loop:queued`로 되돌립니다.
+- 재실행에서는 같은 키의 열린 작업 이슈와 `loop:done` 이슈를 재사용합니다. 기존 버그·반려 이슈에 신뢰된 작성자의 같은 종류·키 표식이 있으면 이슈를 직접 조회합니다. 이슈가 열려 있고 작업 상태 라벨과 `needs-human`이 모두 없으면 기존 댓글을 재사용해 `loop:queued`를 추가하고 목록 반영을 확인합니다. 이슈가 닫혔거나 해당 라벨이 이미 있으면 `work_item_already_assigned`를 반환합니다. 이슈 조회에 실패하면 `work_item_state_lookup_failed`, 대기열 라벨 추가에 실패하면 `work_item_queue_label_failed` 사유와 이슈 번호를 담아 `needs_human`으로 중단합니다.
 
 ## Codex 주간 사용률
 

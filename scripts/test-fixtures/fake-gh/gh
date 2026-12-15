@@ -34,6 +34,7 @@ def label_objects(names):
 
 def issue_view(issue):
     view = dict(issue)
+    view.setdefault("state", "open")
     view["labels"] = label_objects(issue.get("labels", []))
     view["user"] = {"login": issue.get("author", ACTOR)}
     view["author_association"] = issue.get(
@@ -180,7 +181,11 @@ def main(argv):
             issue = by_number[int(rest[1])]
             for name in list_fields.get("labels", []):
                 if name == "loop:queued":
-                    queue_issue(state, issue)
+                    if issue["number"] == visibility.get("issue") and visibility.get("queue_label_failures", 0) > 0:
+                        visibility["queue_label_failures"] -= 1
+                        status = 1
+                    else:
+                        queue_issue(state, issue)
                 elif name not in issue["labels"]:
                     issue["labels"].append(name)
             result = label_objects(issue["labels"])
