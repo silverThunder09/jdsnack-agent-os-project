@@ -29,7 +29,7 @@
 ## 문서 하네스
 
 - `Agent OS`: 제품 방향, 기능 spec, 운영 규칙, 에이전트 규칙을 담는 프로젝트 문서 체계입니다.
-- `Active Spec`: 현재 구현 대상 spec입니다. **정확히 1개**(`index.yml`의 `active_specs`)만 유지합니다.
+- `Active Spec`: 현재 구현 대상 spec입니다. `index.yml`의 `active_specs`와 실행 큐의 `active` 후보에 같은 집합을 최대 두 개 유지합니다.
 - `Feature Spec`: 하나의 사용자 가치 흐름을 요구사항·계약·수용 기준·테스트·내부 티켓으로 고정한 구현 계약입니다.
 - `Pending Spec`: 호환성을 위해 `index.yml`에 남긴 비어 있는 필드입니다. 미래 후보는 `spec-backlog.md`에서 관리합니다(승격 규칙 정본은 `standards/doc-lifecycle.md`).
 - `Archived Spec`: 과거 기획 보관 문서입니다. 사용자가 요청하거나 활성 spec이 참조할 때만 확인합니다.

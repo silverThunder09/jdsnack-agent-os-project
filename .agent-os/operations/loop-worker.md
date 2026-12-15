@@ -13,18 +13,18 @@
 - 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 디스패처가 만든 `[Loop] ...` 이슈를 씁니다.
 - 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
 - 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패에는 `needs-human`도 붙습니다(한도 중단은 자동 재개라 붙지 않음).
-- `loop:queued`·`loop:running`·`loop:blocked` 항목이 열려 있으면 디스패처는 새 항목을 만들지 않습니다. 워커의 2슬롯 모드는 이미 대기 중인 항목에 적용됩니다.
+- 디스패처는 열린 `loop:queued`·`loop:running` 이슈를 번호 기준으로 합쳐 슬롯 정원을 적용합니다. 열린 `loop:blocked`는 신규 배정을 중단합니다. `JDSNACK_LOOP_SLOTS`의 기본값은 1이며, Actions 연결은 [T3](../specs/2026-12-15-issue-470/plan.md)에서 적용합니다.
 
 ## 디스패처 결정 순서
 
 1. `loop:running` 항목의 워커 상태 댓글이 30분 넘게 갱신되지 않았으면 `needs-human` 라벨과 안내 댓글을 한 번 남깁니다. 재할당은 하지 않습니다.
-2. 열린 작업 항목이 있으면 `no_action`.
-3. `codex-auto`가 붙은 열린 `[Bug]` 이슈 중 `loop:done`·`loop:failed`가 없고 `codex/issue-<번호>` 브랜치가 없는 가장 오래된 이슈.
-4. `codex-auto`가 붙은 열린 `[Feature]` 이슈를 모두 후보로 넣고 [결정 엔진](../../scripts/autonomous_spec_loop.py)으로 active Spec 티켓 또는 Spec 승격을 고릅니다. 이미 `spec-queue.json`에 `source_issue`로 들어간 이슈는 다시 승격하지 않습니다. 해당 브랜치가 이미 있으면 `no_action`.
+2. 정원이 찼거나 차단 이슈가 열려 있으면 `no_action`을 기록합니다.
+3. 신뢰된 반려 이슈를 우선 확인하고, 그다음 `codex-auto`가 붙은 열린 `[Bug]` 중 완료·실패 라벨과 게시 브랜치가 없는 가장 오래된 이슈를 확인합니다. 두 종류 모두 단독으로 배정합니다.
+4. `codex-auto`가 붙은 열린 `[Feature]` 이슈를 후보로 넣고 [결정 엔진](../../scripts/autonomous_spec_loop.py)으로 활성 Spec별 준비 티켓이나 승격을 고릅니다. 두 번째 항목은 배정 표식의 변경 경로를 확인해 겹치지 않을 때 배정합니다. 열린 승격 항목이나 게시된 승격 브랜치·열린 PR은 승격 자리를 예약합니다.
 
 이벤트 내용이 아니라 매번 현재 상태로 다시 판단하므로, 대기 중 취소된 실행이 있어도 할 일이 사라지지 않습니다. `main` push는 경로와 상관없이 디스패처를 깨웁니다.
 
-티켓과 Spec 승격은 생성 직전에 같은 키의 열린 작업 이슈나 완료 이슈가 있는지 확인합니다. 버그와 반려 수리는 신뢰된 배정 댓글에서 같은 키를 찾으면 이슈를 직접 조회합니다. 열린 이슈에 작업 상태 라벨과 `needs-human`이 모두 없으면 기존 댓글을 재사용해 `loop:queued`를 복구합니다. 이슈가 닫혔거나 해당 라벨이 이미 있으면 `no_action`입니다. 새 배정과 복구 후에는 라벨 검색과 별개인 이슈 목록과 필요한 경우 댓글 목록에서 반영을 확인한 뒤 직렬 실행을 마칩니다. 조회 시간이 초과되면 작업 종류와 이슈 번호가 포함된 `needs_human`을 반환합니다.
+티켓과 Spec 승격은 생성 직전에 같은 키의 열린 작업 이슈나 완료 이슈가 있는지 확인합니다. 버그와 반려 수리는 신뢰된 배정 댓글에서 같은 키를 찾으면 이슈를 직접 조회합니다. 열린 이슈에 작업 상태 라벨과 `needs-human`이 모두 없으면 기존 댓글을 재사용해 `loop:queued`를 복구합니다. 이슈가 닫혔거나 해당 라벨이 이미 있으면 `no_action`입니다. 새 배정과 복구 후에는 이슈 목록과 필요한 경우 댓글 목록에서 반영을 확인하고, 정원이 남으면 상태를 다시 읽어 다음 배정을 판단합니다. 조회 시간이 초과되면 작업 종류와 이슈 번호가 포함된 `needs_human`을 반환합니다.
 
 ## 워커 동작
 

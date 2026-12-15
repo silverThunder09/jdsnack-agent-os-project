@@ -13,7 +13,7 @@
 
 ## 불변 조건
 
-- 한 시점에 active Feature Spec은 최대 하나입니다. 후보 시작 조건을 기다릴 때는 `active_specs: []`를 유지합니다.
+- 활성 Feature Spec 상한과 전이는 [문서 생명주기](doc-lifecycle.md)를 따릅니다.
 - 한 번에 준비된 티켓 하나만 구현합니다.
 - API/UI 계약 변경은 해당 spec 문서와 함께 변경합니다.
 - 테스트 assertion을 약화하거나 검증 범위를 줄여 통과시키지 않습니다.

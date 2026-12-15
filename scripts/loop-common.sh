@@ -13,6 +13,7 @@ LOOP_LABEL_CLAUDE_FALLBACK="claude-fallback"
 LOOP_ITEM_MARKER="jdsnack-loop-item"
 LOOP_STATUS_MARKER="jdsnack-loop-status"
 LOOP_TRUSTED_AUTHOR="${JDSNACK_LOOP_TRUSTED_AUTHOR:-github-actions[bot]}"
+LOOP_SLOTS="${JDSNACK_LOOP_SLOTS:-1}"
 
 GH_BIN="${GH_BIN:-gh}"
 JQ_BIN="${JQ_BIN:-jq}"
@@ -29,7 +30,7 @@ loop_repo() {
 
 loop_open_issue_numbers_with_label() {
   local label="$1"
-  loop_gh api "repos/$(loop_repo)/issues?state=open&labels=${label}&per_page=100&sort=created&direction=asc" \
+  loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues?state=open&labels=${label}&per_page=100&sort=created&direction=asc" --paginate \
     --jq '.[] | select(.pull_request == null) | .number'
 }
 
