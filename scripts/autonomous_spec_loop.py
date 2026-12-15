@@ -28,9 +28,12 @@ class ActiveSpec:
     complete: bool
     next_ticket: str | None
     paths: list[str]
+    ticket_status: str | None = None
 
 
 MAX_ACTIVE_SPECS = 2
+FEATURE_STATUS = re.compile(r"^- 구현 상태:[ \t]*`([^`\r\n]+)`", re.MULTILINE)
+TICKET_STATUS = re.compile(r"^- 상태:[ \t]*`([^`\r\n]+)`", re.MULTILINE)
 PROMOTION_PATHS = [
     ".agent-os/standards/index.yml",
     ".agent-os/product/spec-queue.json",
@@ -92,6 +95,25 @@ def ticket_paths(repo: Path, section: str) -> list[str]:
     return valid_paths(repo, [entry.strip() for entry in paths[1].split(",")] if paths else [])
 
 
+def parse_tickets(text: str, plan_path: Path) -> tuple[str, dict[str, tuple[str, str]]]:
+    header, *sections = re.split(r"(?=^###\s+T\d+\.)", text, flags=re.MULTILINE)
+    tickets = {}
+    for section in sections:
+        ticket = re.match(r"###\s+(T\d+)\.", section)[1]
+        statuses = TICKET_STATUS.findall(section)
+        if len(statuses) != 1 or ticket in tickets:
+            raise LoopError(f"missing status or duplicate ticket {ticket}: {plan_path}")
+        tickets[ticket] = (statuses[0], section)
+    if not tickets:
+        raise LoopError(f"plan has no tickets: {plan_path}")
+    return header, tickets
+
+
+def dependencies(section: str) -> set[str]:
+    dependency = re.search(r"^- 의존성[^\n]*", section, re.MULTILINE)
+    return set(re.findall(r"\bT\d+", dependency[0])) if dependency else set()
+
+
 def parse_plan(repo: Path, path: str) -> ActiveSpec:
     spec_path = repo / path
     plan_path = spec_path / "plan.md"
@@ -99,25 +121,18 @@ def parse_plan(repo: Path, path: str) -> ActiveSpec:
         raise LoopError(f"active spec has no plan.md: {spec_path}")
     text = plan_path.read_text(encoding="utf-8")
     slug = spec_path.name
-    feature_complete = bool(re.search(r"구현 상태:\s*`completed`", text))
-    tickets = {}
-    for section in re.split(r"(?=^###\s+T\d+\.)", text, flags=re.MULTILINE)[1:]:
-        ticket = re.match(r"###\s+(T\d+)\.", section)[1]
-        status = re.search(r"^- 상태:[ \t]*`([^`]+)`", section, re.MULTILINE)
-        if status is None or ticket in tickets:
-            raise LoopError(f"missing status or duplicate ticket {ticket}: {plan_path}")
-        tickets[ticket] = (status[1], section)
-    if not tickets:
-        raise LoopError(f"plan has no tickets: {plan_path}")
+    header, tickets = parse_tickets(text, plan_path)
+    feature_complete = bool(re.search(r"구현 상태:\s*`completed`", header))
     completed = {ticket for ticket, (status, _) in tickets.items() if status == "completed"}
     for ticket, (status, section) in tickets.items():
         if status == "completed":
             continue
-        dependency = re.search(r"^- 의존성[^\n]*", section, re.MULTILINE)
-        required = set(re.findall(r"\bT\d+", dependency[0])) if dependency else set()
-        if status != "ready" or not required.issubset(completed):
+        if status not in {"ready", "in-progress"} or not dependencies(section).issubset(completed):
             break
-        return ActiveSpec(str(spec_path), slug, False, ticket, ticket_paths(repo, section))
+        paths = ticket_paths(repo, section) if status == "ready" else [f"{path}/plan.md"]
+        return ActiveSpec(str(spec_path), slug, False, ticket, paths, status)
+    if not feature_complete and len(completed) == len(tickets):
+        return ActiveSpec(str(spec_path), slug, False, next(reversed(tickets)), [f"{path}/plan.md"], "completed")
     return ActiveSpec(str(spec_path), slug, feature_complete and len(completed) == len(tickets), None, [])
 
 
@@ -132,6 +147,77 @@ def active_specs(repo: Path, queue: dict[str, Any]) -> list[ActiveSpec]:
     if any(not valid_paths(repo, [path]) or not re.fullmatch(r"\.agent-os/specs/[^/]+", path) for path in paths):
         raise LoopError(f"invalid active spec path: {paths}")
     return [parse_plan(repo, path) for path in paths]
+
+
+def acceptance_checks(spec_path: Path, ticket: str, final: bool) -> tuple[bool, list[str]]:
+    criteria_path = spec_path / "acceptance-criteria.md"
+    if not criteria_path.is_file():
+        return False, []
+    text = criteria_path.read_text(encoding="utf-8")
+    ids = set(re.findall(r"\bAC-\d+\b", text))
+    rows = re.findall(r"^- \[([ xX])\][ \t]+(AC-\d+)\b", text, re.MULTILINE)
+    checks = {criterion: mark.lower() == "x" for mark, criterion in rows}
+    if not ids or ids != checks.keys() or len(rows) != len(checks):
+        return False, []
+    required = ids
+    if not final:
+        traceability = spec_path / "traceability.md"
+        if not traceability.is_file():
+            return False, []
+        required = set()
+        for line in traceability.read_text(encoding="utf-8").splitlines():
+            cells = line.strip().strip("|").split("|")
+            if line.startswith("|") and len(cells) >= 5 and re.search(r"REQ-\d+", cells[0]):
+                if ticket in re.findall(r"\bT\d+\b", cells[4]):
+                    required.update(re.findall(r"\bAC-\d+\b", cells[1]))
+        if not required or not required.issubset(ids):
+            return False, []
+    return True, sorted(criterion for criterion in required if not checks[criterion])
+
+
+def reconcile_ticket(repo: Path, slug: str, ticket: str, occupied: list[dict[str, Any]],
+                     apply: bool) -> dict[str, Any]:
+    queue = load_json(repo / ".agent-os/product/spec-queue.json")
+    spec = next((spec for spec in active_specs(repo, queue) if spec.slug == slug), None)
+    context = {"spec_slug": slug, "ticket_id": ticket}
+    if spec is None or spec.next_ticket != ticket:
+        return {"status": "no_action", "reason": "ticket_plan_already_advanced", **context}
+    spec_path = Path(spec.path)
+    plan_path = spec_path / "plan.md"
+    paths = [plan_path.relative_to(repo).as_posix()]
+    conflict = path_conflict(repo, paths, occupied)
+    if conflict:
+        return {"status": "no_action", **conflict, **context}
+    original = plan_path.read_bytes().decode("utf-8")
+    text = original.replace("\r\n", "\n")
+    header, tickets = parse_tickets(text, plan_path)
+    _, section = tickets[ticket]
+    completed = {key for key, (value, _) in tickets.items() if value == "completed"} | {ticket}
+    final = len(completed) == len(tickets)
+    evidence, unchecked = acceptance_checks(spec_path, ticket, final)
+    if re.search(r"^- 남은 완료 조건:", text if final else section, re.MULTILINE) or unchecked:
+        return {"status": "needs_human", "reason": "ticket_acceptance_incomplete", "unchecked": unchecked, **context}
+    if not evidence:
+        return {"status": "needs_human", "reason": "ticket_acceptance_unconfirmed", **context}
+
+    if final and len(FEATURE_STATUS.findall(header)) != 1:
+        raise LoopError(f"expected one feature status in {plan_path}")
+    if final:
+        header = FEATURE_STATUS.sub("- 구현 상태: `completed`", header)
+    next_ticket = next((key for key in tickets if key not in completed), None)
+    sections = [header]
+    for key, (previous, body) in tickets.items():
+        if key == ticket:
+            body = TICKET_STATUS.sub("- 상태: `completed`", body)
+        elif key == next_ticket and previous == "pending" and dependencies(body).issubset(completed):
+            body = TICKET_STATUS.sub("- 상태: `ready`", body)
+        sections.append(body)
+
+    if apply:
+        updated = "".join(sections)
+        plan_path.write_bytes((updated.replace("\n", "\r\n") if "\r\n" in original else updated).encode("utf-8"))
+    return {"status": "reconcile_ticket", "reason": "merged_ticket_plan_stale", **context,
+            "paths": paths}
 
 
 def path_conflict(repo: Path, paths: list[str], occupied: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -256,7 +342,8 @@ def validate_promotion(repo: Path, promotion: dict[str, Any]) -> None:
 
 
 def decision(repo: Path, event: str, event_key: str, signals: set[str], slots: int,
-             occupied: list[dict[str, Any]], excluded_specs: set[str]) -> dict[str, Any]:
+             occupied: list[dict[str, Any]], excluded_specs: set[str],
+             merge_checked: set[str] | None = None) -> dict[str, Any]:
     queue_path = repo / ".agent-os/product/spec-queue.json"
     state_path = repo / ".agent-os/runtime/autonomous-loop-state.json"
     queue = load_json(queue_path)
@@ -276,6 +363,7 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str], slots: i
     signals = set(signals) | set(state.get("signals", []))
 
     waiting = None
+    merge_check = None
     unfinished = [spec for spec in specs if not spec.complete]
     for active in unfinished:
         if active.slug in excluded_specs:
@@ -290,12 +378,19 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str], slots: i
             if conflict:
                 waiting = {"status": "no_action", **conflict}
                 continue
-            return {"status": "dispatch_codex", "reason": "active_spec_has_ready_ticket", "event": event,
+            candidate_ticket = {"status": "dispatch_codex", "reason": "active_spec_has_ready_ticket", "event": event,
                     "event_key": event_key, "spec_path": active.path, "spec_slug": active.slug,
                     "ticket_id": active.next_ticket, "paths": active.paths}
+            if active.ticket_status == "ready":
+                return candidate_ticket
+            if merge_checked is not None and active.slug not in merge_checked:
+                merge_check = merge_check or {**candidate_ticket, "status": "check_ticket_merge",
+                                               "reason": "active_spec_plan_may_be_stale"}
         waiting = waiting or {"status": "needs_human", "reason": "active_spec_has_no_ready_ticket",
                               "spec_path": active.path}
 
+    if merge_check:
+        return merge_check
     if len(unfinished) >= slots:
         return {**waiting, "event": event, "event_key": event_key}
     for active in specs:
@@ -445,7 +540,7 @@ def validate_queue(queue: dict[str, Any]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["decide", "record", "validate", "ingest-issue", "claim",
-                                            "promotion-plan", "validate-promotion"])
+                                            "promotion-plan", "validate-promotion", "reconcile-ticket"])
     parser.add_argument("--repo", default=".")
     parser.add_argument("--event", default="manual")
     parser.add_argument("--event-key", default="")
@@ -459,10 +554,21 @@ def main() -> int:
     parser.add_argument("--slots", type=int, choices=[1, 2], default=1)
     parser.add_argument("--occupied", default="[]")
     parser.add_argument("--exclude-spec", action="append", default=[])
+    parser.add_argument("--check-ticket-merges", action="store_true")
+    parser.add_argument("--merge-checked", action="append", default=[])
     parser.add_argument("--promotion")
+    parser.add_argument("--spec-slug")
+    parser.add_argument("--ticket-id")
+    parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     repo = Path(args.repo).resolve()
     try:
+        if args.command == "reconcile-ticket":
+            if not args.spec_slug or not args.ticket_id:
+                raise LoopError("reconcile-ticket requires a spec slug and ticket ID")
+            print(json.dumps(reconcile_ticket(repo, args.spec_slug, args.ticket_id, json.loads(args.occupied),
+                                              args.apply), ensure_ascii=False))
+            return 0
         if args.command == "validate":
             queue = load_json(repo / ".agent-os/product/spec-queue.json")
             active_specs(repo, queue)
@@ -506,7 +612,9 @@ def main() -> int:
             print(json.dumps({"status": "recorded", "event_key": args.event_key}, ensure_ascii=False))
             return 0
         print(json.dumps(decision(repo, args.event, args.event_key, set(args.signal), args.slots,
-                                  json.loads(args.occupied), set(args.exclude_spec)), ensure_ascii=False, indent=2))
+                                  json.loads(args.occupied), set(args.exclude_spec),
+                                  set(args.merge_checked) if args.check_ticket_merges else None),
+                         ensure_ascii=False, indent=2))
         return 0
     except LoopError as exc:
         print(json.dumps({"status": "needs_human", "reason": "invalid_loop_state", "details": str(exc)}, ensure_ascii=False))

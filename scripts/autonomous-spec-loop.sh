@@ -903,6 +903,93 @@ BODY
   exit 0
 fi
 
+if [ "$status" = "reconcile_ticket" ]; then
+  spec_slug="$("$JQ_BIN" -r '.spec_slug' <<<"$decision_json")"
+  ticket_id="$("$JQ_BIN" -r '.ticket_id' <<<"$decision_json")"
+  pull="$("$JQ_BIN" -r '.pull' <<<"$decision_json")"
+  merge_sha="$("$JQ_BIN" -r '.merge_sha' <<<"$decision_json")"
+  [[ "$spec_slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$ticket_id" =~ ^T[0-9]+$ &&
+     "$pull" =~ ^[1-9][0-9]*$ && "$merge_sha" =~ ^[0-9a-f]{40}$ ]] || emit_needs_human ticket_merge_metadata_invalid
+  branch="codex/plan-sync-$pull"
+
+  for ((attempt = 1; attempt <= 3; attempt++)); do
+    create_dispatch_worktree ticket
+    git -C "$worktree" merge-base --is-ancestor "$merge_sha" "$base_sha" ||
+      emit_needs_human ticket_merge_not_on_main
+    reconciliation="$("$PYTHON_BIN" "$ENGINE" reconcile-ticket --repo "$worktree" \
+      --spec-slug "$spec_slug" --ticket-id "$ticket_id" --apply)" || emit_needs_human ticket_plan_reconciliation_failed
+    case "$("$JQ_BIN" -r '.status' <<<"$reconciliation")" in
+      reconcile_ticket) ;;
+      no_action)
+        "$JQ_BIN" -c . <<<"$reconciliation"
+        exit 0
+        ;;
+      *) emit_needs_human "$("$JQ_BIN" -r '.reason' <<<"$reconciliation")" ;;
+    esac
+    "$PYTHON_BIN" "$ENGINE" validate --repo "$worktree"
+    cat >"$worktree/$PR_BODY_NAME" <<BODY
+## 배경 · 문제 (Why)
+
+$spec_slug $ticket_id 구현 PR #$pull 머지 후 계획서 상태가 이전 값으로 남았습니다.
+
+## 변경 요약
+
+확인된 머지와 수용 기준을 계획서에 반영합니다.
+
+## 구현한 기능
+
+티켓을 완료 처리하고 의존성이 충족된 다음 티켓을 준비 상태로 전환합니다. 마지막 티켓이면 Feature 구현 상태도 완료로 갱신합니다.
+
+## 수행한 테스트
+
+최신 main에 #$pull 머지 커밋이 포함되었는지, Spec의 수용 기준이 확인되었는지, 결정 엔진의 활성 Spec 검증과 diff 공백 검사가 통과했는지 확인했습니다.
+
+## 범위 판단
+
+$spec_slug 계획서의 상태 정리에 한정합니다.
+
+## 보안 영향
+
+비밀키·외부 입력·사용자 데이터 처리 영향은 해당 없습니다.
+
+## 연결 문서
+
+$spec_slug Spec의 요구사항, 수용 기준, 테스트 시나리오와 추적성 문서를 적용합니다. 검증 결과는 구현 PR #$pull과 해당 Spec의 추적성에서 확인할 수 있습니다.
+
+## 검증
+
+문서 검증과 Git 변경 검사 통과. 필수 CI와 리뷰는 PR에 기록됩니다.
+
+## 영향 범위
+
+$spec_slug Spec의 plan.md.
+
+## 리뷰 포인트
+
+원본 PR과 수용 기준을 기준으로 티켓 및 Feature 상태 전이를 확인합니다.
+
+## 자체 리뷰 결과
+
+결정 엔진이 문서 상태와 수용 기준을 검증했습니다.
+
+## 실패 시 Issue
+
+루프 워커가 작업 항목에 실패 사유를 기록합니다.
+BODY
+    commit_codex_changes "docs(spec): 머지된 $ticket_id 티켓의 완료 상태 반영 (#$pull)"
+    if "$REPO/scripts/publish-codex-branch.sh" --worktree "$worktree" --branch "$branch" --base-sha "$base_sha" --create-only; then
+      "$PYTHON_BIN" "$ENGINE" record --repo "$REPO" --event-key "$EVENT_KEY"
+      exit 0
+    fi
+    # Recompute on a fresh main if it advanced. Merging the old plan patch
+    # forward could carry a decision based on superseded acceptance evidence.
+    if [ "$attempt" -eq 3 ] || git -C "$worktree" merge-base --is-ancestor refs/remotes/origin/main HEAD; then
+      emit_needs_human ticket_plan_publish_failed
+    fi
+    finish_dispatch_worktree 0
+  done
+fi
+
 if [ "$status" = "dispatch_codex" ]; then
   spec_slug="$(printf '%s' "$decision_json" | "$JQ_BIN" -r '.spec_slug')"
   ticket_id="$(printf '%s' "$decision_json" | "$JQ_BIN" -r '.ticket_id')"

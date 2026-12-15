@@ -92,6 +92,77 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         self.assertEqual(payload["status"], "promote_spec")
         self.assertEqual(payload["candidate"]["id"], "next-feature")
 
+    def set_acceptance(self, final_checked=True):
+        spec = self.temp / ".agent-os/specs/current"
+        (spec / "acceptance-criteria.md").write_text(
+            f"- [x] AC-01 First\n- [{'x' if final_checked else ' '}] AC-02 Final\n", encoding="utf-8"
+        )
+        (spec / "traceability.md").write_text(
+            "| REQ-01 | AC-01 | TC-01 | api-spec.md | T1 |\n"
+            "| REQ-02 | AC-02 | TC-02 | ui-spec.md | T2 |\n", encoding="utf-8"
+        )
+
+    def test_merged_final_ticket_reconciles_plan_and_unlocks_archive_promotion(self):
+        self.set_acceptance()
+        candidate = {"id": "next-feature", "slug": "next-feature"}
+        for status in ("ready", "in-progress", "completed"):
+            with self.subTest(status=status):
+                self.set_plan("current", "### T1. First\n- 상태: `completed`\n\n"
+                              f"### T2. Final\n- 상태: `{status}`\n- 의존성: T1\n")
+                args = ("reconcile-ticket", "--spec-slug", "current", "--ticket-id", "T2")
+                plan = self.temp / ".agent-os/specs/current/plan.md"
+                original = plan.read_bytes()
+                preview = self.run_engine(*args)
+                self.assertEqual(preview.returncode, 0, preview.stderr)
+                self.assertEqual(json.loads(preview.stdout)["status"], "reconcile_ticket")
+                self.assertEqual(plan.read_bytes(), original)
+                applied = self.run_engine(*args, "--apply")
+                self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+                self.assertIn("구현 상태: `completed`", plan.read_text(encoding="utf-8"))
+                self.assertIn("### T2. Final\n- 상태: `completed`", plan.read_text(encoding="utf-8"))
+                updated = plan.read_bytes()
+                replay = self.run_engine(*args, "--apply")
+                self.assertEqual(json.loads(replay.stdout)["reason"], "ticket_plan_already_advanced")
+                self.assertEqual(plan.read_bytes(), updated)
+                next_decision = json.loads(self.run_engine("decide").stdout)
+                self.assertEqual(next_decision["candidate"]["id"], candidate["id"])
+                promotion = self.run_engine("promotion-plan", "--promotion", json.dumps(candidate))
+                self.assertEqual(json.loads(promotion.stdout)["archive_source"], ".agent-os/specs/current")
+
+    def test_merged_final_ticket_with_pending_browser_acceptance_is_blocked(self):
+        for checked, blocker in ((False, ""), (True, "- 남은 완료 조건: TC-02 브라우저 검증\n")):
+            with self.subTest(checked=checked):
+                self.set_acceptance(final_checked=checked)
+                self.set_plan("current", "### T1. First\n- 상태: `completed`\n\n"
+                              "### T2. Final\n- 상태: `in-progress`\n- 의존성: T1\n" + blocker)
+                plan = self.temp / ".agent-os/specs/current/plan.md"
+                original = plan.read_bytes()
+                result = self.run_engine("reconcile-ticket", "--spec-slug", "current", "--ticket-id", "T2", "--apply")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["status"], "needs_human")
+                self.assertEqual(plan.read_bytes(), original)
+
+    def test_merged_intermediate_ticket_enables_only_the_next_ticket(self):
+        self.set_acceptance(final_checked=False)
+        self.set_plan("current", "### T1. First\n- 상태: `ready`\n\n"
+                      "### T2. Second\n- 상태: `pending`\n- 의존성: T1\n\n"
+                      "### T3. Third\n- 상태: `pending`\n- 의존성: T2\n")
+        result = self.run_engine("reconcile-ticket", "--spec-slug", "current", "--ticket-id", "T1", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "reconcile_ticket")
+        plan = (self.temp / ".agent-os/specs/current/plan.md").read_text(encoding="utf-8")
+        self.assertIn("구현 상태: `active`", plan)
+        self.assertIn("### T3. Third\n- 상태: `pending`", plan)
+        self.assertEqual(json.loads(self.run_engine("decide").stdout)["ticket_id"], "T2")
+
+    def test_reconciliation_checks_the_plan_path_against_running_work(self):
+        self.set_plan("current", "### T1. First\n- 상태: `ready`\n- paths: [scripts/first/]\n")
+        occupied = json.dumps([{"issue": 5, "paths": [".agent-os/specs/"]}])
+        result = self.run_engine("reconcile-ticket", "--spec-slug", "current", "--ticket-id", "T1",
+                                 "--occupied", occupied)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["reason"], "work_item_paths_overlap")
+
     def test_no_signal_stops_instead_of_guessing(self):
         result = self.run_engine("decide", "--event", "push", "--event-key", "merge:123")
         payload = json.loads(result.stdout)

@@ -68,16 +68,21 @@ flowchart LR
   Dispatcher --> Queue["spec-queue.json + codex-auto Issues\n활성 Spec별 준비 티켓과 승격 후보"]
   Dispatcher --> DispatchGuard["슬롯 정원·차단·경로 겹침 확인"]
   DispatchGuard --> Item["loop:queued Issue\n목록 반영 뒤 다음 배정 평가"]
+  DispatchGuard -->|"머지 후 계획서 갱신 확인"| MergeEvidence["원본 티켓 PR·수용 기준"]
+  MergeEvidence -->|확인 완료| Item
+  MergeEvidence -->|검증 대기| Human
   Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
   Worker --> Admission["신규 배정 차단 확인\n슬롯·이슈 소유권 획득"]
   Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]
   Slot --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
   Slot --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
+  Slot --> PlanSync["최신 main 재검증\n계획서 갱신 PR"]
   Codex --> Publish["게시 전 main 반영·재검증"]
   Slot -->|"동일 작업의 보존 커밋"| Publish
   Publish --> Branch["codex/* push"]
   Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
+  PlanSync --> PrContract
   SpecPR --> PrContract
   PrContract --> Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
   Review -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]

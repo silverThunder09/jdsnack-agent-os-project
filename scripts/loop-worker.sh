@@ -198,6 +198,7 @@ newest_clone() {
 item_branch() {
   "$JQ_BIN" -r '.decision |
     if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
+    elif .status == "reconcile_ticket" then "codex/plan-sync-\(.pull)"
     elif .status == "dispatch_issue" then "codex/issue-\(.issue_number)"
     elif .status == "dispatch_repair" then .branch
     else "automation/spec-\(.candidate.slug)-<시각>" end' <<< "$1"
@@ -248,6 +249,8 @@ find_retained_clone() {
 
 reserve_retained_clone() {
   local number="$1" kind="$2" key="$3" branch="$4" dir previous origin push_origin
+  # Re-check acceptance evidence on current main instead of resuming an old patch.
+  [[ "$branch" =~ ^codex/plan-sync-[0-9]+$ ]] && return 0
   retained_clone="$(find_retained_clone "$number" "$kind" "$key" "$branch" || true)"
   [ -n "$retained_clone" ] || return 0
   dir="${retained_clone%/*}"
@@ -773,6 +776,11 @@ $(running_backend_details "$log_file")
 
   elapsed=$(( ($(date -u +%s) - started) / 60 ))
   published="$(grep -ao 'codex push verified: [0-9a-f]* -> origin/[^ ]*' "$log_file" | tail -n 1 | sed 's#.*origin/##' || true)"
+  if [ "$exit_code" -eq 0 ] && [[ "$branch_hint" =~ ^codex/plan-sync-[0-9]+$ ]] &&
+    grep -Fq '"status":"no_action","reason":"ticket_plan_already_advanced"' "$log_file"; then
+    finish_item "$number" done "완료: 계획서 반영 확인" "- 작업: \`$key\`" "$kind"
+    return 0
+  fi
   if [ "$exit_code" -eq 0 ] && [ -z "$published" ] && { [ "$kind" = ticket ] || [ "$kind" = issue ] || [ "$kind" = repair ]; }; then
     # A ticket or bug run that ends without publishing a branch did not finish
     # the work (for example the executor answered no_action). Marking it done
@@ -805,6 +813,11 @@ $usage"
         fi
         pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
         rm -f "$pr_body_file.marker"
+        if [ -z "$pr_url" ] && [[ "$published" =~ ^codex/plan-sync-[0-9]+$ ]]; then
+          finish_item "$number" failed "실패: 계획서 갱신 PR 생성" \
+            "- PR 만들기: https://github.com/$(loop_repo)/compare/main...$published" "$kind"
+          return 0
+        fi
         if [ -n "$pr_url" ] && grep -aq '^implementation backend: claude-fallback' "$log_file"; then
           loop_gh api -X POST "repos/$(loop_repo)/issues/${pr_url##*/}/labels" -f "labels[]=$LOOP_LABEL_CLAUDE_FALLBACK" \
             >/dev/null 2>>"$log_file" || true
