@@ -1,10 +1,10 @@
 # 디스패처와 결정 엔진 계약
 
-이 Spec의 인터페이스는 Actions 저장소 변수, 결정 엔진의 출력, `plan.md`와 GitHub 작업 항목입니다. 제품 HTTP 계약은 [분석 API 정본](../../../docs/architecture/analysis-api-spec.md)을 따릅니다.
+이 Spec의 인터페이스는 Actions 저장소 변수, 결정 엔진의 출력, `plan.md`와 GitHub 작업 항목입니다. 제품 HTTP 계약은 [분석 API 정본](../../../../docs/architecture/analysis-api-spec.md)을 따릅니다.
 
 ## 슬롯과 활성 Spec
 
-- 디스패처는 [PC 워커 설정](../../operations/loop-worker.md#슬롯-설정)과 같은 `JDSNACK_LOOP_SLOTS` 환경변수를 읽습니다. 유효값은 `1`, `2`이며 미설정은 `1`입니다. 잘못된 값은 `needs_human`과 `invalid_loop_slots`로 중단합니다. Actions는 같은 이름의 저장소 변수를 디스패처에 전달합니다.
+- 디스패처는 [PC 워커 설정](../../../operations/loop-worker.md#슬롯-설정)과 같은 `JDSNACK_LOOP_SLOTS` 환경변수를 읽습니다. 유효값은 `1`, `2`이며 미설정은 `1`입니다. 잘못된 값은 `needs_human`과 `invalid_loop_slots`로 중단합니다. Actions는 같은 이름의 저장소 변수를 디스패처에 전달합니다.
 - 슬롯 점유는 열린 `loop:queued`·`loop:running`의 고유 이슈 번호로 판단합니다. `loop:blocked`는 별도 배정 중단 신호입니다. `--apply`는 각 항목의 가시성을 확인한 뒤 슬롯이 남으면 상태를 다시 읽습니다. 결과는 판정당 JSON 한 줄이며, `--apply`에서 여러 판정이 나올 수 있습니다.
 - `active_specs`와 큐의 `active` 후보는 최대 두 개의 같은 활성 집합을 가리킵니다. 엔진은 각 Spec에 진행 중 티켓이 없고 첫 미완료 티켓이 `ready`이며 선행 의존성이 완료됐을 때 배정을 검토합니다. 열린 승격 항목과 게시된 승격 브랜치·열린 PR은 승격 자리를 예약합니다. 유효 슬롯이 1이면 신규 병렬 승격을 시작하지 않습니다.
 - 승격 실행기는 최신 `main`에서 다시 계산한 범위를 계획에 전달합니다. 대상 경로는 큐의 `spec_path` 또는 `.agent-os/specs/<slug>`입니다. 완료 Spec 하나를 보관할 수 있으며, 새 대상과 보관 대상 외의 활성 Spec과 큐 항목은 보존합니다. 배정 후 승격 경로가 바뀌면 `promotion_plan_stale`로 중단합니다.
@@ -14,7 +14,7 @@
 - 각 `### Tn.` 구역에 `- paths: [경로, 경로]`로 예상 변경 범위를 기록합니다. 경로는 저장소 루트 기준의 `/` 구분 파일 경로나 끝에 `/`를 붙인 디렉터리입니다. 자신의 계획서·추적성처럼 구현 중 갱신할 문서도 포함합니다. 경로가 누락되거나 비어 있거나 저장소 밖을 가리키면 미확인으로 처리합니다.
 - 파일 경로의 일치와 디렉터리의 경로 구성 요소 단위 포함 관계를 검사합니다. `scripts/loop/`는 `scripts/loop/state.json`을 포함하며 `scripts/loopback.sh`와는 겹치지 않습니다. Windows 작업 사본의 경로 별칭을 고려해 대소문자를 구분하지 않고 비교합니다. 승격은 활성 색인·큐·백로그와 새 Spec 경로를 변경 범위로 사용합니다. 완료 Spec을 보관할 때는 원본·보관 경로와 링크를 갱신할 수 있는 `.agent-os/`, `docs/` 전체를 추가합니다. ADR·결정 문서 등 이 범위에 속하는 경로를 고치는 티켓은 보관 승격과 함께 배정할 수 없습니다.
 - 새 티켓·승격 결정은 검증한 경로 목록을 `decision.paths`로 배정 표식에 기록합니다. 기존 항목의 범위를 확인할 수 없거나 새 항목의 경로가 유효하지 않으면 단독 배정만 허용합니다. 버그·반려 수리는 이 경로와 관계없이 단독 배정합니다.
-- [워커 운영 정본](../../operations/loop-worker.md#작업-항목)의 신뢰된 배정 표식과 키를 재사용합니다. `ticket`·`spec`은 저장소 이슈 목록에서 새 이슈 번호, 배정 표식이 있는 본문, 작업 상태 라벨을 확인합니다. `issue`·`repair`는 기존 이슈 번호와 상태 라벨을 확인한 뒤 댓글 목록에서 같은 배정 표식을 찾습니다. 두 조회 모두 페이지를 순회하며, 워커가 먼저 가져가 `running`, `blocked`, `done`, `failed`로 전이된 결과도 인식합니다.
+- [워커 운영 정본](../../../operations/loop-worker.md#작업-항목)의 신뢰된 배정 표식과 키를 재사용합니다. `ticket`·`spec`은 저장소 이슈 목록에서 새 이슈 번호, 배정 표식이 있는 본문, 작업 상태 라벨을 확인합니다. `issue`·`repair`는 기존 이슈 번호와 상태 라벨을 확인한 뒤 댓글 목록에서 같은 배정 표식을 찾습니다. 두 조회 모두 페이지를 순회하며, 워커가 먼저 가져가 `running`, `blocked`, `done`, `failed`로 전이된 결과도 인식합니다.
 - 최초 조회를 포함해 최대 6회 확인하고 조회 사이에 5초씩 기다립니다. `--apply`의 `enqueued`는 확인을 마친 뒤 실제 이슈 번호와 함께 출력합니다. 확인에 실패하면 `needs_human`에 `reason=work_item_visibility_unconfirmed`, `kind`, `issue`를 기록하고 종료 코드 `20`으로 중단합니다.
 - 재실행에서는 같은 키의 열린 작업 이슈와 `loop:done` 이슈를 재사용합니다. 기존 버그·반려 이슈에 신뢰된 작성자의 같은 종류·키 표식이 있으면 이슈를 직접 조회합니다. 이슈가 열려 있고 작업 상태 라벨과 `needs-human`이 모두 없으면 기존 댓글을 재사용해 `loop:queued`를 추가하고 목록 반영을 확인합니다. 이슈가 닫혔거나 해당 라벨이 이미 있으면 `work_item_already_assigned`를 반환합니다. 이슈 조회에 실패하면 `work_item_state_lookup_failed`, 대기열 라벨 추가에 실패하면 `work_item_queue_label_failed` 사유와 이슈 번호를 담아 `needs_human`으로 중단합니다.
 
@@ -22,4 +22,4 @@
 
 - 워커는 실행 로그의 `codex limits:`에서 10080분 주간 창의 사용률과 초기화 시각을 읽어 기존 상태 댓글의 `<!-- jdsnack-loop-codex-weekly:사용률,초기화epoch -->` 표식에 기록합니다. 초기화 시각은 UTC Unix 초입니다. 상태 댓글의 기존 표시 문구도 유지합니다.
 - 2슬롯으로 배정할 때 디스패처는 최근 7일간 갱신된 저장소 이슈 댓글을 페이지 단위로 읽습니다. 저장소 소유자가 작성한 워커 상태 댓글 중 정상 형식의 주간 표식과 미래의 초기화 시각이 있는 기록을 골라, 갱신 시각이 가장 최근인 값을 사용합니다. 유효한 기록이 없거나 목록 조회가 실패하면 설정된 슬롯을 적용합니다.
-- Actions 저장소 변수 `JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`는 0~100의 정수이며 기본값은 80입니다. 잘못된 값은 `needs_human`과 `invalid_codex_weekly_threshold`로 중단합니다. 유효한 주간 사용률이 기준을 **초과**하면 신규 배정 정원을 1로 낮춥니다. `loop:blocked` 및 이미 배정된 항목의 상태 전이는 [기존 운영 절차](../../operations/loop-worker.md#워커-동작)를 따릅니다.
+- Actions 저장소 변수 `JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`는 0~100의 정수이며 기본값은 80입니다. 잘못된 값은 `needs_human`과 `invalid_codex_weekly_threshold`로 중단합니다. 유효한 주간 사용률이 기준을 **초과**하면 신규 배정 정원을 1로 낮춥니다. `loop:blocked` 및 이미 배정된 항목의 상태 전이는 [기존 운영 절차](../../../operations/loop-worker.md#워커-동작)를 따릅니다.
