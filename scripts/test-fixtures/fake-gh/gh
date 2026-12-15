@@ -42,6 +42,13 @@ def issue_view(issue):
     return view
 
 
+def queue_issue(state, issue):
+    visibility = state.get("assignment_visibility", {})
+    label = "loop:running" if issue["number"] == visibility.get("claim_issue") else "loop:queued"
+    if label not in issue["labels"]:
+        issue["labels"].append(label)
+
+
 def main(argv):
     if LOG_PATH:
         with open(LOG_PATH, "a", encoding="utf-8") as handle:
@@ -94,6 +101,7 @@ def main(argv):
     issues = state.setdefault("issues", [])
     comments = state.setdefault("comments", [])
     by_number = {issue["number"]: issue for issue in issues}
+    visibility = state.get("assignment_visibility", {})
 
     if parts[:1] == ["repos"]:
         rest = parts[3:]
@@ -111,6 +119,11 @@ def main(argv):
                 and (creator is None or issue.get("author", ACTOR) == creator)
                 and not ("loop:queued" in labels and str(issue["number"]) == hidden_queued_issue)
             ]
+            if wanted_state == "all" and visibility.get("issue_reads", 0) > 0:
+                for issue in result:
+                    if issue["number"] == visibility["issue"] and {"loop:queued", "loop:running"}.intersection(by_number[issue["number"]]["labels"]):
+                        issue["labels"] = []
+                        visibility["issue_reads"] -= 1
         elif rest == ["issues"] and method == "POST":
             number = max([issue["number"] for issue in issues] + [state.get("next_number", 1000) - 1]) + 1
             issue = {
@@ -122,6 +135,9 @@ def main(argv):
                 "author": ACTOR,
             }
             issues.append(issue)
+            if number == visibility.get("claim_issue") and "loop:queued" in issue["labels"]:
+                issue["labels"].remove("loop:queued")
+                queue_issue(state, issue)
             result = issue_view(issue)
         elif len(rest) == 2 and rest[0] == "issues" and rest[1].isdigit():
             issue = by_number.get(int(rest[1]))
@@ -149,6 +165,9 @@ def main(argv):
                 result = comment
             else:
                 result = [comment for comment in comments if comment["issue"] == number]
+                if result and number == visibility.get("issue") and visibility.get("comment_reads", 0) > 0:
+                    visibility["comment_reads"] -= 1
+                    result = []
         elif len(rest) == 3 and rest[:2] == ["issues", "comments"] and method == "PATCH":
             for comment in comments:
                 if str(comment["id"]) == rest[2]:
@@ -160,7 +179,9 @@ def main(argv):
         elif len(rest) == 3 and rest[0] == "issues" and rest[2] == "labels" and method == "POST":
             issue = by_number[int(rest[1])]
             for name in list_fields.get("labels", []):
-                if name not in issue["labels"]:
+                if name == "loop:queued":
+                    queue_issue(state, issue)
+                elif name not in issue["labels"]:
                     issue["labels"].append(name)
             result = label_objects(issue["labels"])
         elif len(rest) == 4 and rest[0] == "issues" and rest[2] == "labels" and method == "DELETE":

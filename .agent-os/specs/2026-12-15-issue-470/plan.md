@@ -6,15 +6,16 @@
 
 ### T1. 네 종류의 배정을 목록에서 확인하기
 
-- 상태: `ready`
+- 상태: `completed`
 - 의존성은 없습니다.
-- paths: [scripts/loop-dispatcher.sh, scripts/loop-dispatcher-test.sh, scripts/loop-common.sh, .agent-os/specs/2026-12-15-issue-470/]
+- paths: [scripts/loop-dispatcher.sh, scripts/loop-dispatcher-test.sh, scripts/test-fixtures/fake-gh/gh, .agent-os/operations/loop-worker.md, .agent-os/specs/2026-12-15-issue-470/]
 - 새 티켓·승격 이슈와 기존 버그·반려 수리 이슈의 배정을 각각 목록에서 확인합니다. 가시성 지연과 재실행에서 중복 배정을 막고 실패 시 항목 번호와 사유를 남깁니다.
 - AC-05와 TC-05를 완료하고 현재 1슬롯 회귀를 확인합니다.
+- 결과: 네 종류의 배정 반영 확인과 재실행 중복 방지를 구현했고, 디스패처 TC-05·기본 1슬롯 회귀, 워커 회귀, 결정 엔진 7건, 백엔드 전체 테스트, 프론트엔드 린트·단위 테스트를 검증했습니다.
 
 ### T2. 경로가 겹치지 않는 두 Spec의 티켓을 배정하기
 
-- 상태: `pending`
+- 상태: `ready`
 - 의존성은 T1입니다.
 - paths: [AGENTS.md, .agent-os/adr/, .agent-os/product/decisions.md, .agent-os/product/roadmap.md, .agent-os/product/spec-backlog.md, .agent-os/product/spec-queue.json, .agent-os/specs/2026-12-15-issue-470/, .agent-os/standards/, .agent-os/operations/loop-worker.md, .agent-os/operations/pr-automation-loop.md, docs/architecture/system-overview.md, scripts/autonomous_spec_loop.py, scripts/autonomous_spec_loop_test.py, scripts/autonomous-spec-loop.sh, scripts/autonomous-spec-loop-test.sh, scripts/docs-harness.sh, scripts/loop-common.sh, scripts/loop-dispatcher.sh, scripts/loop-dispatcher-test.sh]
 - 엔진의 준비 티켓 선택부터 디스패처의 슬롯·차단·경로 판정, 실행기의 Spec 승격·보관 계약까지 연결합니다. 두 활성 Spec과 단일 승격 예약을 대역으로 검증합니다. 현재 Actions 기본값은 1로 실행하며, 운영 설정 연결은 T3에서 완료합니다.
