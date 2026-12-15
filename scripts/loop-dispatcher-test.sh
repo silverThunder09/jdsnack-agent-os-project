@@ -10,6 +10,7 @@ export GH_BIN="$FAKE_GH" GITHUB_REPOSITORY=fixture/repo
 export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
 export FAKE_GH_ACTOR='github-actions[bot]'
 export JDSNACK_LOOP_NOW_EPOCH="$(date -u -d '2026-12-03T12:00:00Z' +%s)"
+export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" TEST_ROOT
 
 fail() { printf 'loop dispatcher test failed: %s\n' "$1" >&2; exit 1; }
 
@@ -25,7 +26,15 @@ make_repo() {
   printf '{"version":1,"candidates":[]}\n' > "$TEST_ROOT/repo/.agent-os/product/spec-queue.json"
 }
 
-set_state() { printf '%s\n' "$1" > "$FAKE_GH_STATE"; }
+set_state() {
+  printf '%s\n' "$1" > "$FAKE_GH_STATE"
+  : > "$FAKE_GH_LOG"
+  : > "$GITHUB_STEP_SUMMARY"
+  : > "$TEST_ROOT/waits"
+}
+
+sleep() { printf '%s\n' "$1" >> "$TEST_ROOT/waits"; }
+export -f sleep
 
 dispatch() {
   local code=0
@@ -109,11 +118,17 @@ failed_body="$(printf -- '- 키: `ticket:current:T1`')"
 set_state "$(jq -n --arg body "$failed_body" '{"issues":[
   {"number":50,"title":"[Loop] current T1 구현","body":$body,"labels":["loop:failed","needs-human"],"state":"open","author":"github-actions[bot]"}]}')"
 [ "$(dispatch --apply)" = 0 ] || fail 'open failed ticket exit code'
-grep -Fq '"reason":"ticket_work_item_already_open"' "$TEST_ROOT/out" || fail 'open failed ticket item must block a duplicate'
+grep -Fq '"reason":"ticket_work_item_already_exists"' "$TEST_ROOT/out" || fail 'open failed ticket item must block a duplicate'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'open failed ticket created a duplicate item'
 
+# A finished item still protects the key while its branch or merge is invisible.
+open_failed_ticket="$(cat "$FAKE_GH_STATE")"
+set_state "$(jq '.issues[0] |= (.state = "closed" | .labels = ["loop:done"])' <<< "$open_failed_ticket")"
+[ "$(dispatch --apply)" = 0 ] || fail 'completed ticket exit code'
+grep -Fq '"reason":"ticket_work_item_already_exists"' "$TEST_ROOT/out" || fail 'completed ticket must remain deduplicated'
+
 # A closed failed item lets the ticket be dispatched again.
-set_state "$(jq '(.issues[0]).state = "closed"' "$FAKE_GH_STATE")"
+set_state "$(jq '.issues[0].state = "closed"' <<< "$open_failed_ticket")"
 [ "$(dispatch --apply)" = 0 ] || fail 'closed failed ticket exit code'
 grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'closed failed ticket must allow a new item'
 
@@ -167,5 +182,107 @@ set_state '{"issues":[{"number":41,"title":"[Loop] x","body":"","labels":["loop:
  "comments":[{"id":1,"issue":41,"body":"<!-- jdsnack-loop-status -->\nrunning","user":{"login":"silverThunder09"},"updated_at":"2026-12-03T11:50:00Z"}]}'
 [ "$(dispatch --apply)" = 0 ] || fail 'fresh exit code'
 jq -e '.issues[0].labels | index("needs-human") | not' "$FAKE_GH_STATE" >/dev/null || fail 'fresh item must not get needs-human'
+
+# AC-05 / TC-05: all four mutations wait for the list, accept a fast claim,
+# and leave one assignment even if replay cannot see the filtered queue label.
+for kind in ticket spec issue repair; do
+  make_repo active
+  number=1000
+  fixture='{"issues":[]}'
+  case "$kind" in
+    spec)
+      make_repo none
+      fixture='{"issues":[{"number":30,"title":"[Feature] export","labels":["codex-auto"]}]}' ;;
+    issue)
+      number=20
+      fixture='{"issues":[{"number":20,"title":"[Bug] crash","labels":["codex-auto"]}]}' ;;
+    repair)
+      number=27
+      fixture='{"branches":["codex/current-T1"],"issues":[{"number":27,"title":"리뷰 반려: codex/current-T1","labels":[],"author":"silverThunder09"}]}' ;;
+  esac
+  for mode in delayed claimed timeout; do
+    reads=1
+    comment_reads=0
+    claim=0
+    case "$mode" in
+      claimed) claim="$number" ;;
+      timeout) reads=6 ;;
+    esac
+    case "$kind:$mode" in
+      issue:delayed|repair:delayed) comment_reads=1 ;;
+    esac
+    set_state "$(jq --argjson n "$number" --argjson reads "$reads" --argjson comments "$comment_reads" --argjson claim "$claim" \
+      '.assignment_visibility = {issue:$n, issue_reads:$reads, comment_reads:$comments, claim_issue:$claim}' <<< "$fixture")"
+    code="$(dispatch --apply)"
+    if [ "$mode" = timeout ]; then
+      [ "$code" = 20 ] || fail "$kind must stop after a visibility timeout"
+      jq -se --arg kind "$kind" --arg issue "$number" \
+        'length == 1 and .[0] == {status:"needs_human", reason:"work_item_visibility_unconfirmed", kind:$kind, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind timeout result must identify the assignment"
+      grep -Fq "#$number ($kind)" "$GITHUB_STEP_SUMMARY" || fail "$kind timeout summary must identify the assignment"
+      grep -Fq 'work_item_visibility_unconfirmed' "$GITHUB_STEP_SUMMARY" || fail "$kind timeout summary must give a reason"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq 5 ] || fail "$kind must stop after six reads"
+    else
+      [ "$code" = 0 ] || fail "$kind $mode exit code"
+      jq -e --arg issue "$number" --arg kind "$kind" \
+        '.status == "enqueued" and .kind == $kind and .issue == $issue' "$TEST_ROOT/out" >/dev/null || fail "$kind $mode result"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq "$((reads + comment_reads))" ] || fail "$kind $mode must wait for both lists"
+      if [ "$mode" = claimed ]; then
+        jq -e --argjson n "$number" '.issues[] | select(.number == $n) | .labels | index("loop:running")' \
+          "$FAKE_GH_STATE" >/dev/null || fail "$kind must verify a claimed assignment"
+      fi
+    fi
+
+    if [ "$mode" = timeout ]; then
+      [ "$(FAKE_GH_HIDE_QUEUED_ISSUE="$number" dispatch --apply --event-key 'push:2')" = 0 ] || fail "$kind replay exit code"
+      jq -e '.status == "no_action"' "$TEST_ROOT/out" >/dev/null || fail "$kind replay must not dispatch again"
+      case "$kind" in
+        ticket|spec)
+          [ "$(jq '[.issues[] | select(.author == "github-actions[bot]")] | length' "$FAKE_GH_STATE")" = 1 ] \
+            || fail "$kind replay must not create a second issue" ;;
+        issue|repair)
+          [ "$(jq --argjson n "$number" '[.comments[] | select(.issue == $n)] | length' "$FAKE_GH_STATE")" = 1 ] \
+            || fail "$kind replay must not write a second assignment comment"
+          [ "$(grep -Fc "api -X POST repos/fixture/repo/issues/$number/labels -f labels[]=loop:queued" "$FAKE_GH_LOG")" = 1 ] \
+            || fail "$kind replay must not add the queue label again" ;;
+      esac
+    fi
+  done
+
+  case "$kind" in
+    issue|repair)
+      # AC-05 / TC-05: the assignment comment survives a failed queue label write.
+      set_state "$(jq --argjson n "$number" \
+        '.assignment_visibility = {issue:$n, queue_label_failures:1, issue_reads:1}' <<< "$fixture")"
+      [ "$(dispatch --apply)" = 20 ] || fail "$kind queue label failure exit code"
+      jq -se --arg kind "$kind" --arg issue "$number" \
+        'length == 1 and .[0] == {status:"needs_human", reason:"work_item_queue_label_failed", kind:$kind, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind queue label failure result"
+      jq -e --argjson n "$number" '
+        ([.comments[] | select(.issue == $n)] | length == 1)
+        and (.issues[] | select(.number == $n) | .labels | index("loop:queued") == null)
+      ' "$FAKE_GH_STATE" >/dev/null || fail "$kind must have one comment and no queue label after the failure"
+
+      [ "$(dispatch --apply --event-key 'push:2')" = 0 ] || fail "$kind recovery exit code"
+      jq -e --arg kind "$kind" --arg issue "$number" --arg key "$kind:$number" \
+        '. == {status:"enqueued", kind:$kind, key:$key, issue:$issue}' \
+        "$TEST_ROOT/out" >/dev/null || fail "$kind must recover the missing queue label on replay"
+      jq -e --argjson n "$number" '
+        ([.comments[] | select(.issue == $n)] | length == 1)
+        and (.issues[] | select(.number == $n) | .labels | index("loop:queued") != null)
+      ' "$FAKE_GH_STATE" >/dev/null || fail "$kind must reuse the comment and restore the queue label"
+      [ "$(wc -l < "$TEST_ROOT/waits")" -eq 1 ] || fail "$kind recovery must wait for list visibility" ;;
+  esac
+done
+
+make_repo active
+untrusted_marker="$(printf '%s' '{"version":1,"kind":"issue","key":"issue:20"}' | base64 | tr -d '\n')"
+set_state "$(jq -n --arg marker "<!-- jdsnack-loop-item:$untrusted_marker -->" '{
+  issues:[{number:20,title:"[Bug] crash",labels:["codex-auto"]}],
+  comments:[{id:1,issue:20,body:$marker,user:{login:"outsider"}}]
+}')"
+[ "$(dispatch --apply)" = 0 ] || fail 'untrusted marker must not stop an assignment'
+jq -e '.comments | map(select(.user.login == "github-actions[bot]")) | length == 1' "$FAKE_GH_STATE" >/dev/null \
+  || fail 'only the trusted dispatcher can record an assignment'
 
 printf 'Loop dispatcher tests passed\n'

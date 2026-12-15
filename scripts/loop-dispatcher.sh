@@ -18,6 +18,7 @@ EVENT_KEY="${GITHUB_EVENT_NAME:-manual}:${GITHUB_RUN_ID:-local}"
 STALE_MINUTES="${JDSNACK_LOOP_STALE_MINUTES:-30}"
 NOW_EPOCH="${JDSNACK_LOOP_NOW_EPOCH:-$(date -u +%s)}"
 APPLY=false
+WORK_ITEM_LABELS=("$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_DONE" "$LOOP_LABEL_FAILED")
 
 usage() {
   cat <<'USAGE'
@@ -50,7 +51,13 @@ summary() {
 }
 
 needs_human() {
-  local reason="$1"
+  local reason="$1" kind="${2:-}" number="${3:-}"
+  if [ -n "$number" ]; then
+    result "$("$JQ_BIN" -cn --arg reason "$reason" --arg kind "$kind" --arg number "$number" \
+      '{status:"needs_human", reason:$reason, kind:$kind, issue:$number}')"
+    summary "### JDSnack loop dispatcher: needs human" "" "- Work item: #$number ($kind)" "- Reason: \`$reason\`"
+    exit 20
+  fi
   result "{\"status\":\"needs_human\",\"reason\":\"$reason\"}"
   summary "### JDSnack loop dispatcher: needs human" "" "- Reason: \`$reason\`"
   exit 20
@@ -110,60 +117,113 @@ done
 open_auto_issues="$(loop_gh api "repos/$(loop_repo)/issues?state=open&labels=codex-auto&per_page=100&sort=created&direction=asc" \
   --jq '[.[] | select(.pull_request == null) | {number, title, body: (.body // ""), labels: [.labels[].name]}]')"
 
-work_item_numbers() {
-  # $1 key, $2 "with-done" to also match completed items
-  local key="$1" with_done="${2:-}"
-  # A recently created issue can be absent from the label-filtered list.
+list_work_items() {
+  # The label-filtered lists can lag independently of this repository list.
   loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues" --paginate \
-    -f state=all -f "creator=$LOOP_TRUSTED_AUTHOR" -f per_page=100 \
-    --jq '.[] | select(.pull_request == null)' |
-    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" --arg with_done "$with_done" '
-      select(.state == "open" or ($with_done == "with-done" and any(.labels[]; .name == $done)))
+    -f state=all -f per_page=100 "$@" --jq '.[] | select(.pull_request == null)'
+}
+
+work_item_numbers() {
+  local key="$1"
+  list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
+    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
+      select(.state == "open" or any(.labels[]; .name == $done))
       | select((.body // "" | split("\n") | index($key_line)) != null)
       | .number'
 }
 
-spec_work_item_numbers() {
-  work_item_numbers "$1" with-done
+assignment_markers() {
+  local number="$1" kind="$2" key="$3"
+  loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
+    --paginate --jq '.[]' |
+    "$JQ_BIN" -r --arg author "$LOOP_TRUSTED_AUTHOR" --arg marker "$LOOP_ITEM_MARKER" --arg kind "$kind" --arg key "$key" '
+      select(.user.login == $author)
+      | (.body // "" | split("\n")[]) as $line
+      | $line | capture("^<!-- " + $marker + ":(?<encoded>[A-Za-z0-9+/=]+) -->$")
+      | try (.encoded | @base64d | fromjson)
+      | select(type == "object" and .version == 1 and .kind == $kind and .key == $key)
+      | $line'
 }
 
-wait_for_spec_work_item() {
-  local key="$1" created="$2" attempt items
-  # Keep the serialized Actions job running until the next dispatch can see this item.
+assignment_visible() {
+  local kind="$1" number="$2" key="$3" marker="$4" visible markers body_marker=""
+  local filters=()
+  case "$kind" in
+    ticket|spec)
+      filters=(-f "creator=$LOOP_TRUSTED_AUTHOR")
+      body_marker="$marker" ;;
+  esac
+  visible="$(list_work_items "${filters[@]}" |
+    "$JQ_BIN" -r --argjson number "$number" --arg marker "$body_marker" '
+      select(.number == $number)
+      | select(any(.labels[]; .name as $label | $ARGS.positional | index($label) != null))
+      | select($marker == "" or ((.body // "" | split("\n") | index($marker)) != null))
+      | .number' --args "${WORK_ITEM_LABELS[@]}")" || return 1
+  [ -n "$visible" ] || return 1
+  case "$kind" in
+    issue|repair)
+      markers="$(assignment_markers "$number" "$kind" "$key")" && grep -Fxq -- "$marker" <<< "$markers" ;;
+  esac
+}
+
+wait_for_work_item() {
+  local kind="$1" number="$2" key="$3" marker="$4" attempt
   for attempt in 1 2 3 4 5 6; do
-    if items="$(spec_work_item_numbers "$key")" && grep -Fxq -- "$created" <<< "$items"; then
+    if assignment_visible "$kind" "$number" "$key" "$marker"; then
       return 0
     fi
     if [ "$attempt" -lt 6 ]; then
       sleep 5
     fi
   done
-  needs_human spec_work_item_visibility_unconfirmed
+  needs_human work_item_visibility_unconfirmed "$kind" "$number"
 }
 
 enqueue() {
   # $1 issue number to label (empty: create a new item issue), $2 kind, $3 key,
   # $4 title for a new item, $5 decision JSON
-  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body created
-  payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
-    --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
-  marker="$(loop_encode_marker "$payload")"
+  local target="$1" kind="$2" key="$3" title="$4" decision="$5" payload marker body markers="" requeue
+  if [ -n "$target" ]; then
+    markers="$(assignment_markers "$target" "$kind" "$key")" || needs_human work_item_assignment_lookup_failed "$kind" "$target"
+  fi
+  if [ -n "$markers" ]; then
+    # A failed label write can leave only the comment. Read the issue directly
+    # because the filtered queue list can also miss a successful write.
+    requeue="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$target" |
+      "$JQ_BIN" -r '.state == "open" and all(.labels[]; .name as $label | $ARGS.positional | index($label) == null)' \
+        --args "${WORK_ITEM_LABELS[@]}" "$LOOP_LABEL_NEEDS_HUMAN")" || needs_human work_item_state_lookup_failed "$kind" "$target"
+    if [ "$requeue" != true ]; then
+      result "{\"status\":\"no_action\",\"reason\":\"work_item_already_assigned\",\"issue\":$target}"
+      summary "### JDSnack loop dispatcher" "" "- Existing assignment: #$target ($kind)"
+      return 0
+    fi
+    marker="${markers%%$'\n'*}"
+  else
+    payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
+      --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
+    marker="$(loop_encode_marker "$payload")"
+    body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
+  fi
+  if [ "$APPLY" = true ]; then
+    if [ -n "$target" ]; then
+      if [ -z "$markers" ]; then
+        loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null \
+          || needs_human work_item_assignment_write_failed "$kind" "$target"
+        loop_remove_label "$target" "$LOOP_LABEL_DONE"
+      fi
+      loop_add_label "$target" "$LOOP_LABEL_QUEUED" || needs_human work_item_queue_label_failed "$kind" "$target"
+    else
+      target="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \
+        -f "labels[]=$LOOP_LABEL_QUEUED" --jq '.number')" || needs_human work_item_creation_failed
+      [[ "$target" =~ ^[0-9]+$ ]] || needs_human work_item_number_missing
+    fi
+    wait_for_work_item "$kind" "$target" "$key" "$marker"
+  fi
   result "$("$JQ_BIN" -cn --arg key "$key" --arg kind "$kind" --arg target "$target" \
     '{status:"enqueued", kind:$kind, key:$key, issue:$target}')"
   summary "### JDSnack loop dispatcher" "" "- Enqueued \`$key\` ($kind)"
-  [ "$APPLY" = true ] || return 0
-  body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
   if [ -n "$target" ]; then
-    loop_gh api -X POST "repos/$(loop_repo)/issues/$target/comments" -f body="$body" >/dev/null
-    loop_remove_label "$target" "$LOOP_LABEL_DONE"
-    loop_add_label "$target" "$LOOP_LABEL_QUEUED"
-  else
-    created="$(loop_gh api -X POST "repos/$(loop_repo)/issues" -f title="$title" -f body="$body" \
-      -f "labels[]=$LOOP_LABEL_QUEUED" --jq '.number')"
-    summary "- Work item issue: #$created"
-    if [ "$kind" = spec ]; then
-      wait_for_spec_work_item "$key" "$created"
-    fi
+    summary "- Work item issue: #$target"
   fi
 }
 
@@ -273,11 +333,10 @@ case "$status" in
       summary "### JDSnack loop dispatcher: plan.md needs update" "" "- \`${slug}\` ${ticket} merged in #${merged_pull} but still \`ready\`"
       exit 0
     fi
-    # An open item for the same ticket (failed and waiting for the owner, or
-    # just created) must not be duplicated; the owner re-queues that issue.
+    # Keep open items and completed items for the same key deduplicated.
     existing_items="$(work_item_numbers "ticket:${slug}:${ticket}")" || needs_human ticket_work_item_lookup_failed
     if [ -n "$existing_items" ]; then
-      result "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_open\",\"issue\":${existing_items%%$'\n'*}}"
+      result "{\"status\":\"no_action\",\"reason\":\"ticket_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
       exit 0
     fi
     enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"
@@ -290,7 +349,7 @@ case "$status" in
       result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
       exit 0
     fi
-    existing_items="$(spec_work_item_numbers "$key")" || needs_human spec_work_item_lookup_failed
+    existing_items="$(work_item_numbers "$key")" || needs_human spec_work_item_lookup_failed
     if [ -n "$existing_items" ]; then
       result "{\"status\":\"no_action\",\"reason\":\"spec_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
       exit 0

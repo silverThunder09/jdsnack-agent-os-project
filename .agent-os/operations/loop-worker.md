@@ -24,7 +24,7 @@
 
 이벤트 내용이 아니라 매번 현재 상태로 다시 판단하므로, 대기 중 취소된 실행이 있어도 할 일이 사라지지 않습니다. `main` push는 경로와 상관없이 디스패처를 깨웁니다.
 
-Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec:<후보 ID>` 키를 재확인합니다. 같은 키의 열린 항목이나 완료 항목이 있으면 `no_action`입니다. 생성 후에는 라벨 검색과 별개인 이슈 목록에서 같은 항목을 확인한 뒤 직렬 실행을 마칩니다. 열린 실패 항목은 기존 이슈에 `loop:queued`를 다시 붙여 재시도합니다.
+티켓과 Spec 승격은 생성 직전에 같은 키의 열린 작업 이슈나 완료 이슈가 있는지 확인합니다. 버그와 반려 수리는 신뢰된 배정 댓글에서 같은 키를 찾으면 이슈를 직접 조회합니다. 열린 이슈에 작업 상태 라벨과 `needs-human`이 모두 없으면 기존 댓글을 재사용해 `loop:queued`를 복구합니다. 이슈가 닫혔거나 해당 라벨이 이미 있으면 `no_action`입니다. 새 배정과 복구 후에는 라벨 검색과 별개인 이슈 목록과 필요한 경우 댓글 목록에서 반영을 확인한 뒤 직렬 실행을 마칩니다. 조회 시간이 초과되면 작업 종류와 이슈 번호가 포함된 `needs_human`을 반환합니다.
 
 ## 워커 동작
 
@@ -43,7 +43,7 @@ Spec 승격은 생성 직전에 디스패처가 작성한 작업 항목의 `spec
 - 명령 대기(#503): 티켓·버그 구현과 반려·자체 리뷰 수정 프롬프트는 실행 세션이 반환되면 `wait` 또는 빈 입력의 `write_stdin`에서 한 번에 120~300초를 기다리도록 지시합니다. 도구가 더 짧게 제한하면 허용되는 최장 시간을 씁니다. 종료 여부는 같은 세션의 반환값으로 확인하고, 실행 중일 때만 다시 길게 기다립니다. 종료 코드와 실패 요약을 확인합니다.
 - Claude 자체 리뷰([자동화 목표 흐름](automation-flow.md) 4단계): 티켓·버그·반려 수정 커밋을 게시하기 직전에 실행기가 Claude CLI로 읽기 전용 리뷰를 합니다. CLI는 `CLAUDE_BIN` → PATH의 `claude`/`claude.exe` → `%USERPROFILE%\.local\bin\claude.exe` → Claude 데스크톱 앱의 `claude-code\<버전>\claude.exe` 순으로 찾습니다. 결과와 관계없이 게시하고, 미통과여도 Codex 수정은 하지 않습니다(PR 리뷰 반려 때 한 번 수정, `JDSNACK_SELF_REVIEW_FIX=1`이면 예전처럼 게시 전 수정 1회). 상태 댓글에 "Claude 자체 리뷰: 통과/미통과/건너뜀"과 점수가 남습니다. `JDSNACK_CLAUDE_SELF_REVIEW=0`이면 끕니다. 시간 제한은 `JDSNACK_CLAUDE_REVIEW_TIMEOUT`(기본 1200초).
 - Codex·Claude 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked`. 워커는 한도 응답의 재시도 시각(Codex `try again at …`, Claude `|<epoch>`, 읽지 못하면 60분 뒤)을 `state/blocked-<번호>.resume`에 적고 그 시각이 지나면 `loop:queued`로 되돌려 남은 작업 사본으로 이어갑니다. 그동안 워커와 디스패처는 새 항목을 진행하지 않습니다. 개발자가 직접 붙인 `loop:blocked`는 재개 파일이 없어 라벨을 지울 때까지 멈춰 있습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
-- 디스패처는 같은 티켓 키의 열린 작업 항목(실패해 개발자를 기다리는 항목 포함)이 있으면 새 항목을 만들지 않습니다(`ticket_work_item_already_open`). 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 디스패처가 새 항목을 만들게 합니다.
+- 디스패처는 같은 티켓 키의 열린 작업 항목이나 완료 항목이 있으면 `ticket_work_item_already_exists`를 반환합니다. 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 디스패처가 새 항목을 만들게 합니다.
 - 재배정된 티켓·버그에는 같은 작업의 깨끗한 사본에 남은 커밋을 재사용합니다. 새 티켓 이슈로 배정되어도 이전 이슈의 신뢰된 표식과 티켓 키·브랜치가 일치하면 그 사본을 찾습니다. 워커가 중간에 멈춘 항목도 다음 주기에 같은 방식으로 복구합니다. 보존 커밋은 최신 `main` 기준으로 재검증한 뒤 게시합니다. 이 재검증의 프론트 테스트는 PC 부하로 느린 UI 테스트가 Vitest 기본 5초를 넘기지 않도록 테스트당 30초(`JDSNACK_FRONTEND_TEST_TIMEOUT_MS`)를 줍니다. PR CI는 기본 제한 시간으로 다시 돌립니다. 중단된 항목에 복구할 커밋이 없으면 다시 대기열에 넣으며, 실행이 세 번 중단되면 `loop:failed`로 기록합니다.
 - 작업 사본 정리: 매 주기 시작 시 `[Loop]` 이슈가 닫혔거나 `loop:done`인 항목의 `worktrees\item-<번호>`를 지웁니다. 삭제 전에 Windows 프로세스의 명령줄에서 해당 사본 또는 그 하위 경로를 가리키는 절대 경로 인수를 찾아 종료합니다. 예를 들어 `item-12`를 정리할 때 `item-120`의 프로세스와 파일은 유지합니다. 실패·차단 항목의 사본은 복구용으로 이슈가 닫힐 때까지 남깁니다. 티켓 브랜치는 사본 안에만 있으므로 사본과 함께 사라지고, 원격 브랜치는 GitHub 저장소 설정 "Automatically delete head branches"로 머지 시 삭제합니다.
 - 로그는 `%LOCALAPPDATA%\jdsnack-loop\logs\`에 남습니다. 주기 로그는 `worker.log`이며 항목 로그는 단일 모드에서 `item-<번호>-*.log`, 병렬 모드에서 `item-<번호>-slot-N-*.log`입니다.
@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 
 - 작업은 `conhost.exe --headless`로 창 없이 실행되고, 워커는 `SIGHUP`을 무시하므로 터미널 창을 닫아도 꺼지지 않습니다. 작업 등록 방식이 바뀌면 설치 스크립트를 다시 실행합니다(기존 clone 재사용).
 - 설치 스크립트는 `%LOCALAPPDATA%\jdsnack-loop\repo`에 워커 전용 clone을 만들고, 로그온 시 시작·실패 시 1분 후 재시작·시간 제한 없음으로 `JDSnack Loop Worker` 작업을 등록합니다. 토큰은 저장하지 않고 매 주기 `gh auth token`으로 읽습니다.
-- 실패 항목 재시도: 이슈에서 `loop:failed`(와 `needs-human`)를 지우고 `loop:queued`를 붙입니다. 버그 이슈는 라벨만 지워도 다음 디스패처 실행이 다시 큐에 넣습니다.
+- 실패 항목 재시도: 이슈에서 `loop:failed`(와 `needs-human`)를 지우고 `loop:queued`를 붙입니다. 버그와 반려 수리 이슈도 같은 절차로 기존 배정 표식을 재사용합니다.
 - 중단 해제: `loop:blocked` 라벨을 지웁니다.
 
 ### 슬롯 설정
