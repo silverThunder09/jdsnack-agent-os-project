@@ -8,9 +8,12 @@ import com.jdsnack.aicost.AiCallLogRecorder;
 import com.jdsnack.aicost.AiCallTracker;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
+import com.jdsnack.interview.InterviewPreviewRequest.AnalysisContext;
 import com.jdsnack.interview.InterviewPreviewResponse.Evidence;
 import com.jdsnack.interview.InterviewPreviewResponse.EvidenceType;
 import com.jdsnack.interview.InterviewPreviewResponse.Question;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -25,15 +28,20 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Component
 public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider {
 
+    private static final Logger log = LoggerFactory.getLogger(GeminiInterviewPreviewProvider.class);
     private static final String DEFAULT_MODEL = "gemini-2.5-flash";
     private static final String PROMPT_VERSION = "interview-v2";
     private static final Set<String> CATEGORIES = Set.of("experience", "technical", "behavioral");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
@@ -210,15 +218,30 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
 
     InterviewPreviewResponse parseResponse(String responseBody, InterviewPreviewRequest request) throws IOException {
         JsonNode payload = responsePayload(responseBody);
-        List<Question> questions = toQuestions(payload.path("questions"), request);
+        JsonNode questionNodes = payload.path("questions");
+        ValidatedQuestions validated = toQuestions(questionNodes, request);
+        List<Question> questions = validated.questions();
         String strategy = payload.path("strategy").asText("");
         String summary = payload.path("summary").asText("");
 
-        if (questions.isEmpty() || strategy.isBlank() || summary.isBlank()) {
-            throw new GeminiApiException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
+        List<String> failureReasons = new ArrayList<>();
+        if (questions.isEmpty()) {
+            failureReasons.add("no_valid_questions");
+        } else if (request.analysisContext().hasEvidence()) {
+            if (questions.stream().noneMatch(Question::isGapBased)) {
+                failureReasons.add("missing_gap_based_question");
+            } else if (questions.stream().allMatch(Question::isGapBased)) {
+                failureReasons.add("missing_resume_question");
+            }
         }
-        if (request.analysisContext().hasEvidence()
-                && (questions.stream().noneMatch(Question::isGapBased) || questions.stream().allMatch(Question::isGapBased))) {
+        if (strategy.isBlank()) {
+            failureReasons.add("missing_strategy");
+        }
+        if (summary.isBlank()) {
+            failureReasons.add("missing_summary");
+        }
+        if (!failureReasons.isEmpty()) {
+            logValidationFailure(failureReasons, questionNodes.isArray() ? questionNodes.size() : 0, validated);
             throw new GeminiApiException(ErrorCode.INTERVIEW_QUESTION_GENERATION_FAILED);
         }
 
@@ -267,39 +290,79 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
         return objectMapper.readTree(stripJsonFence(text));
     }
 
-    private List<Question> toQuestions(JsonNode node, InterviewPreviewRequest request) {
-        List<Question> values = new ArrayList<>();
+    private ValidatedQuestions toQuestions(JsonNode node, InterviewPreviewRequest request) {
         if (!node.isArray()) {
-            return values;
+            return new ValidatedQuestions(List.of(), 0, 0);
         }
 
-        node.forEach(item -> {
+        AnalysisContext context = request.analysisContext();
+        boolean evidenceRequired = context.hasEvidence();
+        String normalizedResume = normalizeWhitespace(request.resumeSource().value());
+        List<Question> questions = new ArrayList<>();
+        int invalidQuestionCount = 0;
+        int unverifiedEvidenceCount = 0;
+        for (JsonNode item : node) {
             String question = item.path("question").asText("");
             String category = item.path("category").asText("");
             String keypoints = item.path("keypoints").asText("");
-            if (!question.isBlank() && CATEGORIES.contains(category) && !keypoints.isBlank()) {
-                Evidence evidence = toEvidence(item.path("evidence"), request);
-                if (evidence != null || !request.analysisContext().hasEvidence()) {
-                    values.add(new Question(question, category, keypoints, evidence));
-                }
+            if (question.isBlank() || !CATEGORIES.contains(category) || keypoints.isBlank()) {
+                invalidQuestionCount++;
+                continue;
             }
-        });
-        values.sort(Comparator.comparing(Question::isGapBased).reversed());
-        return values;
+            Evidence evidence = toEvidence(item.path("evidence"), context, normalizedResume);
+            if (evidenceRequired && evidence == null) {
+                unverifiedEvidenceCount++;
+                continue;
+            }
+            questions.add(new Question(question, category, keypoints, evidence));
+        }
+        questions.sort(Comparator.comparing(Question::isGapBased).reversed());
+        return new ValidatedQuestions(questions, invalidQuestionCount, unverifiedEvidenceCount);
     }
 
-    private Evidence toEvidence(JsonNode node, InterviewPreviewRequest request) {
-        String text = node.path("text").asText("").strip();
-        if (!node.path("text").isTextual() || text.isBlank()) {
+    private Evidence toEvidence(JsonNode node, AnalysisContext context, String normalizedResume) {
+        JsonNode textNode = node.path("text");
+        if (!textNode.isTextual()) {
             return null;
         }
+        String text = textNode.textValue().strip();
+        String normalizedText = normalizeWhitespace(text);
+        if (normalizedText.isEmpty()) {
+            return null;
+        }
+
         return switch (node.path("type").asText("")) {
-            case "GAP" -> request.analysisContext().gaps().contains(text) ? new Evidence(EvidenceType.GAP, text) : null;
-            case "MISSING_KEYWORD" -> request.analysisContext().missingKeywords().contains(text)
+            case "GAP" -> matchesAnalysisEvidence(context.gaps(), normalizedText) ? new Evidence(EvidenceType.GAP, text) : null;
+            case "MISSING_KEYWORD" -> matchesAnalysisEvidence(context.missingKeywords(), normalizedText)
                     ? new Evidence(EvidenceType.MISSING_KEYWORD, text) : null;
-            case "RESUME" -> request.resumeSource().value().contains(text) ? new Evidence(EvidenceType.RESUME, text) : null;
+            case "RESUME" -> normalizedResume.contains(normalizedText) ? new Evidence(EvidenceType.RESUME, text) : null;
             default -> null;
         };
+    }
+
+    private boolean matchesAnalysisEvidence(List<String> sources, String normalizedText) {
+        return sources.stream().map(this::normalizeWhitespace).anyMatch(normalizedText::equals);
+    }
+
+    private String normalizeWhitespace(String text) {
+        return WHITESPACE.matcher(text).replaceAll(" ").strip();
+    }
+
+    private void logValidationFailure(List<String> reasons, int received, ValidatedQuestions validated) {
+        Map<EvidenceType, Integer> counts = new EnumMap<>(EvidenceType.class);
+        int withoutEvidence = 0;
+        for (Question question : validated.questions()) {
+            if (question.evidence() == null) {
+                withoutEvidence++;
+            } else {
+                counts.merge(question.evidence().type(), 1, Integer::sum);
+            }
+        }
+        log.warn("Interview preview validation failed reasons={} received={} retained={} gap={} missingKeyword={}"
+                        + " resume={} withoutEvidence={} discardedInvalidQuestion={} discardedUnverifiedEvidence={}",
+                reasons, received, validated.questions().size(), counts.getOrDefault(EvidenceType.GAP, 0),
+                counts.getOrDefault(EvidenceType.MISSING_KEYWORD, 0), counts.getOrDefault(EvidenceType.RESUME, 0),
+                withoutEvidence, validated.invalidQuestionCount(), validated.unverifiedEvidenceCount());
     }
 
     private String stripJsonFence(String text) {
@@ -332,5 +395,8 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
     }
 
     private record Part(String text) {
+    }
+
+    private record ValidatedQuestions(List<Question> questions, int invalidQuestionCount, int unverifiedEvidenceCount) {
     }
 }
