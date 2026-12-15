@@ -471,7 +471,7 @@ codex_usage_details() {
 # Formats the Codex plan limits the executor saw last, so the developer can see
 # how much of the 5-hour and weekly windows the loop left for their own work.
 codex_limit_details() {
-  local line part used window reset label when out=""
+  local line part used window reset label when out="" weekly=""
   line="$(grep -a '^codex limits: ' "$1" 2>/dev/null | tail -n 1 | sed 's/^codex limits: //')" || line=""
   [ -n "$line" ] || return 0
   for part in $line; do
@@ -479,7 +479,12 @@ codex_limit_details() {
     [ -n "$used" ] || continue
     case "$window" in
       300) label="5시간" ;;
-      10080) label="주간" ;;
+      10080)
+        label="주간"
+        if [[ "$used" =~ ^(100|[0-9]{1,2})(\.[0-9]+)?$ && "$reset" =~ ^[1-9][0-9]*$ ]]; then
+          weekly="<!-- $LOOP_CODEX_WEEKLY_MARKER:$used,$reset -->"
+        fi
+        ;;
       ''|0) label="${part%%=*}" ;;
       *) label="${window}분" ;;
     esac
@@ -490,6 +495,7 @@ codex_limit_details() {
     out="${out:+$out, }$label ${used}% 사용${when:+ (${when} KST 초기화)}"
   done
   [ -n "$out" ] && printf -- '- Codex 한도: %s\n' "$out"
+  [ -n "$weekly" ] && printf '%s\n' "$weekly"
   return 0
 }
 

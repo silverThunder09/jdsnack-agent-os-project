@@ -1,6 +1,6 @@
 # 실행 계획
 
-- 구현 상태: `ready`
+- 구현 상태: `completed`
 
 마지막 수정일은 2026-12-15입니다. 티켓별 검증 결과는 [추적성](traceability.md)에 기록하고 [완료 정의](../../standards/definition-of-done.md)를 적용합니다.
 
@@ -25,8 +25,9 @@
 
 ### T3. 주간 사용률 제한을 적용하고 Actions 설정에 연결하기
 
-- 상태: `ready`
+- 상태: `completed`
 - 의존성은 T2입니다.
-- paths: [.github/workflows/autonomous-loop.yml, .agent-os/operations/loop-worker.md, .agent-os/specs/2026-12-15-issue-470/, scripts/loop-common.sh, scripts/loop-dispatcher.sh, scripts/loop-dispatcher-test.sh, scripts/loop-worker.sh, scripts/loop-worker-test.sh]
+- paths: [.github/workflows/autonomous-loop.yml, .agent-os/operations/loop-worker.md, .agent-os/specs/2026-12-15-issue-470/, scripts/loop-common.sh, scripts/loop-dispatcher.sh, scripts/loop-dispatcher-test.sh, scripts/loop-worker.sh, scripts/loop-worker-test.sh, scripts/test-fixtures/fake-gh/gh]
 - 신뢰된 워커 상태 댓글의 주간 사용률을 신규 배정 정원에 반영합니다. Actions 슬롯 설정을 연결하고, PC 워커와 설정을 맞추는 방법과 기준 초과 시 동작을 [워커 운영 정본](../../operations/loop-worker.md)에 기록합니다.
 - AC-06과 TC-06을 완료합니다. Actions 설정 연결 뒤 TC-01~TC-05와 TC-07을 재검증해 기본 1슬롯과 선택적 2슬롯의 전체 흐름을 확인합니다.
+- 결과: 워커 주간 사용률과 초기화 시각을 Actions 신규 배정 정원에 연결했고, 디스패처·워커·실행기 회귀(TC-01~07), 결정 엔진 12개, 활성 Spec 문서 하네스, 백엔드 전체 테스트와 프론트엔드 린트·단위 테스트를 검증했습니다.

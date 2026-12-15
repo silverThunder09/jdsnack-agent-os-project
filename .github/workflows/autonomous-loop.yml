@@ -51,6 +51,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          JDSNACK_LOOP_SLOTS: ${{ vars.JDSNACK_LOOP_SLOTS }}
+          JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD: ${{ vars.JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD }}
         run: |
           bash scripts/loop-dispatcher.sh \
             --event "$GITHUB_EVENT_NAME" \

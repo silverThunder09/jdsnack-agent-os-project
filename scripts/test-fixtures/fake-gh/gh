@@ -140,6 +140,10 @@ def main(argv):
                 issue["labels"].remove("loop:queued")
                 queue_issue(state, issue)
             result = issue_view(issue)
+        elif rest == ["issues", "comments"] and method == "GET":
+            since = query.get("since", [""])[0]
+            result = [comment for comment in comments if comment.get("updated_at", "") > since]
+            status = int(state.get("repository_comment_lookup_failure", False))
         elif len(rest) == 2 and rest[0] == "issues" and rest[1].isdigit():
             issue = by_number.get(int(rest[1]))
             if issue is None:

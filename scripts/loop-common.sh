@@ -12,6 +12,7 @@ LOOP_LABEL_NEEDS_HUMAN="needs-human"
 LOOP_LABEL_CLAUDE_FALLBACK="claude-fallback"
 LOOP_ITEM_MARKER="jdsnack-loop-item"
 LOOP_STATUS_MARKER="jdsnack-loop-status"
+LOOP_CODEX_WEEKLY_MARKER="jdsnack-loop-codex-weekly"
 LOOP_TRUSTED_AUTHOR="${JDSNACK_LOOP_TRUSTED_AUTHOR:-github-actions[bot]}"
 LOOP_SLOTS="${JDSNACK_LOOP_SLOTS:-1}"
 

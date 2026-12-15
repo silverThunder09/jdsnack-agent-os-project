@@ -9,7 +9,7 @@ FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
 export GH_BIN="$FAKE_GH" GITHUB_REPOSITORY=fixture/repo
 export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
 export FAKE_GH_ACTOR='github-actions[bot]'
-unset JDSNACK_LOOP_SLOTS
+unset JDSNACK_LOOP_SLOTS JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD
 export JDSNACK_LOOP_NOW_EPOCH="$(date -u -d '2026-12-03T12:00:00Z' +%s)"
 export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" TEST_ROOT
 
@@ -333,6 +333,70 @@ sed -i 's@loop/@loopback.sh@' "$second_plan"
 jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
   || fail 'dual labels on one issue must consume a single slot'
 
+# AC-06 / TC-06: use the latest valid weekly marker from the repository owner.
+weekly_comment() {
+  jq -cn --arg author "$1" --arg updated "$2" --argjson id "$3" --arg detail "$4" \
+    '{id:$id, issue:90, user:{login:$author}, updated_at:$updated,
+      body:("<!-- jdsnack-loop-status -->\n**자율 루프 워커** · 완료\n\n" + $detail)}'
+}
+
+with_weekly_comments() {
+  local fixture="$1"; shift
+  jq -c --slurpfile comments <(printf '%s\n' "$@") \
+    '.comments = $comments | .issues += [{number:90,title:"[Loop] finished",state:"closed",labels:["loop:done"]}]' \
+    "$fixture"
+}
+
+recent='2026-12-03T11:30:00Z'
+later='2026-12-03T11:45:00Z'
+reset=$((JDSNACK_LOOP_NOW_EPOCH + 3600))
+high="$(weekly_comment fixture "$recent" 10 "<!-- jdsnack-loop-codex-weekly:81,$reset -->")"
+for used in 79 80; do
+  lower="$(weekly_comment Fixture "$later" 9 "<!-- jdsnack-loop-codex-weekly:$used,$reset -->")"
+  set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$lower" "$high")"
+  [ "$(dispatch --apply)" = 0 ] || fail "$used% weekly dispatch"
+  jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+    || fail "the latest valid $used% sample must keep both slots"
+done
+
+set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$high")"
+[ "$(dispatch --apply)" = 0 ] || fail '81% weekly dispatch'
+jq -e '.reason == "work_item_active" and .occupied == 1 and .slots == 1' "$TEST_ROOT/out" >/dev/null \
+  || fail '81% must restrict capacity to one'
+grep -Fq 'Codex 주간 사용률 81% · 기준 80% · 유효 슬롯 1' "$GITHUB_STEP_SUMMARY" \
+  || fail 'summary must explain the weekly limit'
+grep -Eq 'issues/comments\?since=.*--paginate' "$FAKE_GH_LOG" || fail 'weekly comments lookup must paginate'
+
+set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$high")"
+[ "$(JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=81 dispatch --apply)" = 0 ] || fail 'changed weekly threshold dispatch'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'a custom threshold must allow equality'
+jq '.issues[0].labels = ["loop:running"]' "$FAKE_GH_STATE" > "$TEST_ROOT/full"
+set_state "$(cat "$TEST_ROOT/full")"
+[ "$(JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=79 dispatch --apply)" = 0 ] || fail 'throttle with two occupied slots'
+jq -e '.reason == "work_item_active" and .occupied == 2 and .slots == 1' "$TEST_ROOT/out" >/dev/null \
+  || fail 'weekly limit must report existing work past capacity'
+jq -e --slurpfile original "$TEST_ROOT/full" '. == $original[0]' "$FAKE_GH_STATE" >/dev/null \
+  || fail 'weekly limit must preserve the two existing assignments'
+
+short="$(weekly_comment fixture "$later" 11 '- Codex 한도: 5시간 99% 사용')"
+expired="$(weekly_comment fixture "$later" 12 "<!-- jdsnack-loop-codex-weekly:99,$JDSNACK_LOOP_NOW_EPOCH -->")"
+untrusted="$(weekly_comment outsider "$later" 13 "<!-- jdsnack-loop-codex-weekly:99,$reset -->")"
+invalid="$(weekly_comment fixture "$later" 14 "<!-- jdsnack-loop-codex-weekly:101,$reset -->")"
+logged="$(weekly_comment fixture "$later" 15 $'실패 기록\n\n<details>\n'"<!-- jdsnack-loop-codex-weekly:99,$reset -->")"
+set_state "$(with_weekly_comments "$TEST_ROOT/one-active" "$short" "$expired" "$untrusted" "$invalid" "$logged")"
+[ "$(dispatch --apply)" = 0 ] || fail 'dispatch with no valid weekly data'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'short-window, expired, untrusted and invalid samples must leave capacity at two'
+
+set_state "$(jq '.repository_comment_lookup_failure = true' "$TEST_ROOT/one-active")"
+[ "$(dispatch --apply)" = 0 ] || fail 'dispatch when weekly data lookup fails'
+jq -es 'map(select(.status == "enqueued") | .key) == ["ticket:second:T1"]' "$TEST_ROOT/out" >/dev/null \
+  || fail 'lookup failure must use the configured capacity'
+grep -Fq 'Codex 주간 사용률 조회 실패' "$GITHUB_STEP_SUMMARY" || fail 'weekly lookup failure must be visible'
+[ "$(JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=101 dispatch --apply)" = 20 ] || fail 'invalid weekly threshold'
+jq -e '.reason == "invalid_codex_weekly_threshold"' "$TEST_ROOT/out" >/dev/null || fail 'invalid weekly threshold reason'
+
 for kind in issue repair; do
   if [ "$kind" = issue ]; then
     candidate='{"number":20,"title":"[Bug] crash","labels":["codex-auto"]}'
@@ -371,5 +435,7 @@ jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || f
 
 grep -Eq '^ *group: jdsnack-autonomous-loop$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency group'
 grep -Eq '^ *cancel-in-progress: false$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency cancellation'
+grep -Fq 'JDSNACK_LOOP_SLOTS: ${{ vars.JDSNACK_LOOP_SLOTS }}' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'Actions slot setting'
+grep -Fq 'JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD: ${{ vars.JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD }}' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'Actions weekly threshold setting'
 
 printf 'Loop dispatcher tests passed\n'

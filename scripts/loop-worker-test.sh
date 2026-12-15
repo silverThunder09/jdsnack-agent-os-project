@@ -129,6 +129,9 @@ EXECUTOR_SLEEP=3 EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 status_of 100 | grep -q '완료' || fail 'final status must say done'
 status_of 100 | grep -Fq -- '- Codex 사용량: 호출 56회, 토큰 6.8M (입력 6.8M 중 캐시 6.7M, 출력 0.04M)' || fail 'final status must report Codex token usage'
 status_of 100 | grep -Fq -- '- Codex 한도: 5시간 42% 사용 (12-10 01:00 KST 초기화), 주간 71% 사용 (12-13 09:00 KST 초기화)' || fail 'final status must report Codex plan limits'
+# AC-06 / TC-06: the same comment carries the weekly sample and exact reset epoch.
+[ "$(status_of 100 | grep -Fxc '<!-- jdsnack-loop-codex-weekly:71,1797120000 -->')" = 1 ] \
+  || fail 'final status must publish only the weekly limit marker'
 status_of 100 | grep -Fq -- '- Claude 자체 리뷰: 통과 (REQUEST_CHANGES 3/5 → PASS 4/5)' || fail 'final status must report the Claude self-review'
 status_of 100 | grep -q 'PR: https://github.com/fixture/repo/pull/900' || fail 'final status must link the opened PR'
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): T1 구현' ] || fail 'PR title must be the executor commit title'

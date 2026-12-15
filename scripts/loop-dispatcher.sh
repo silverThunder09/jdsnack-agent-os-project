@@ -17,6 +17,7 @@ EVENT="${GITHUB_EVENT_NAME:-manual}"
 EVENT_KEY="${GITHUB_EVENT_NAME:-manual}:${GITHUB_RUN_ID:-local}"
 STALE_MINUTES="${JDSNACK_LOOP_STALE_MINUTES:-30}"
 SLOTS="$LOOP_SLOTS"
+CODEX_WEEKLY_THRESHOLD="${JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD:-80}"
 NOW_EPOCH="${JDSNACK_LOOP_NOW_EPOCH:-$(date -u +%s)}"
 APPLY=false
 WORK_ITEM_LABELS=("$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_DONE" "$LOOP_LABEL_FAILED")
@@ -68,6 +69,7 @@ command -v "$JQ_BIN" >/dev/null 2>&1 || needs_human jq_unavailable
 command -v "$PYTHON_BIN" >/dev/null 2>&1 || needs_human python_unavailable
 command -v "$GH_BIN" >/dev/null 2>&1 || needs_human gh_unavailable
 case "$SLOTS" in 1|2) ;; *) needs_human invalid_loop_slots ;; esac
+[[ "$CODEX_WEEKLY_THRESHOLD" =~ ^(0|[1-9][0-9]?|100)$ ]] || needs_human invalid_codex_weekly_threshold
 REPO="$(cd "$REPO" && pwd)"
 
 iso_to_epoch() {
@@ -110,9 +112,40 @@ no_action() {
   summary "### JDSnack loop dispatcher" "" "- No action: \`$1\`"
 }
 
+apply_weekly_slot_limit() {
+  [ "$SLOTS" -eq 2 ] || return 0
+  local repo since comments weekly_used
+  repo="$(loop_repo)"
+  since="$(date -u -d "@$((NOW_EPOCH - 10080 * 60))" '+%Y-%m-%dT%H:%M:%SZ')"
+  # The PC worker posts as the repository owner. Include completed items and
+  # compare all pages because status comments are edited in place.
+  if ! comments="$(loop_gh api -H 'Cache-Control: no-cache' \
+    "repos/$repo/issues/comments?since=$since&per_page=100" --paginate)" ||
+    ! weekly_used="$("$JQ_BIN" -sr --arg owner "${repo%%/*}" --arg status "<!-- $LOOP_STATUS_MARKER -->" \
+      --arg marker "<!-- $LOOP_CODEX_WEEKLY_MARKER:" --argjson now "$NOW_EPOCH" \
+      --argjson threshold "$CODEX_WEEKLY_THRESHOLD" '
+      [ .[][] | select((.user.login // "" | ascii_downcase) == ($owner | ascii_downcase))
+        | (.body // "" | split("\n\n<details>")[0] | split("\n")) as $lines
+        | select($lines[0] == $status)
+        | . as $comment
+        | $lines[] | select(startswith($marker))
+        | ltrimstr($marker) | capture("^(?<used>[0-9]+(\\.[0-9]+)?),(?<reset>[0-9]+) -->$")
+        | (.used | tonumber) as $used
+        | select($used <= 100 and (.reset | tonumber) > $now)
+        | {used: $used, updated: ($comment.updated_at | fromdateiso8601?), id: $comment.id}
+      ] | max_by([.updated, .id]) | select(.used > $threshold) | .used' <<<"$comments")"; then
+    summary "- Codex 주간 사용률 조회 실패. 설정된 슬롯 $SLOTS 적용."
+    return 0
+  fi
+  if [ -n "$weekly_used" ]; then
+    SLOTS=1
+    summary "- Codex 주간 사용률 $weekly_used% · 기준 $CODEX_WEEKLY_THRESHOLD% · 유효 슬롯 $SLOTS"
+  fi
+}
+
 read_occupied_items() {
   local blocked queued running number payload snapshot
-  if [ "$SLOTS" -eq 2 ]; then
+  if [ "$LOOP_SLOTS" -eq 2 ]; then
     snapshot="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues?state=open&per_page=100" \
       --paginate --jq '.[] | select(.pull_request == null) | {number, labels: [.labels[].name]}')" \
       || needs_human work_item_list_failed
@@ -453,7 +486,9 @@ confirmed_active=""
 confirmed_blocked=""
 for ((assignment = 0; assignment < SLOTS; assignment++)); do
   enqueued=false
+  apply_weekly_slot_limit
   read_occupied_items || break
+  [ "$assignment" -lt "$SLOTS" ] || break
   dispatch_next
   if [ -n "$confirmed_blocked" ]; then
     no_action "{\"status\":\"no_action\",\"reason\":\"work_item_blocked\",\"issue\":$confirmed_blocked}"
