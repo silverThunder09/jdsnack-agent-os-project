@@ -639,7 +639,11 @@ mkdir -p "$STATE_DIR"
 WORKTREE_TMP_ROOT="${JDSNACK_WORKTREE_TMPDIR:-$(dirname -- "$REPO")/.jdsnack-worktrees/${REPO##*/}}"
 LOCK="$STATE_DIR/.autonomous-loop.lock"
 
-if ! mkdir "$LOCK" 2>/dev/null; then
+# Resuming a retained clone reads no dispatch state, and the worker slot guard
+# already serializes it, so it must not take (or leave) the dispatch lock.
+if [ -n "$resume_worktree" ]; then
+  LOCK=""
+elif ! mkdir "$LOCK" 2>/dev/null; then
   echo '{"status":"no_action","reason":"another_loop_is_running"}'
   exit 0
 fi
@@ -667,7 +671,7 @@ on_exit() {
   elif [ -z "$resume_worktree" ] && [ -n "$worktree" ]; then
     finish_dispatch_worktree "$exit_code"
   fi
-  rmdir "$LOCK" 2>/dev/null || true
+  [ -z "$LOCK" ] || rmdir "$LOCK" 2>/dev/null || true
   exit "$exit_code"
 }
 trap on_exit EXIT
