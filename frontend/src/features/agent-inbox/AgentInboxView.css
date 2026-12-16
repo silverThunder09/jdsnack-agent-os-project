@@ -311,13 +311,16 @@
 
 .inbox-row__title {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   font-size: var(--size-support);
   line-height: var(--leading-support);
   font-weight: 700;
-  overflow: hidden;
+}
+
+.inbox-row__title-text {
   display: -webkit-box;
+  overflow: hidden;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
@@ -326,6 +329,7 @@
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
+  margin-top: 9px;
   border-radius: 50%;
   background: var(--primary);
 }

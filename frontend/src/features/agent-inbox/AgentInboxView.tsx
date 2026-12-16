@@ -37,7 +37,13 @@ export function AgentInboxView({ onUsePosting }: AgentInboxViewProps) {
 
   const today = useMemo(() => new Date(), [])
   const ordered = useMemo(() => sortPostings(inbox.items, inbox.sort), [inbox.items, inbox.sort])
-  const groups = useMemo(() => groupPostings(ordered, today), [ordered, today])
+  // 마감순은 날짜 묶음이 의미를 잃으므로 한 목록으로 보여 준다. 받은순일 때만 날짜로 묶는다.
+  const groups = useMemo<Array<{ key: string; label: string; items: AgentPostingListItem[] }>>(
+    () => (inbox.sort === 'received'
+      ? groupPostings(ordered, today)
+      : [{ key: 'deadline-sorted', label: '', items: ordered }]),
+    [inbox.sort, ordered, today],
+  )
   const { load } = inbox
 
   useEffect(() => {
@@ -228,8 +234,8 @@ export function AgentInboxView({ onUsePosting }: AgentInboxViewProps) {
               </div>
             ) : (
               groups.map((group) => (
-                <section key={group.key} className="inbox-group" aria-label={group.label}>
-                  <h2 className="inbox-group__label">{group.label}</h2>
+                <section key={group.key} className="inbox-group" aria-label={group.label || '마감순 공고'}>
+                  {group.label ? <h2 className="inbox-group__label">{group.label}</h2> : null}
                   <ul className="inbox-group__list">
                     {group.items.map((posting) => {
                       const chip = deadlineChip(posting, today)
@@ -255,8 +261,8 @@ export function AgentInboxView({ onUsePosting }: AgentInboxViewProps) {
                               <span className="inbox-row__initial" aria-hidden="true">{companyInitial(posting.companyName)}</span>
                               <span className="inbox-row__text">
                                 <span className="inbox-row__title">
-                                  {posting.status === 'NEW' ? <span className="inbox-row__dot" aria-label="새 공고" /> : null}
-                                  {posting.title}
+                                  {posting.status === 'NEW' ? <span className="inbox-row__dot" role="img" aria-label="새 공고" /> : null}
+                                  <span className="inbox-row__title-text">{posting.title}</span>
                                 </span>
                                 <span className="inbox-row__meta">{metaLine(posting)}</span>
                               </span>
