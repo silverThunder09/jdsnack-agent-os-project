@@ -35,5 +35,5 @@
 결과는 각 PR 본문에 명령과 함께 기록합니다. 백엔드 전체 테스트는 이 환경의 프로세스 한도 때문에 패키지 묶음으로 나눠 실행하고 합산합니다.
 
 - #510: 백엔드 483건(51개 클래스, 실패 0, 건너뜀 4) · 프론트 lint·tsc·build·149건.
-- #511: 프론트 lint·tsc·build·174건(추천함 화면 32건, 유틸 7건, 화면 계약 5건 포함).
-- Playwright `npm run test:e2e`: 이 작업 환경은 브라우저 내려받기가 차단되고(`npx playwright install chromium` 실패) 브라우저 도구도 loopback 주소를 열지 못해 실행하지 못했습니다. `frontend/e2e/agent-inbox.spec.ts`를 작성했고 `npx playwright test e2e/agent-inbox.spec.ts`로 로컬에서 실행할 수 있습니다.
+- #511: 프론트 lint·tsc·build·176건(추천함 화면 34건, 유틸 7건, 화면 계약 5건 포함).
+- Playwright `npx playwright test e2e/agent-inbox.spec.ts`: 6건 통과(1280×800·390×844). 목록·상세 2단 구성과 목록만 스크롤, 탭·검색·정렬·더 보기, 선택 모드, 분석 입력 이동, 폰 2단계와 바텀시트, 실제 렌더의 대비·44px 터치 영역을 확인합니다.
