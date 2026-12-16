@@ -4,6 +4,7 @@ import type {
   AgentInboxKeyCreated,
   AgentInboxKeyStatus,
   AgentJobPosting,
+  AgentPostingBulkResult,
   AgentPostingListItem,
   AgentPostingPage,
   AgentPostingQuery,
@@ -85,6 +86,29 @@ export async function getAgentPosting(postingId: string): Promise<AgentJobPostin
 /** 추천함의 공고를 `가져감`으로 표시한다. 이미 가져간 공고를 다시 요청해도 같은 결과다. */
 export async function importAgentPosting(postingId: string): Promise<AgentJobPosting> {
   return request<AgentJobPosting>(`/api/agent-inbox/postings/${postingId}/import`, { method: 'POST' })
+}
+
+/** 고른 공고를 한 번에 `분석함`으로 옮긴다. 다른 사용자의 id가 섞이면 서버가 거절한다. */
+export async function importAgentPostings(postingIds: string[]): Promise<AgentPostingBulkResult> {
+  return request<AgentPostingBulkResult>('/api/agent-inbox/postings/bulk-import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postingIds }),
+  })
+}
+
+/** 고른 공고를 한 번에 지운다. 다른 사용자의 id가 섞이면 서버가 거절한다. */
+export async function deleteAgentPostings(postingIds: string[]): Promise<AgentPostingBulkResult> {
+  return request<AgentPostingBulkResult>('/api/agent-inbox/postings/bulk-delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ postingIds }),
+  })
+}
+
+/** 마감일이 지난 내 공고를 한 번에 지운다. */
+export async function purgeExpiredAgentPostings(): Promise<AgentPostingBulkResult> {
+  return request<AgentPostingBulkResult>('/api/agent-inbox/postings/purge-expired', { method: 'POST' })
 }
 
 export async function deleteAgentPosting(postingId: string): Promise<void> {
