@@ -124,9 +124,12 @@ if [ "$MODE" = loop-internal ]; then
 fi
 
 # ---------------------------------------------------------------- once mode
-ensure_token
 EXECUTOR_SCRIPT="${EXECUTOR_SCRIPT:-$REPO/scripts/autonomous-spec-loop.sh}"
 command -v flock >/dev/null || { log "flock is required (install util-linux in WSL)"; exit 2; }
+# The scheduled task and manual cycles share the WSL user's Linux filesystem,
+# even when LoopHome changes Windows drives. Keep data and logs in LoopHome.
+GUARD_DIR="${JDSNACK_LOOP_GUARD_DIR:-$HOME/.local/state/jdsnack-loop/guards}"
+(umask 077; mkdir -p "$GUARD_DIR")
 
 try_lock() {
   local status=0
@@ -257,7 +260,7 @@ reserve_retained_clone() {
   previous="${dir##*/item-}"
   [ "$previous" != "$number" ] || return 0
   # Keep an earlier item's copy safe from cleanup and from a second publisher.
-  exec 7>"$STATE_DIR/item-$previous.guard"
+  exec 7>"$GUARD_DIR/item-$previous.guard"
   if try_lock 7; then
     origin="$(git -C "$REPO" remote get-url origin)"
     push_origin="$(git -C "$REPO" remote get-url --push origin)"
@@ -282,7 +285,7 @@ publish_retained_clone() {
 # Close the descriptors for the build tools so their daemons cannot hold a slot.
 run_with_ownership() (
   local status=0
-  "$@" 6>&- 7>&- 8>&- 9>&- || status=$?
+  "$@" 4>&- 6>&- 7>&- 8>&- 9>&- || status=$?
   return "$status"
 )
 
@@ -308,7 +311,7 @@ cleanup_item_clones() {
     [ -d "$dir" ] && [ ! -L "$dir" ] || continue
     number="${dir##*/item-}"
     case "$number" in ''|*[!0-9]*) continue ;; esac
-    cleanup_item_clone "$dir" "$number" 8>"$STATE_DIR/item-$number.guard"
+    cleanup_item_clone "$dir" "$number" 8>"$GUARD_DIR/item-$number.guard"
   done
 }
 
@@ -396,7 +399,7 @@ resume_limit_blocked_items() {
   for file in "$STATE_DIR"/blocked-*.resume; do
     [ -f "$file" ] || continue
     number="${file##*/blocked-}"; number="${number%.resume}"
-    resume_limit_blocked_item "$number" "$file" 8>"$STATE_DIR/item-$number.guard"
+    resume_limit_blocked_item "$number" "$file" 8>"$GUARD_DIR/item-$number.guard"
   done
 }
 
@@ -423,7 +426,7 @@ resume_limit_blocked_item() (
 with_queue_lock() (
   flock -x 5 || exit 1
   "$@"
-) 5>"$STATE_DIR/queue.guard"
+) 5>"$GUARD_DIR/queue.guard"
 
 queue_is_open() {
   local blocked file number labels
@@ -686,6 +689,8 @@ item_log() {
 
 claim_item() {
   local number="$1" labels
+  # The caller holds the shared item guard through execution. Re-read the
+  # labels here because several slots may have listed this queued item.
   queue_is_open || return 1
   labels="$(loop_issue_labels "$number")" || return 1
   grep -qx "$LOOP_LABEL_QUEUED" <<< "$labels" || return 1
@@ -752,7 +757,7 @@ $(running_backend_details "$log_file")
 - 작업: \`$key\`
 - 브랜치: \`$branch_hint\`" || true
     done
-  ) 6>&- 7>&- 8>&- 9>&- &
+  ) 4>&- 6>&- 7>&- 8>&- 9>&- &
   HEARTBEAT_PID=$!
 
   exit_code=0
@@ -874,6 +879,8 @@ run_slot() (
 
   # The guard inode remains in place. Its lock is released by the kernel when
   # the slot and its execution exit, so only the new owner can clear residue.
+  exec 4>"$GUARD_DIR/slot-$WORKER_SLOT.guard"
+  try_lock 4 || return 0
   exec 9>"$LOCK.guard"
   try_lock 9 || return 0
   rm -rf -- "$LOCK" "$JDSNACK_LOOP_STATE_DIR/.autonomous-loop.lock"
@@ -889,7 +896,7 @@ run_slot() (
   candidates="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_RUNNING")"
   while IFS= read -r number; do
     [[ "$number" =~ ^[0-9]+$ ]] || continue
-    exec 8>"$STATE_DIR/item-$number.guard"
+    exec 8>"$GUARD_DIR/item-$number.guard"
     if try_lock 8 && labels="$(loop_issue_labels "$number")" &&
       grep -qx "$LOOP_LABEL_RUNNING" <<< "$labels" && with_queue_lock queue_is_open; then
       printf '%s\n' "$number" > "$LOCK/item"
@@ -902,7 +909,7 @@ run_slot() (
   candidates="$(loop_open_issue_numbers_with_label "$LOOP_LABEL_QUEUED")"
   while IFS= read -r number; do
     [[ "$number" =~ ^[0-9]+$ ]] || continue
-    exec 8>"$STATE_DIR/item-$number.guard"
+    exec 8>"$GUARD_DIR/item-$number.guard"
     if try_lock 8; then
       payload="$(loop_item_payload "$number" || true)"
       if with_queue_lock claim_item "$number" "$payload"; then
@@ -918,12 +925,13 @@ run_slot() (
 
 # A single-slot cycle excludes parallel cycles while two-slot cycles may
 # overlap. Both modes use the same item guards for recovery and cleanup.
-exec 6>"$STATE_DIR/worker-mode.guard"
+exec 6>"$GUARD_DIR/worker-mode.guard"
 if [ "$SLOTS" = 1 ]; then
   try_lock -x 6 || exit 0
 else
   try_lock -s 6 || exit 0
 fi
+ensure_token
 cleanup_item_clones
 WORKER_SLOT=1
 with_queue_lock resume_limit_blocked_items

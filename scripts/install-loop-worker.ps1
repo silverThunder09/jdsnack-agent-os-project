@@ -89,6 +89,20 @@ $envLines = @(
   "export JDSNACK_LOOP_POLL_SECONDS='$PollSeconds'",
   "export JDSNACK_LOOP_SLOTS='$Slots'"
 )
+
+# Disable the watchdog before draining. Stopping the Windows task first could
+# interrupt the active cycle before it saves its result and status comment.
+$drainScript = Convert-ToWslPath (Join-Path $PSScriptRoot 'loop-worker-drain.py')
+$oldTask = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction SilentlyContinue
+if ($oldTask) {
+  Disable-ScheduledTask -InputObject $oldTask | Out-Null
+}
+wsl.exe --exec python3 $drainScript
+if ($LASTEXITCODE -ne 0) { throw 'Could not drain existing WSL workers. The new task was not registered.' }
+if ($oldTask) {
+  Stop-ScheduledTask -InputObject $oldTask
+}
+
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [System.IO.File]::WriteAllText((Join-Path $LoopHome 'worker.env'), (($envLines -join "`n") + "`n"), $utf8NoBom)
 

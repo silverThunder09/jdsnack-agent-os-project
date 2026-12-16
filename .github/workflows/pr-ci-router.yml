@@ -66,6 +66,8 @@ jobs:
               # Loop runner scripts are tested only by workflow-ci-test.sh.
               - 'scripts/autonomous-spec-loop*.sh'
               - 'scripts/loop-*.sh'
+              - 'scripts/loop-worker-drain.py'
+              - 'scripts/install-loop-worker*.ps1'
               - 'scripts/publish-codex-branch*.sh'
               - 'scripts/file-review-rejection*.sh'
               - 'scripts/test-fixtures/fake-gh/**'

@@ -113,6 +113,7 @@ if printf '%s' "$spec_planning_block" | grep -Eiq 'claude|self_review_before_pub
 fi
 bash "$ROOT_DIR/scripts/loop-dispatcher-test.sh"
 bash "$ROOT_DIR/scripts/loop-worker-test.sh"
+pwsh -NoProfile -File "$ROOT_DIR/scripts/install-loop-worker-test.ps1"
 bash "$ROOT_DIR/scripts/file-review-rejection-test.sh"
 
 ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |file| YAML.load_file(file) }'
