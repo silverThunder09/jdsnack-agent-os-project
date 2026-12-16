@@ -33,8 +33,11 @@ function gh {
         'repos/*/actions/workflows/*/runs?*' {
             return ('[' + (@{ total_count = $fixture.runs.Count; workflow_runs = $fixture.runs } | ConvertTo-Json -Depth 8 -Compress) + ']')
         }
+        'repos/*/actions/runs/*/attempts/*' {
+            return ($fixture.attempts[$endpoint] | ConvertTo-Json -Depth 8 -Compress)
+        }
         'repos/*/commits/*/check-runs?*' {
-            return (@{ check_runs = @($fixture.previousCheck) } | ConvertTo-Json -Depth 8 -Compress)
+            return (@{ check_runs = @($fixture.checksByHead[($endpoint -split '/')[4]]) } | ConvertTo-Json -Depth 8 -Compress)
         }
         'repos/*/branches/main/protection' {
             return (@{ required_status_checks = @{ contexts = @('PR CI Gate', 'Workflow CI', 'review') } } | ConvertTo-Json -Depth 8 -Compress)
@@ -49,14 +52,16 @@ function gh {
         }
         default {
             if ($args[0] -eq 'run' -and $args[1] -eq 'download') {
-                if ($fixture.recordMissing) {
+                $record = $fixture.records[$args[2]]
+                if ($fixture.recordMissing -or $null -eq $record) {
                     $global:LASTEXITCODE = 1
                     return
                 }
-                if ($args -notcontains "review-provenance-$($fixture.record.runId)-$($fixture.record.runAttempt)") {
-                    throw 'The selected run attempt did not match the artifact.'
+                if ($args -notcontains "review-provenance-$($record.runId)-$($record.runAttempt)") {
+                    $global:LASTEXITCODE = 1
+                    return
                 }
-                $fixture.record | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $endpoint 'provenance.json')
+                $record | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $endpoint 'provenance.json')
                 return
             }
             if ($args[0] -eq 'pr' -and $args[1] -eq 'checks') {
@@ -117,7 +122,7 @@ function New-Fixture {
     $olderRun.id = 10
     $olderRun.run_number = 4
     $olderRun.updated_at = '2026-12-16T00:30:00Z'
-    return @{
+    $result = @{
         pr = @{
             number = $prNumber; state = 'open'; created_at = '2026-12-16T00:00:00Z'
             base = @{ ref = 'main'; sha = $CurrentBase; repo = @{ full_name = $repository } }
@@ -144,10 +149,14 @@ function New-Fixture {
         checkUpdates = 0
         modelCalls = New-Object 'System.Collections.Generic.List[string]'
     }
+    $result.records = @{ '11' = $result.record; '10' = $result.record }
+    $result.attempts = @{ "repos/$repository/actions/runs/11/attempts/1" = $run }
+    $result.checksByHead = @{ $oldHead = $result.previousCheck }
+    return $result
 }
 
 function Assert-Case {
-    param([string]$CaseName, [bool]$ExpectedReuse, [switch]$Conflict)
+    param([string]$CaseName, [bool]$ExpectedReuse, [switch]$Conflict, [string]$PreviousRunId = '11', [string]$PreviousAttempt = '1')
 
     $env:REVIEW_BASE_SHA = $fixture.pr.base.sha
     $env:REVIEW_HEAD_SHA = $fixture.pr.head.sha
@@ -181,7 +190,10 @@ function Assert-Case {
     }
     if (-not $reused) { return }
 
-    $env:REUSE_MESSAGE = $message.Substring('message='.Length)
+    $reuseOutputs = ConvertFrom-StringData ((Get-Content $env:GITHUB_OUTPUT -Raw -Encoding UTF8).Trim())
+    $env:REUSE_MESSAGE = $reuseOutputs.message
+    $env:PREVIOUS_REVIEW_RUN_ID = $reuseOutputs.previous_run_id
+    $env:PREVIOUS_REVIEW_RUN_ATTEMPT = $reuseOutputs.previous_run_attempt
     & $exportStep
     $outputs = ConvertFrom-StringData ((Get-Content $env:GITHUB_OUTPUT -Raw -Encoding UTF8).Trim())
     $env:REVIEW_JOB_RESULT = 'success'
@@ -190,17 +202,42 @@ function Assert-Case {
     $env:REVIEW_PASSED = $outputs.passed
     $env:REVIEW_REUSE_MESSAGE = $outputs.message
     & $publishStep
-    $provenance = Get-Content -Raw (Join-Path $env:RUNNER_TEMP "review-provenance-22-$($env:GITHUB_RUN_ATTEMPT)/provenance.json") | ConvertFrom-Json
+    $provenance = Get-Content -Raw (Join-Path $env:RUNNER_TEMP "review-provenance-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)/provenance.json") | ConvertFrom-Json
     $check = $fixture.published[0]
     if ($fixture.published.Count -ne 1 -or $check.head_sha -ne $fixture.pr.head.sha -or
         $check.conclusion -ne 'success' -or $check.details_url -ne $env:REVIEW_RUN_URL -or
         $check.output.summary -notlike "*$($outputs.message)*PASS $($fixture.record.score)/5*" -or
         $outputs.message -notlike "*$($oldHead.Substring(0, 7))*" -or
-        $fixture.comments[0].body -notlike "*$($outputs.message)*" -or
+        $fixture.comments[0].body -notlike "*original review head SHA: $oldHead*$($outputs.message)*" -or
         $provenance.kind -ne 'reused' -or $provenance.headSha -ne $fixture.pr.head.sha -or
-        $provenance.baseSha -ne $fixture.pr.base.sha -or $provenance.prNumber -ne 42) {
+        $provenance.baseSha -ne $fixture.pr.base.sha -or $provenance.prNumber -ne 42 -or
+        $provenance.previousRunId -cne $PreviousRunId -or $provenance.previousRunAttempt -cne $PreviousAttempt) {
         throw "$CaseName failed the current-head publication contract."
     }
+    return $provenance
+}
+
+function Add-CompletedReuse {
+    param($Fixture, $Provenance, $PublishedCheck)
+
+    $run = $Fixture.runs[0].Clone()
+    $run.id = [long]$Provenance.runId
+    $run.run_attempt = [int]$Provenance.runAttempt
+    $run.run_number += 1
+    $run.updated_at = ([DateTimeOffset]$run.updated_at).AddHours(1).ToString('o')
+    $run.head_sha = $Provenance.baseSha
+    $Fixture.runs = @($run) + $Fixture.runs
+    $Fixture.attempts["repos/$repository/actions/runs/$($run.id)/attempts/$($run.run_attempt)"] = $run
+    $Fixture.records[$Provenance.runId] = $Provenance
+    $PublishedCheck | Add-Member -NotePropertyName app -NotePropertyValue @{ slug = 'github-actions' }
+    $Fixture.checksByHead[$Provenance.headSha] = $PublishedCheck
+}
+
+function Set-CurrentRun {
+    param([string]$Id, [string]$Attempt = '1')
+    $env:GITHUB_RUN_ID = $Id
+    $env:GITHUB_RUN_ATTEMPT = $Attempt
+    $env:REVIEW_RUN_URL = "$server/$repository/actions/runs/$Id"
 }
 
 try {
@@ -234,6 +271,15 @@ try {
     $modifiedTree = Invoke-FixtureGit rev-parse 'HEAD^{tree}'
     $modifiedMerge = Invoke-FixtureGit commit-tree $modifiedTree -p $oldHead -p $base -m 'merge with edits'
 
+    $null = Invoke-FixtureGit checkout -q main
+    $null = Invoke-FixtureGit commit --allow-empty -qm 'advance main again'
+    $nextBase = Invoke-FixtureGit rev-parse HEAD
+    $null = Invoke-FixtureGit checkout -qb second-update $updatedHead
+    $null = Invoke-FixtureGit merge --no-edit -q main
+    $nextHead = Invoke-FixtureGit rev-parse HEAD
+    $nextTree = Invoke-FixtureGit rev-parse "${nextHead}^{tree}"
+    $nextDirectMerge = Invoke-FixtureGit commit-tree $nextTree -p $directHead -p $nextBase -m 'merge after direct commit'
+
     $null = Invoke-FixtureGit checkout -qb context-base $oldBase
     Set-Content -Encoding ASCII $featurePath ($originalLines -replace '^seven$', 'new context')
     $null = Invoke-FixtureGit commit -qam 'change nearby patch context'
@@ -257,12 +303,10 @@ $fixture.modelCalls.Add($HeadSha)
     $env:GITHUB_REPOSITORY = $repository
     $env:REPOSITORY = $repository
     $env:PR_NUMBER = [string]$prNumber
-    $env:GITHUB_RUN_ID = '22'
-    $env:GITHUB_RUN_ATTEMPT = '1'
+    Set-CurrentRun '22'
     $env:GITHUB_SERVER_URL = $server
     $env:GH_API_URL = 'https://api.github.com'
     $env:GH_TOKEN = 'fixture-only'
-    $env:REVIEW_RUN_URL = "$server/$repository/actions/runs/22"
     $reuseStep = Join-Path $tempDirectory 'reuse-step.ps1'
     Get-WorkflowStep 'Reuse an eligible model review after a main update' |
         Set-Content -LiteralPath $reuseStep -Encoding UTF8
@@ -272,7 +316,7 @@ $fixture.modelCalls.Add($HeadSha)
 
     foreach ($score in @(4, 5)) {
         $fixture = New-Fixture $updatedHead $base $score
-        Assert-Case "TC-01 and TC-03 score $score" $true
+        $null = Assert-Case "TC-01 and TC-03 score $score" $true
     }
     $fixture.otherComments = @(
         @{ id = 457; user = @{ id = 999 }; body = $fixture.comments[0].body },
@@ -280,7 +324,8 @@ $fixture.modelCalls.Add($HeadSha)
     )
     $fixture.comments[0].body = "<!-- jdsnack-review-reuse head:$updatedHead -->`nStale text to replace."
     $env:GITHUB_RUN_ATTEMPT = '2'
-    Assert-Case 'TC-03 same-head publication retry' $true
+    $firstReuse = Assert-Case 'TC-03 same-head publication retry' $true
+    $firstCheck = $fixture.published[0]
     if ($fixture.commentCreates -ne 1 -or $fixture.commentUpdates -ne 1 -or $fixture.checkUpdates -ne 1) {
         throw 'TC-03 must update the existing reuse comment and check on retry.'
     }
@@ -334,7 +379,37 @@ $fixture.modelCalls.Add($HeadSha)
     $unrelatedMerge = Invoke-FixtureGit commit-tree $oldTree -p $oldHead -p $unrelatedBase -m 'unrelated merge'
     $fixture = New-Fixture $unrelatedMerge $unrelatedBase
     Assert-Case 'TC-02 merge-tree history error' $false
-    Write-Output 'Review reuse workflow tests passed (TC-01 through TC-05).'
+
+    Set-CurrentRun '33'
+    $fixture = New-Fixture $nextHead $nextBase 5
+    Add-CompletedReuse $fixture $firstReuse $firstCheck
+    $secondReuse = Assert-Case 'TC-06 second update resolves the original model review' $true -PreviousRunId '22' -PreviousAttempt '2'
+    Set-CurrentRun '33' '2'
+    $secondReuse = Assert-Case 'TC-06 rerun of the second update' $true -PreviousRunId '22' -PreviousAttempt '2'
+    Add-CompletedReuse $fixture $secondReuse $fixture.published[0]
+    Set-CurrentRun '44'
+    $null = Assert-Case 'TC-06 new workflow run for the same head' $true -PreviousRunId '22' -PreviousAttempt '2'
+    if ($fixture.commentCreates -ne 1 -or $fixture.commentUpdates -ne 2 -or $fixture.checkUpdates -ne 2) {
+        throw 'TC-06 must reuse the same check and comment across runs and attempts.'
+    }
+
+    foreach ($change in @('missing source link', 'missing source artifact', 'source attempt mismatch',
+            'wrong source PR', 'source check failed', 'altered score', 'direct commit between updates')) {
+        $fixture = New-Fixture $nextHead $nextBase 5
+        $reuseRecord = $firstReuse | Select-Object *
+        Add-CompletedReuse $fixture $reuseRecord ($firstCheck | Select-Object * -ExcludeProperty app)
+        switch ($change) {
+            'missing source link' { $reuseRecord.previousRunId = $null }
+            'missing source artifact' { $fixture.records.Remove('11') }
+            'source attempt mismatch' { $fixture.attempts["repos/$repository/actions/runs/11/attempts/1"].run_attempt = 2 }
+            'wrong source PR' { $fixture.record.prNumber = 43 }
+            'source check failed' { $fixture.previousCheck.conclusion = 'failure' }
+            'altered score' { $reuseRecord.score = 4 }
+            'direct commit between updates' { $fixture.pr.head.sha = $nextDirectMerge }
+        }
+        Assert-Case "TC-06 $change falls back to the model" $false
+    }
+    Write-Output 'Review reuse workflow tests passed (TC-01 through TC-06).'
 } finally {
     $resolvedDirectory = (Resolve-Path -LiteralPath $tempDirectory).Path
     if ($resolvedDirectory -eq $tempDirectory) {

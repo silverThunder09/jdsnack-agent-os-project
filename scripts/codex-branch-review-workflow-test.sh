@@ -746,6 +746,13 @@ for review_check_contract in \
     "if: needs.run_review.result == 'success' && needs.publish_review_check.result == 'success'"; do
     assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$review_check_contract" 'PR head review-check publisher contract is missing'
 done
+for review_reuse_contract in \
+    'PREVIOUS_REVIEW_RUN_ID: ${{ steps.reuse.outputs.previous_run_id }}' \
+    'PREVIOUS_REVIEW_RUN_ATTEMPT: ${{ steps.reuse.outputs.previous_run_attempt }}' \
+    'name: review-provenance-${{ github.run_id }}-${{ github.run_attempt }}' \
+    'overwrite: true'; do
+    assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$review_reuse_contract" 'Review reuse provenance or retry artifact contract is missing'
+done
 for real_e2e_contract in \
     '  real_url_e2e:' \
     "needs: [run_review, publish_review_check, real_url_e2e]" \

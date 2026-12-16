@@ -57,9 +57,8 @@ function Publish-ReusedReviewComment {
 }
 
 function Get-PreviousReview {
-    param($PullRequest, [string]$PreviousHead, [string]$TempDirectory)
+    param($PullRequest)
 
-    $workflowPath = '.github/workflows/codex-branch-review.yml'
     $prRunTitle = "JDSnack review PR #$PullRequestNumber"
     $branchRunTitle = "JDSnack review branch $($PullRequest.head.ref)"
     $createdAfter = [uri]::EscapeDataString('>=' + ([DateTimeOffset]$PullRequest.created_at).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ'))
@@ -76,42 +75,98 @@ function Get-PreviousReview {
         $_.display_title -cin @($prRunTitle, $branchRunTitle)
     } | Sort-Object -Property @{ Expression = { [DateTimeOffset]$_.updated_at }; Descending = $true },
         @{ Expression = { [long]$_.run_number }; Descending = $true } | Select-Object -First 1
-    if ($null -eq $previousRun -or $previousRun.conclusion -cne 'success' -or
-        $previousRun.repository.full_name -ine $Repository -or $previousRun.head_repository.full_name -ine $Repository -or
-        $previousRun.head_branch -cne 'main' -or
-        $previousRun.path -cnotin @($workflowPath, "$workflowPath@main", "$workflowPath@refs/heads/main") -or
-        $previousRun.event -cnotin @('workflow_run', 'pull_request_target', 'workflow_dispatch') -or
-        $previousRun.head_sha -notmatch $shaPattern -or
-        [string]$previousRun.id -notmatch '^[1-9][0-9]*$' -or
-        [string]$previousRun.run_attempt -notmatch '^[1-9][0-9]*$') {
-        throw 'The latest completed review is unavailable or untrusted.'
+    return Get-ReviewRecord -Run $previousRun
+}
+
+function Get-ReviewRecord {
+    param($Run)
+
+    $workflowPath = '.github/workflows/codex-branch-review.yml'
+    if ($null -eq $Run -or $Run.status -cne 'completed' -or $Run.conclusion -cne 'success' -or
+        $Run.repository.full_name -ine $Repository -or $Run.head_repository.full_name -ine $Repository -or
+        $Run.head_branch -cne 'main' -or
+        $Run.path -cnotin @($workflowPath, "$workflowPath@main", "$workflowPath@refs/heads/main") -or
+        $Run.event -cnotin @('workflow_run', 'pull_request_target', 'workflow_dispatch') -or
+        $Run.head_sha -notmatch $shaPattern -or
+        [string]$Run.id -notmatch '^[1-9][0-9]*$' -or [string]$Run.run_attempt -notmatch '^[1-9][0-9]*$') {
+        throw 'A completed review is unavailable or untrusted.'
     }
-    Invoke-ReviewGit merge-base --is-ancestor $previousRun.head_sha $BaseSha
+    Invoke-ReviewGit merge-base --is-ancestor $Run.head_sha $BaseSha
 
     $repoEndpoint = "repos/$Repository"
-    $runId = [string]$previousRun.id
-    $attempt = [string]$previousRun.run_attempt
-    $runUrl = "$($env:GITHUB_SERVER_URL)/$Repository/actions/runs/$runId"
-    $checks = Invoke-ReviewGitHub api "$repoEndpoint/commits/$PreviousHead/check-runs?check_name=review&filter=latest&per_page=100" | ConvertFrom-Json
-    $published = @($checks.check_runs | Where-Object {
-        $_.name -ceq 'review' -and $_.external_id -ceq "jdsnack-review:${Repository}:$PreviousHead"
-    })
-    if ($published.Count -ne 1 -or $published[0].head_sha -ne $PreviousHead -or
-        $published[0].app.slug -cne 'github-actions' -or $published[0].status -cne 'completed' -or
-        $published[0].conclusion -cne 'success' -or $published[0].details_url -cne $runUrl) {
-        throw 'The previous run did not publish a successful review for the previous head.'
-    }
-
-    $null = Invoke-ReviewGitHub run download $runId --repo $Repository --name "review-provenance-$runId-$attempt" --dir $TempDirectory
-    $record = Get-Content -LiteralPath (Join-Path $TempDirectory 'provenance.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $runId = [string]$Run.id
+    $attempt = [string]$Run.run_attempt
+    $recordDirectory = Join-Path $tempDirectory "$runId-$attempt"
+    New-Item -ItemType Directory -Path $recordDirectory | Out-Null
+    $null = Invoke-ReviewGitHub run download $runId --repo $Repository --name "review-provenance-$runId-$attempt" --dir $recordDirectory
+    $record = Get-Content -LiteralPath (Join-Path $recordDirectory 'provenance.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($record.schema -ne 1 -or $record.repository -ine $Repository -or $record.prNumber -ne $PullRequestNumber -or
         $record.runId -ne $runId -or $record.runAttempt -ne $attempt -or
-        $record.headSha -ne $PreviousHead -or $record.baseSha -notmatch $shaPattern -or
-        $record.kind -cne 'model' -or $record.decision -cne 'PASS' -or [string]$record.score -notmatch '^[45]$' -or
+        $record.headSha -notmatch $shaPattern -or $record.baseSha -notmatch $shaPattern -or
+        $record.kind -cnotin @('model', 'reused') -or $record.decision -cne 'PASS' -or [string]$record.score -notmatch '^[45]$' -or
         $record.reviewerBackend -cnotin @('claude', 'codex')) {
-        throw 'The latest review has no reusable model PASS for this PR.'
+        throw 'A completed review has no reusable PASS for this PR.'
+    }
+
+    $reviewedHead = $record.headSha
+    $runUrl = "$($env:GITHUB_SERVER_URL)/$Repository/actions/runs/$runId"
+    $checks = Invoke-ReviewGitHub api "$repoEndpoint/commits/$reviewedHead/check-runs?check_name=review&filter=latest&per_page=100" | ConvertFrom-Json
+    $published = @($checks.check_runs | Where-Object {
+        $_.name -ceq 'review' -and $_.external_id -ceq "jdsnack-review:${Repository}:$reviewedHead"
+    })
+    if ($published.Count -ne 1 -or $published[0].head_sha -ne $reviewedHead -or
+        $published[0].app.slug -cne 'github-actions' -or $published[0].status -cne 'completed' -or
+        $published[0].conclusion -cne 'success' -or $published[0].details_url -cne $runUrl) {
+        throw 'The recorded run did not publish a successful review for its head.'
     }
     return $record
+}
+
+function Get-LinkedReview {
+    param($ReusedReview)
+
+    $runId = [string]$ReusedReview.previousRunId
+    $attempt = [string]$ReusedReview.previousRunAttempt
+    if ($runId -notmatch '^[1-9][0-9]*$' -or $attempt -notmatch '^[1-9][0-9]*$') {
+        throw 'The reused review is missing its source run attempt.'
+    }
+    $run = Invoke-ReviewGitHub api "repos/$Repository/actions/runs/$runId/attempts/$attempt" | ConvertFrom-Json
+    if ([string]$run.id -cne $runId -or [string]$run.run_attempt -cne $attempt) {
+        throw 'The source run attempt did not match the reuse record.'
+    }
+    $source = Get-ReviewRecord -Run $run
+    if ($source.score -ne $ReusedReview.score -or $source.reviewerBackend -cne $ReusedReview.reviewerBackend) {
+        throw 'The reused score or reviewer does not match its source.'
+    }
+    return $source
+}
+
+function Get-CleanBaseUpdate {
+    param([string]$UpdatedBase, [string]$UpdatedHead)
+
+    $parents = (Invoke-ReviewGit rev-list --parents -n 1 $UpdatedHead) -split ' '
+    if ($parents.Count -ne 3 -or $parents[2] -ne $UpdatedBase) {
+        throw 'The head is not a single merge of main into the reviewed head.'
+    }
+    $mergeTree = & git --no-replace-objects -C $Workspace merge-tree --write-tree --no-messages $parents[1] $UpdatedBase
+    if ($LASTEXITCODE -eq 1) { return [pscustomobject]@{ Conflict = $true } }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not verify the base merge tree.' }
+    if ($mergeTree -cne (Invoke-ReviewGit rev-parse "${UpdatedHead}^{tree}")) {
+        throw 'The head tree differs from the clean base update.'
+    }
+    return [pscustomobject]@{ Conflict = $false; PreviousHead = $parents[1] }
+}
+
+function Assert-UnchangedReview {
+    param($Record, [string]$PreviousHead, [string]$UpdatedBase, [string]$PatchId)
+
+    if ($Record.headSha -ne $PreviousHead -or $Record.baseSha -eq $UpdatedBase) {
+        throw 'The recorded review does not precede this base update.'
+    }
+    Invoke-ReviewGit merge-base --is-ancestor $Record.baseSha $UpdatedBase
+    if ((Get-StablePatchId -DiffBase $Record.baseSha -DiffHead $Record.headSha -TempDirectory $tempDirectory) -cne $PatchId) {
+        throw 'The stable PR patch ID changed.'
+    }
 }
 
 function Get-StablePatchId {
@@ -184,27 +239,26 @@ New-Item -ItemType Directory -Path $tempDirectory | Out-Null
 try {
     try {
         $pr = Get-CurrentPullRequest
-        $parents = (Invoke-ReviewGit rev-list --parents -n 1 $HeadSha) -split ' '
-        if ($parents.Count -ne 3 -or $parents[2] -ne $BaseSha) {
-            throw 'The current head is not a single merge of the current main into the reviewed head.'
-        }
-        $previousHead = $parents[1]
-        $mergeTree = & git --no-replace-objects -C $Workspace merge-tree --write-tree --no-messages $previousHead $BaseSha
-        if ($LASTEXITCODE -eq 1) {
+        $update = Get-CleanBaseUpdate -UpdatedBase $BaseSha -UpdatedHead $HeadSha
+        if ($update.Conflict) {
             return [pscustomobject]@{ Conflict = $true; Message = "Main update has merge conflicts for PR #$PullRequestNumber at head $HeadSha." }
         }
-        if ($LASTEXITCODE -ne 0) { throw 'Could not verify the base merge tree.' }
 
-        $record = Get-PreviousReview -PullRequest $pr -PreviousHead $previousHead -TempDirectory $tempDirectory
-        if ($record.baseSha -eq $BaseSha) { throw 'Main has not advanced since the previous review.' }
-        Invoke-ReviewGit merge-base --is-ancestor $record.baseSha $BaseSha
-
-        if ($mergeTree -cne (Invoke-ReviewGit rev-parse "${HeadSha}^{tree}")) {
-            throw 'The head tree differs from the clean base update.'
-        }
-        $previousPatchId = Get-StablePatchId -DiffBase $record.baseSha -DiffHead $previousHead -TempDirectory $tempDirectory
         $currentPatchId = Get-StablePatchId -DiffBase $BaseSha -DiffHead $HeadSha -TempDirectory $tempDirectory
-        if ($previousPatchId -cne $currentPatchId) { throw 'The stable PR patch ID changed.' }
+        $record = Get-PreviousReview -PullRequest $pr
+        if ($record.headSha -eq $HeadSha -and $record.baseSha -eq $BaseSha -and $record.kind -ceq 'reused') {
+            # A separate run for the same head republishes the same link.
+            $record = Get-LinkedReview -ReusedReview $record
+        }
+        Assert-UnchangedReview -Record $record -PreviousHead $update.PreviousHead -UpdatedBase $BaseSha -PatchId $currentPatchId
+        $source = $record
+        while ($record.kind -ceq 'reused') {
+            $historicalUpdate = Get-CleanBaseUpdate -UpdatedBase $record.baseSha -UpdatedHead $record.headSha
+            if ($historicalUpdate.Conflict) { throw 'A historical base update had merge conflicts.' }
+            $previous = Get-LinkedReview -ReusedReview $record
+            Assert-UnchangedReview -Record $previous -PreviousHead $historicalUpdate.PreviousHead -UpdatedBase $record.baseSha -PatchId $currentPatchId
+            $record = $previous
+        }
 
         $riskJson = & (Join-Path $Workspace 'scripts/review-risk.ps1') -Workspace $Workspace -BaseSha $BaseSha -HeadSha $HeadSha
         if ($LASTEXITCODE -ne 0) { throw 'Could not recalculate deterministic risk.' }
@@ -217,7 +271,7 @@ try {
         return
     }
 
-    $message = "변경 없음, 이전 리뷰(head $($previousHead.Substring(0, 7))) 재사용"
+    $message = "변경 없음, 이전 리뷰(head $($record.headSha.Substring(0, 7))) 재사용"
     $report = @"
 # Review Result
 
@@ -230,7 +284,7 @@ try {
 - review labels: $(@($risk.reviewLabels) -join ', ')
 - reviewed base SHA: $BaseSha
 - reviewed head SHA: $HeadSha
-- original review head SHA: $previousHead
+- original review head SHA: $($record.headSha)
 - original review run: $($record.runId)
 
 ## Summary
@@ -242,7 +296,12 @@ $message
     $reportPath = Join-Path $reportDirectory "review-$PullRequestNumber.md"
     Set-Content -LiteralPath $reportPath -Value $report -Encoding UTF8
     Publish-ReusedReviewComment -Report $report -TempDirectory $tempDirectory
-    return [pscustomobject]@{ Conflict = $false; Message = $message }
+    return [pscustomobject]@{
+        Conflict = $false
+        Message = $message
+        PreviousRunId = $source.runId
+        PreviousRunAttempt = $source.runAttempt
+    }
 } finally {
     $resolvedDirectory = (Resolve-Path -LiteralPath $tempDirectory).Path
     if ($resolvedDirectory -eq $tempDirectory) {
