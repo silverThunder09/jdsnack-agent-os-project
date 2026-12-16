@@ -763,6 +763,18 @@ for real_e2e_contract in \
     'git worktree remove --force $env:E2E_WORKTREE'; do
     assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$real_e2e_contract" 'Real URL e2e gate before Squash auto-merge is missing'
 done
+# #556: self-hosted review/e2e jobs must not inherit the runner host's production DB URL,
+# otherwise `./gradlew test` enables PostgresMigrationTest against production Neon.
+for db_isolated_job in run_review real_url_e2e; do
+    if ! awk -v job="  ${db_isolated_job}:" '
+        $0 == job { in_job = 1; next }
+        in_job && /^  [A-Za-z_]+:$/ { exit }
+        in_job && $0 == "      JDSNACK_DB_URL: '"''"'" { found = 1 }
+        END { exit found ? 0 : 1 }
+    ' "$ROOT_DIR/.github/workflows/codex-branch-review.yml"; then
+        record_contract_failure "Self-hosted job $db_isolated_job must blank JDSNACK_DB_URL so tests never reach the production DB"
+    fi
+done
 grep -Fq -- 'Get-ReviewCheckRunsForHead -ExpectedHeadSha $HeadSha' "$ROOT_DIR/scripts/complete-review-approval.ps1" \
     || fail 'Approval must verify review check metadata on the exact current PR head SHA.'
 grep -Fq -- 'ReviewCheckRun.head_sha' "$ROOT_DIR/scripts/complete-review-approval.ps1" \
