@@ -2,7 +2,13 @@ $ErrorActionPreference = 'Stop'
 $installer = Join-Path $PSScriptRoot 'install-loop-worker.ps1'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('jdsnack-installer-' + [guid]::NewGuid())
 $events = [System.Collections.Generic.List[string]]::new()
-$scheduledTask = @{ State = $null; StateAfterDrain = $null; StopErrorId = $null }
+$scheduledTask = @{
+    State = $null
+    StateAfterDrain = $null
+    StopErrorId = $null
+    Enabled = $true
+    EnableFails = $false
+}
 $env:LOCALAPPDATA = $fixture
 $env:USERDOMAIN = 'test'
 $env:USERNAME = 'worker'
@@ -47,9 +53,25 @@ function wsl.exe {
 
 function Get-ScheduledTask {
     param($TaskName, $TaskPath, $ErrorAction)
-    if ($scheduledTask.State) { [pscustomobject] @{ State = $scheduledTask.State } }
+    if ($scheduledTask.State) {
+        [pscustomobject] @{ State = $scheduledTask.State; Settings = @{ Enabled = $scheduledTask.Enabled } }
+    }
 }
-function Disable-ScheduledTask { param($InputObject) $events.Add('disable') }
+function Disable-ScheduledTask {
+    param($InputObject)
+    $events.Add('disable')
+    $scheduledTask.Enabled = $false
+}
+function Enable-ScheduledTask {
+    [CmdletBinding()]
+    param($TaskName, $TaskPath)
+    if ($TaskName -cne 'JDSnack Loop Worker' -or $TaskPath -cne '\') {
+        throw "Unexpected task to restore: $TaskPath$TaskName"
+    }
+    $events.Add('enable')
+    if ($scheduledTask.EnableFails) { Write-Error -Message 'Task Scheduler enable failed' }
+    $scheduledTask.Enabled = $true
+}
 function Stop-ScheduledTask {
     [CmdletBinding()]
     param($InputObject, $TaskName)
@@ -66,8 +88,20 @@ function New-ScheduledTaskAction { 'action' }
 function New-ScheduledTaskTrigger { 'trigger' }
 function New-ScheduledTaskSettingsSet { 'settings' }
 function New-ScheduledTaskPrincipal { 'principal' }
-function Register-ScheduledTask { $events.Add('register') }
+function Register-ScheduledTask {
+    $events.Add('register')
+    $scheduledTask.Enabled = $true
+}
 function Start-ScheduledTask { $events.Add('start') }
+
+function Assert-DrainFailure {
+    try { & $installer -LoopHome $newHome -CodexPath $codex }
+    catch {
+        if ($_ -notmatch 'Could not drain existing WSL workers') { throw }
+        return
+    }
+    throw 'Drain failure must abort installation.'
+}
 
 try {
     $oldHome = Join-Path $fixture 'old home'
@@ -122,18 +156,33 @@ try {
         $failed = $true
     }
     if (-not $failed) { throw 'Unexpected stop failure must abort installation.' }
-    Assert-Events 'disable,drain,stop'
+    Assert-Events 'disable,drain,stop,enable'
+    if (-not $scheduledTask.Enabled) { throw 'Stop failure must restore the previous task.' }
     $scheduledTask.StopErrorId = $null
 
     $fixtureDrainExitCode = 1
-    $failed = $false
-    try { & $installer -LoopHome $newHome -CodexPath $codex }
-    catch {
-        if ($_ -notmatch 'Could not drain existing WSL workers') { throw }
-        $failed = $true
+    Assert-DrainFailure
+    Assert-Events 'disable,drain,enable'
+    if (-not $scheduledTask.Enabled) { throw 'Drain failure must restore the previous task.' }
+
+    $scheduledTask.Enabled = $false
+    Assert-DrainFailure
+    Assert-Events 'drain'
+    if ($scheduledTask.Enabled) { throw 'Drain failure must preserve an already disabled task.' }
+
+    $scheduledTask.State = $null
+    Assert-DrainFailure
+    Assert-Events 'drain'
+
+    $scheduledTask.State = 'Running'
+    $scheduledTask.Enabled = $true
+    $scheduledTask.EnableFails = $true
+    $warnings = Assert-DrainFailure 3>&1
+    Assert-Events 'disable,drain,enable'
+    $manualRecovery = "Enable-ScheduledTask -TaskName 'JDSnack Loop Worker' -TaskPath '\'"
+    if ($scheduledTask.Enabled -or ($warnings -join "`n") -notlike "*$manualRecovery*") {
+        throw 'Failed recovery must report the command to restore the previous task.'
     }
-    if (-not $failed) { throw 'Drain failure must abort installation.' }
-    Assert-Events 'disable,drain'
 
     # AC-535-04 / TC-535-04: uninstall still uses the existing stop sequence.
     & $installer -LoopHome $newHome -Uninstall
