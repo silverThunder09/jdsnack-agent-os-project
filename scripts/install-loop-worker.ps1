@@ -89,6 +89,43 @@ $envLines = @(
   "export JDSNACK_LOOP_POLL_SECONDS='$PollSeconds'",
   "export JDSNACK_LOOP_SLOTS='$Slots'"
 )
+
+# Disable the watchdog before draining. Stopping the Windows task first could
+# interrupt the active cycle before it saves its result and status comment.
+$drainScript = Convert-ToWslPath (Join-Path $PSScriptRoot 'loop-worker-drain.py')
+$oldTask = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction SilentlyContinue
+$restoreOldTask = $oldTask -and $oldTask.Settings.Enabled
+if ($restoreOldTask) {
+  Disable-ScheduledTask -InputObject $oldTask | Out-Null
+}
+try {
+  wsl.exe --exec python3 $drainScript
+  if ($LASTEXITCODE -ne 0) { throw 'Could not drain existing WSL workers. The new task was not registered.' }
+  if ($oldTask) {
+    $currentTask = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
+    if ($currentTask.State -eq 'Running') {
+      try {
+        Stop-ScheduledTask -InputObject $currentTask -ErrorAction Stop
+      }
+      catch {
+        # SCHED_E_TASK_NOT_RUNNING: the task can exit after the state check.
+        if ($_.FullyQualifiedErrorId -notlike 'HRESULT 0x8004130B,*') { throw }
+      }
+    }
+  }
+}
+catch {
+  if ($restoreOldTask) {
+    try {
+      Enable-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop | Out-Null
+    }
+    catch {
+      Write-Warning "Could not re-enable the previous task. $($_.Exception.Message) To restore it manually, run Enable-ScheduledTask -TaskName '$TaskName' -TaskPath '\'" -WarningAction Continue
+    }
+  }
+  throw
+}
+
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [System.IO.File]::WriteAllText((Join-Path $LoopHome 'worker.env'), (($envLines -join "`n") + "`n"), $utf8NoBom)
 

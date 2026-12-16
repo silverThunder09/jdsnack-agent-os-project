@@ -35,7 +35,7 @@
 
 ## 워커 동작
 
-- 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 워커 코드가 바뀌면 `Stop-ScheduledTask`·`Start-ScheduledTask`로 재시작만 하면 새 코드로 돕니다(수동 `git pull` 불필요).
+- 시작할 때와 60초마다 워커 clone을 `origin/main`으로 갱신합니다. 상시 폴러 자체를 새 코드로 교체할 때는 아래 재설치 절차를 사용합니다.
 - 티켓·버그 항목에서 Codex는 커밋하지 않고 변경을 작업 사본에 남깁니다(Windows Codex 샌드박스는 `.git`에 쓸 수 없음). 실행기는 스테이징한 변경을 `git diff --cached --check`로 검증하고, 티켓은 `feat(<spec>): <티켓> 구현`으로 커밋해 게시합니다.
 - 티켓·버그를 게시하기 전에 최신 `origin/main`을 가져옵니다. `main`이 앞서면 작업 브랜치에 merge하고 브랜치 diff 공백 검사와 변경 경로에 해당하는 검증을 다시 실행합니다. 백엔드는 `gradlew test`, 프론트는 `npm ci` 후 `npm run test`, 자동화·문서는 `bash scripts/docs-harness.sh`를 사용합니다. 단 문서·하네스 검증 실패는 경고만 남기고 게시를 막지 않습니다(PC 환경 차이로 기능 코드와 무관하게 실패할 수 있고, PR CI의 문서·Workflow 검증이 머지를 막습니다). 워커처럼 WSL에서 실행되어 `powershell.exe`와 `wslpath`가 있으면 백엔드·프론트 검증은 Codex가 쓴 것과 같은 Windows 도구(`gradlew.bat`, Windows `npm`)로 실행합니다. WSL에는 Java·Node가 없기 때문입니다. 검증 중 `main`이 또 전진하면 최대 세 번까지 반영과 검증을 반복합니다. 통과한 커밋을 create-only로 게시하고 원격 SHA를 확인합니다.
 - 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
@@ -70,6 +70,8 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 
 - 작업은 `conhost.exe --headless`로 창 없이 실행되고, 워커는 `SIGHUP`을 무시하므로 터미널 창을 닫아도 꺼지지 않습니다. 작업 등록 방식이 바뀌면 설치 스크립트를 다시 실행합니다(기존 clone 재사용).
 - 설치 스크립트는 `%LOCALAPPDATA%\jdsnack-loop\repo`에 워커 전용 clone을 만들고, 로그온 시 시작·실패 시 1분 후 재시작·5분마다 꺼져 있으면 다시 시작(절전·WSL 종료로 워커가 끝난 경우, 실행 중이면 건너뜀)·시간 제한 없음으로 `JDSnack Loop Worker` 작업을 등록합니다. 토큰은 저장하지 않고 매 주기 `gh auth token`으로 읽습니다.
+- 재설치하면 기존 예약 작업의 트리거를 비활성화하고, 기본 WSL 배포판에서 설치 경로와 관계없이 기존 JDSnack 폴러를 일시 정지합니다. 배수 대상은 실행 스크립트에 `JDSNACK_LOOP_HOME`과 `JDSNACK_LOOP_REPO` 설정 선언이 있는 워커와 부트스트랩·러너 사본입니다. 진행 중인 JDSnack `--once` 주기가 결과와 상태 댓글 기록을 마치면 폴러를 종료합니다. 배수 후 예약 작업 상태를 다시 조회해 여전히 `Running`이면 중지한 뒤 새 작업을 등록합니다. 작업이 이미 `Ready` 상태이거나 배수 중 또는 상태 조회 직후 종료된 경우에도 등록을 진행합니다. 그 외 정리 오류가 발생하면 등록을 중단합니다.
+- 배수, 예약 작업 상태 재조회 또는 중지에 실패하면 설치 전 활성화돼 있던 예약 작업을 다시 활성화하고 최초 오류를 보고합니다. 자동 복구에도 실패하면 경고에 나온 `Enable-ScheduledTask -TaskName 'JDSnack Loop Worker' -TaskPath '\'`를 PowerShell에서 실행해 기존 작업의 예약 실행을 복구할 수 있습니다.
 - 실패 항목 재시도: 이슈에서 `loop:failed`(와 `needs-human`)를 지우고 `loop:queued`를 붙입니다. 버그와 반려 수리 이슈도 같은 절차로 기존 배정 표식을 재사용합니다.
 - 중단 해제: `loop:blocked` 라벨을 지웁니다.
 
@@ -77,12 +79,22 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 
 - 기본값과 `-Slots 1`은 기존 경로인 `state/worker.lock`과 `state/executor`로 한 항목을 처리합니다.
 - 2슬롯 적용 전에 실행 중인 항목이 없는지 이슈의 `loop:running`과 `worker.log`에서 확인합니다. Windows에서 4174·4175가 비어 있는지, Codex 로그인과 병렬 검증에 필요한 메모리·디스크 여유를 확인합니다.
-- 작업이 비어 있을 때 작업 스케줄러의 `JDSnack Loop Worker`를 중지합니다. 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Slots 2`를 실행해 다시 등록합니다. 설치기는 `worker.env`에 `JDSNACK_LOOP_SLOTS=2`를 기록하고 WSL 워커가 시작할 때 읽습니다. 수동 `--once`에서는 같은 환경 변수를 직접 지정합니다. 1슬롯으로 되돌릴 때는 작업을 마친 후 같은 절차에서 `-Slots 1`을 사용합니다.
+- 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Slots 2`를 실행해 다시 등록합니다. 설치기는 `worker.env`에 `JDSNACK_LOOP_SLOTS=2`를 기록하고 WSL 워커가 시작할 때 읽습니다. 수동 `--once`에서는 같은 환경 변수를 직접 지정합니다. 1슬롯으로 되돌릴 때는 같은 절차에서 `-Slots 1`을 사용합니다.
 - GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables**에서 `JDSNACK_LOOP_SLOTS`를 PC 워커와 같은 값으로 맞춥니다. 두 곳을 모두 2로 설정한 뒤 Actions의 디스패처 실행 요약과 워커 상태 댓글에서 배정을 확인합니다. 1슬롯 복귀 시 저장소 변수를 1로 설정하거나 삭제합니다.
 - 주간 기준을 바꿀 때는 같은 위치에서 `JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`를 0~100의 정수로 설정합니다. 기본값 80에서 주간 사용률이 80%를 초과하면 신규 배정 정원이 1로 내려갑니다. 이미 대기·실행 중인 항목은 그대로 진행합니다. 유효한 주간 기록이 없으면 설정된 슬롯 수를 사용합니다.
 - 병렬 슬롯 N은 `state/worker-slot-N.lock`, `state/executor-N`, `gradle/slot-N`을 사용합니다. Playwright 포트는 슬롯 1이 4174, 슬롯 2가 4175입니다. 실행과 게시 전 재검증에는 같은 환경을 전달하며 WSL은 `WSLENV`로 Windows에 Gradle 경로와 포트를 전달합니다. 작업 사본은 `worktrees/item-<번호>/`에 있습니다.
 - `--once`는 빈 슬롯마다 새 항목을 최대 하나 배정하고 자신이 시작한 실행이 끝나면 종료합니다. `loop:blocked`가 열려 있으면 두 슬롯의 신규 배정을 모두 멈춥니다. 기존 실행은 끝까지 진행합니다. 자동 재시도 시간이 되면 대기열로 돌려보내며, 수동으로 차단을 해제하려면 해당 항목의 `loop:blocked`를 제거합니다.
-- 중단 뒤 다음 주기는 파일 잠금이 풀린 슬롯의 잔여 상태와 해당 슬롯의 실행기 잠금을 회수합니다. `state`의 `.guard` 파일 자체는 잠금의 기준으로 남겨 둡니다. 이슈 잠금이 남아 있는 항목은 실행·복구·정리에서 건너뜁니다. 복구 결과와 배정 번호는 각 이슈의 기존 상태 댓글에서 확인합니다.
+- 예약 작업과 같은 기본 WSL 배포판·사용자로 띄운 수동 워커는 `~/.local/state/jdsnack-loop/guards`의 모드·슬롯·큐·이슈 잠금을 공유합니다. `-LoopHome`이 달라도 슬롯 수가 유지됩니다. 워커는 이슈 잠금을 잡은 뒤 라벨을 다시 확인하고, 실행이나 복구가 끝날 때까지 같은 잠금을 유지합니다.
+- 중단 뒤 다음 주기는 파일 잠금이 풀린 슬롯의 잔여 상태와 해당 슬롯의 실행기 잠금을 회수합니다. `.guard` 파일 자체는 잠금의 기준으로 남겨 둡니다. 이슈 잠금이 남아 있는 항목은 실행·복구·정리에서 건너뜁니다. 복구 결과와 배정 번호는 각 이슈의 기존 상태 댓글에서 확인합니다.
+
+### #535 재설치 및 중복 처리 회귀
+
+| 요구사항 | 수용 기준 | 테스트 시나리오 |
+|---|---|---|
+| REQ-535-01 기존 워커 교체와 작업 보존 | AC-535-01 기존 JDSnack 폴러와 예약 작업이 끝난 뒤 새 작업을 등록하고, 예전 경로의 작업 사본과 다른 프로젝트의 동명 프로세스를 보존합니다. 예약 작업이 이미 `Ready`이거나 배수 중 자체 종료돼도 새 작업을 등록합니다. 정리 오류로 등록을 중단하면 이전 활성 상태를 복구하고, 복구 실패 시 수동 명령을 안내합니다. | TC-535-01 [설치 대역](../../scripts/install-loop-worker-test.ps1)으로 홈 변경, 실행 중인 작업의 중지 순서, `Ready` 상태와 자체 종료 후 등록을 확인합니다. 배수·중지 오류 시 등록 중단과 활성 상태 복구, 기존 작업이 없거나 이미 비활성인 경우의 상태 보존, 복구 실패 시 수동 명령과 최초 오류를 확인합니다. [워커 회귀](../../scripts/loop-worker-test.sh)에서 기존 JDSnack 주기가 끝난 뒤 폴러가 종료되고, 같은 파일명과 실행 모드를 쓰는 다른 프로젝트의 프로세스는 계속 실행되는지 확인합니다. |
+| REQ-535-02 설치 경로 공통 슬롯 제한 | AC-535-02 슬롯이 차면 다른 홈의 워커가 다음 항목을 실행하지 않습니다. | TC-535-02 두 슬롯을 점유한 뒤 다른 홈에서 실행해 대기 항목과 실행 기록을 확인합니다. |
+| REQ-535-03 항목별 단일 실행 | AC-535-03 두 슬롯이 같은 대기 목록을 받으면 실행기를 한 번 호출합니다. | TC-535-03 두 슬롯에 같은 대기 목록을 반환하고, 실행 중 다른 홈에서 복구를 시도한 뒤 실행 기록과 최종 라벨을 확인합니다. |
+| REQ-535-04 제거 절차 호환 | AC-535-04 기존 작업 중지·등록 해제·폴러 종료 순서를 유지합니다. | TC-535-04 설치 대역에서 `-Uninstall` 호출 순서를 확인합니다. |
 
 ## 범위 밖
 

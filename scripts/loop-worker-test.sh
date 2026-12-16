@@ -10,6 +10,7 @@ FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
 export GH_BIN="$FAKE_GH" GITHUB_REPOSITORY=fixture/repo GH_TOKEN=fixture-token
 export FAKE_GH_STATE="$TEST_ROOT/gh-state.json" FAKE_GH_LOG="$TEST_ROOT/gh.log"
 export JDSNACK_LOOP_HOME="$TEST_ROOT/home"
+export JDSNACK_LOOP_GUARD_DIR="$TEST_ROOT/shared-guards"
 export JDSNACK_LOOP_EXECUTOR_SCRIPT="$TEST_ROOT/executor.sh"
 export JDSNACK_LOOP_HEARTBEAT_SECONDS=1
 unset JDSNACK_LOOP_SLOTS
@@ -500,6 +501,11 @@ assert_slot_start 201 "$free_slot"
 assert_slot_start 202 "$busy_slot"
 run_parallel
 [ "$(labels_of 203)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/203.started" ] || fail 'occupied slots must not claim a third item'
+# AC-535-02 / TC-535-02: the same WSL user with another installation has no free slot either.
+touch "$BARRIER/203.release"
+JDSNACK_LOOP_HOME="$TEST_ROOT/other-home" run_parallel
+[ "$(labels_of 203)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/203.started" ] || fail 'another installation must not claim a third item'
+rm "$BARRIER/203.release"
 for number in 201 202; do
   slot="$(sed -n '4p' "$BARRIER/$number.started")"
   slot="$((slot - 4173))"
@@ -601,6 +607,109 @@ wait "$quota_cycle"
 touch "$BARRIER/213.release"
 run_parallel
 [ "$(labels_of 213)" = '["loop:done"]' ] || fail 'removing the block must resume the queue'
+
+# AC-535-03 / TC-535-03: give two slots the same queued snapshot before either
+# claims it. The winning executor stays active until the competing slot exits.
+export FAKE_GH_REAL="$FAKE_GH"
+claim_gh="$TEST_ROOT/claim-gh"
+cat > "$claim_gh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ " $* " == *'labels=loop:queued&'* ]]; then
+  snapshot="$("$FAKE_GH_REAL" "$@")"
+  touch "$BARRIER/claim-$BASHPID.snapshot"
+  for (( tick=0; tick<300; tick++ )); do
+    snapshots=("$BARRIER"/claim-*.snapshot)
+    if [ "${#snapshots[@]}" = 2 ]; then
+      printf '%s\n' "$snapshot"
+      exit 0
+    fi
+    sleep 0.1
+  done
+  exit 98
+fi
+exec "$FAKE_GH_REAL" "$@"
+SH
+chmod +x "$claim_gh"
+set_state "{\"issues\":[$(parallel_issue 214 '["loop:queued"]')]}"
+GH_BIN="$claim_gh" run_parallel &
+claim_cycle=$!
+wait_for test -f "$BARRIER/214.ready"
+# The losing slot releases its slot guard while the winner still owns the item.
+claim_slot="$(( $(sed -n '4p' "$BARRIER/214.started") - 4173 ))"
+wait_for flock -xn "$JDSNACK_LOOP_GUARD_DIR/slot-$((3 - claim_slot)).guard" true
+JDSNACK_LOOP_HOME="$TEST_ROOT/other-home" run_parallel
+[ "$(labels_of 214)" = '["loop:running"]' ] || fail 'another installation must not recover an active claim'
+touch "$BARRIER/214.release"
+wait "$claim_cycle"
+[ "$(wc -l < "$BARRIER/214.started")" -eq 5 ] || fail 'one queued snapshot must lead to exactly one executor call'
+[ "$(labels_of 214)" = '["loop:done"]' ] || fail 'the winning worker must finish the contested item'
+
+# AC-535-01 / TC-535-01: drain JDSnack workers across homes and leave other projects alone.
+# Draining keeps the legacy poller paused until its already active cycle exits.
+old_install="$TEST_ROOT/old install"
+other_install="$TEST_ROOT/other install"
+foreign_install="$TEST_ROOT/other project"
+mkdir -p "$old_install" "$other_install" "$foreign_install"
+write_drain_worker() {
+  {
+    printf '#!/usr/bin/env bash\n'
+    sed -n '/^LOOP_HOME=.*JDSNACK_LOOP_HOME/p; /^REPO=.*JDSNACK_LOOP_REPO/p' "$ROOT_DIR/scripts/loop-worker.sh"
+    cat
+  } > "$1"
+}
+write_drain_worker "$old_install/loop-runner.sh" <<'SH'
+bash "${0%/*}/loop-worker.sh" --once
+touch "$BARRIER/poller-admitted-again"
+sleep 30
+SH
+write_drain_worker "$old_install/loop-worker.sh" <<'SH'
+touch "$BARRIER/drain-cycle.ready"
+until [ -f "$BARRIER/drain-cycle.release" ]; do sleep 0.1; done
+printf 'finished\n' > "${0%/*}/retained-copy"
+SH
+write_drain_worker "$other_install/loop-worker.sh" <<'SH'
+touch "$BARRIER/drain-other.ready"
+while :; do sleep 0.1; done
+SH
+cat > "$foreign_install/loop-worker.sh" <<'SH'
+#!/usr/bin/env bash
+touch "$BARRIER/drain-foreign-${0##*/}.$1.ready"
+until [ -f "$BARRIER/drain-foreign.release" ]; do sleep 0.1; done
+SH
+cp "$foreign_install/loop-worker.sh" "$foreign_install/loop-runner.sh"
+cp "$foreign_install/loop-worker.sh" "$foreign_install/loop-bootstrap.sh"
+foreign_pids=()
+for entry in 'loop-runner.sh --loop-internal' 'loop-bootstrap.sh --loop-bootstrap' 'loop-worker.sh --loop' 'loop-worker.sh --once'; do
+  read -r script mode <<< "$entry"
+  timeout 30 bash "$foreign_install/$script" "$mode" &
+  foreign_pids+=("$!")
+  wait_for test -f "$BARRIER/drain-foreign-$script.$mode.ready"
+done
+(cd "$old_install" && exec timeout 30 bash ./loop-runner.sh --loop-internal) &
+old_poll=$!
+timeout 30 bash "$other_install/loop-worker.sh" --repo "$REPO" --loop &
+other_poll=$!
+wait_for test -f "$BARRIER/drain-cycle.ready"
+wait_for test -f "$BARRIER/drain-other.ready"
+timeout 30 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" > "$TEST_ROOT/drain.log" &
+drainer=$!
+wait_for grep -Fq 'Waiting for existing worker cycles' "$TEST_ROOT/drain.log"
+kill -0 "$drainer" || fail 'reinstall must wait for the active worker cycle'
+touch "$BARRIER/drain-cycle.release"
+wait "$drainer"
+old_poll_exit=0
+other_poll_exit=0
+wait "$old_poll" || old_poll_exit=$?
+wait "$other_poll" || other_poll_exit=$?
+[ "$old_poll_exit" -eq 143 ] || fail 'legacy poller must stop after the cycle'
+[ "$other_poll_exit" -eq 143 ] || fail 'other-home poller must stop'
+[ "$(cat "$old_install/retained-copy")" = finished ] || fail 'active work must finish and its copy must remain'
+[ ! -e "$BARRIER/poller-admitted-again" ] || fail 'the old poller must not start another cycle'
+touch "$BARRIER/drain-foreign.release"
+for pid in "${foreign_pids[@]}"; do
+  wait "$pid" || fail 'other projects with identical script names and modes must keep running'
+done
 
 printf 'Loop worker tests passed\n'
 

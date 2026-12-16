@@ -72,7 +72,7 @@ flowchart LR
   MergeEvidence -->|확인 완료| Item
   MergeEvidence -->|검증 대기| Human
   Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
-  Worker --> Admission["신규 배정 차단 확인\n슬롯·이슈 소유권 획득"]
+  Worker --> Admission["신규 배정 차단 확인\nWSL 공통 슬롯·이슈 잠금 획득 후 라벨 재조회"]
   Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]
   Slot --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
