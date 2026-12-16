@@ -2,6 +2,8 @@
 
 [리뷰 워크플로 회귀](../../../scripts/codex-branch-review-workflow-test.sh)에 로컬 Git 이력과 GitHub 응답 대역을 연결합니다. 이전 기록의 선택, 모델 호출 횟수, check의 head·판정·점수, PR 댓글과 병합 큐 호출 여부를 단언합니다. 필수 게이트는 [승인 계약 테스트](../../../scripts/complete-review-approval-contract-test.ps1), 충돌 경로는 [워커 회귀](../../../scripts/loop-worker-test.sh)로도 검증합니다.
 
+T1의 재사용과 전체 리뷰 분기는 [PowerShell 기능 테스트](../../../scripts/reuse-pr-review-test.ps1)에서 워크플로의 실행 단계와 임시 Git 저장소로 검증합니다. Bash 워크플로 회귀도 이 테스트를 호출합니다.
+
 | ID | 실행 | 기대 결과 |
 |---|---|---|
 | TC-01 | PR 변경을 포함한 head에 같은 PR의 신뢰된 4/5 또는 5/5 PASS를 둡니다. 별도 파일을 바꾼 `main`을 충돌 없이 병합하고 새 head의 CI를 통과시킵니다. | 두 merge-base 기준 안정 patch ID가 같습니다. 모델 실행은 0회이며 새 head의 현재 실행으로 `review` 성공 check와 기존 점수를 기록합니다. |
