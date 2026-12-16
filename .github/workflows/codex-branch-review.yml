@@ -180,7 +180,12 @@ jobs:
             exit 20
           }
           if ($reuse.Message) {
-            [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "message=$($reuse.Message)`n", [Text.UTF8Encoding]::new($false))
+            $outputs = @(
+              "message=$($reuse.Message)"
+              "previous_run_id=$($reuse.PreviousRunId)"
+              "previous_run_attempt=$($reuse.PreviousRunAttempt)"
+            )
+            [IO.File]::AppendAllText($env:GITHUB_OUTPUT, ($outputs -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
           }
           $global:LASTEXITCODE = 0
 
@@ -212,6 +217,8 @@ jobs:
         shell: powershell
         env:
           REUSE_MESSAGE: ${{ steps.reuse.outputs.message }}
+          PREVIOUS_REVIEW_RUN_ID: ${{ steps.reuse.outputs.previous_run_id }}
+          PREVIOUS_REVIEW_RUN_ATTEMPT: ${{ steps.reuse.outputs.previous_run_attempt }}
         run: |
           $reportPath = Join-Path $env:RUNNER_TEMP "jdsnack-review-backend-fallback/review-$($env:PR_NUMBER).md"
           if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) {
@@ -237,7 +244,7 @@ jobs:
           }
           $provenanceDirectory = Join-Path $env:RUNNER_TEMP "review-provenance-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)"
           New-Item -ItemType Directory -Path $provenanceDirectory -Force | Out-Null
-          @{
+          $provenance = @{
             schema = 1
             repository = $env:GITHUB_REPOSITORY
             prNumber = [int]$env:PR_NUMBER
@@ -249,7 +256,16 @@ jobs:
             decision = $decision
             score = [int]$score
             reviewerBackend = $backendMatch.Groups[1].Value
-          } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $provenanceDirectory 'provenance.json') -Encoding UTF8
+          }
+          if ($env:REUSE_MESSAGE) {
+            if ($env:PREVIOUS_REVIEW_RUN_ID -notmatch '^[1-9][0-9]*$' -or
+                $env:PREVIOUS_REVIEW_RUN_ATTEMPT -notmatch '^[1-9][0-9]*$') {
+              throw 'The reused review did not identify its source run attempt.'
+            }
+            $provenance.previousRunId = $env:PREVIOUS_REVIEW_RUN_ID
+            $provenance.previousRunAttempt = $env:PREVIOUS_REVIEW_RUN_ATTEMPT
+          }
+          $provenance | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $provenanceDirectory 'provenance.json') -Encoding UTF8
 
       - name: Upload successful review report
         if: success()
@@ -258,6 +274,7 @@ jobs:
           name: review-${{ github.run_id }}
           path: ${{ runner.temp }}/jdsnack-review-backend-fallback/review-${{ steps.resolve.outputs.pr_number }}.md
           if-no-files-found: error
+          overwrite: true
 
       - name: Upload review provenance for later main updates
         uses: actions/upload-artifact@v4

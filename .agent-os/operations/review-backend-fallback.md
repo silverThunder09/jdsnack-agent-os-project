@@ -9,10 +9,10 @@
 
 ## main 반영 후 리뷰 재사용
 
-- 모델 호출 전에 [재사용 스크립트](../../scripts/reuse-pr-review.ps1)가 같은 PR의 직전 완료 실행을 찾습니다. 신뢰된 `main`의 리뷰 워크플로, 이전 head의 GitHub Actions `review` check, 해당 실행 시도의 출처 artifact가 같은 실제 모델 PASS를 가리켜야 합니다. 기록이 없거나 직전 결과가 재사용 조건에 맞지 않으면 전체 리뷰를 실행합니다.
+- 모델 호출 전에 [재사용 스크립트](../../scripts/reuse-pr-review.ps1)가 같은 PR의 직전 완료 실행을 찾습니다. 신뢰된 `main`의 리뷰 워크플로, 이전 head의 GitHub Actions `review` check, 해당 실행 시도의 출처 artifact가 일치해야 합니다. 직전 결과가 재사용이면 기록된 실행 ID와 시도를 따라가며 각 갱신의 Git 이력, 안정 patch ID, 원래 점수와 리뷰어를 검증합니다. 원본 모델 PASS까지 검증되면 재사용합니다. 중간 링크나 검증이 실패하면 전체 리뷰를 실행합니다.
 - 새 head의 부모가 이전 리뷰 head와 현재 `main`이고, `git merge-tree`로 재계산한 충돌 없는 결과와 실제 트리가 같아야 합니다. 이전·현재 merge-base 기준 안정 patch ID도 일치해야 합니다. 두 부모의 실제 충돌은 실행 요약에 `needs-human`으로 기록하고 종료 코드 20으로 중단합니다. 이 경우 현재 head의 `review` check가 실패로 남습니다.
 - 현재 head의 PR 계약·CI Gate·선행 필수 check를 확인한 뒤 현재 SHA와 위험도 정보를 담은 보고서를 만듭니다. 현재 실행의 `review` check와 PR 댓글에 원본 리뷰 head와 점수를 기록합니다. 체크 게시, 실제 공고 URL E2E, 승인 잡은 기존 경로를 거칩니다.
-- 같은 head에 재사용 결과를 다시 게시하면 PR의 기존 자동화 댓글을 갱신합니다. 직전 결과가 이미 재사용한 PASS이면 T1에서는 전체 리뷰를 실행합니다. 연속 재사용은 [T2](../specs/issue-471/plan.md#t2-연속-갱신에서-원본-리뷰를-추적하고-게시-재시도를-처리하기)에서 다룹니다.
+- 같은 head에 재사용 결과를 다시 게시하면 기존 `review` check와 PR 자동화 댓글을 갱신합니다. 재실행의 승인용 보고서는 같은 실행 ID에 갱신되고 출처 artifact는 실행 시도별로 보존됩니다.
 
 ## 구조화 요약 형식
 

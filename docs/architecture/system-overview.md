@@ -84,7 +84,7 @@ flowchart LR
   Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
   PlanSync --> PrContract
   SpecPR --> PrContract
-  PrContract --> Reuse["직전 PASS 출처·clean merge·patch ID·현재 CI 확인"]
+  PrContract --> Reuse["직전 PASS에서 원본 리뷰까지 출처 추적\n각 base 갱신과 현재 CI 확인"]
   Reuse -->|조건 충족| Check["현재 head에 review check 게시"]
   Reuse -->|전체 리뷰| Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
   Reuse -->|base 충돌| Human
