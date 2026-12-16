@@ -242,4 +242,44 @@ done
 unset GH_FIXTURE_MISSING_SECTION
 run_case metadata_error 1 "PR #999 메타데이터 조회 실패"
 
+repo="$(mktemp -d)"
+trap 'rm -rf "$repo"' EXIT
+git -C "$repo" init -q -b main
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'fixture base' --allow-empty
+git -C "$repo" switch -qc ticket
+mkdir -p "$repo/.agent-os/specs/issue-470" "$repo/scripts"
+touch "$repo/.agent-os/specs/issue-470/traceability.md" "$repo/scripts/loop-worker.sh"
+git -C "$repo" add -A
+set_common_fixture
+GH_FIXTURE_FILES=$'.agent-os/specs/issue-470/traceability.md\nscripts/loop-worker.sh'
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm "$GH_FIXTURE_COMMITS"
+git -C "$repo" switch -q main
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'main advanced' --allow-empty
+git -C "$repo" switch -q ticket
+git -C "$repo" -c user.name=test -c user.email=test@example.com merge -q --no-ff main -m 'Generated merge title'
+export GH_FIXTURE_MODE GH_FIXTURE_TITLE GH_FIXTURE_API_COMMITS GH_FIXTURE_FILES GH_FIXTURE_BODY
+
+local_contract() {
+  (cd "$repo" && bash "$CONTRACT_SCRIPT" --local --base main --title "$GH_FIXTURE_TITLE" --body-file body.md)
+}
+
+printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
+local_code=0 ci_code=0
+local_output="$(local_contract 2>&1)" || local_code=$?
+ci_output="$(bash "$CONTRACT_SCRIPT" 999 2>&1)" || ci_code=$?
+[ "$local_code" -eq 1 ] && [ "$ci_code" -eq 1 ] || fail 'mixed Spec and scripts must fail in both modes'
+scope_error='기능 코드와 CI/운영/자동화 변경은 별도 PR로 분리해야 합니다. PR 본문에 허용된 예외 사유도 없습니다.'
+grep -Fxq -- "- ERROR: $scope_error" <<< "$local_output" || fail "$local_output"
+diff -u <(grep '^- ERROR:' <<< "$ci_output") <(grep '^- ERROR:' <<< "$local_output")
+
+GH_FIXTURE_BODY+=$'\n\n- 예외 적용 여부: 있음\n- 같은 PR에 포함한 이유: 운영 기능과 Spec의 검증 기준을 함께 갱신합니다.'
+printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
+bash "$CONTRACT_SCRIPT" 999 | grep -Fx 'PR contract passed'
+# Local mode must not try to read GitHub metadata.
+GH_FIXTURE_MODE=metadata_error local_contract | grep -Fx 'PR contract passed'
+
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'bad fixture title' --allow-empty
+if local_output="$(local_contract 2>&1)"; then fail 'invalid local commit title passed'; fi
+grep -Fq '커밋 제목이 Conventional Commits 형식이 아닙니다: bad fixture title' <<< "$local_output" || fail "$local_output"
+
 echo "PR contract execution tests passed"

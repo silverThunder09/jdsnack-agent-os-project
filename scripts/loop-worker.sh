@@ -272,9 +272,11 @@ reserve_retained_clone() {
 }
 
 publish_retained_clone() {
-  local clone="$1" branch="$2" exit_code=0
+  local clone="$1" kind="$2" number="$3" exit_code=0
+  local -a resume_options=(--resume-worktree "$clone")
+  [ "$kind" != issue ] || resume_options+=(--resume-issue "$number")
   printf 'Retrying publish from retained Codex worktree: %s\n' "$clone"
-  run_with_ownership bash "$REPO/scripts/publish-codex-branch.sh" --worktree "$clone" --branch "$branch" --create-only --resume || exit_code=$?
+  run_with_ownership bash "$REPO/scripts/autonomous-spec-loop.sh" --repo "$REPO" "${resume_options[@]}" || exit_code=$?
   if [ "$exit_code" -ne 0 ]; then
     printf 'Retained failed Codex worktree: %s (HEAD %s)\n' "$clone" "$(git -C "$clone" rev-parse HEAD)" >&2
   fi
@@ -577,6 +579,12 @@ open_pull_request() {
     printf '%s\n' "$existing"
     return 0
   fi
+  if [ -e "$body_file.validated" ] || [ -e "$body_file.title" ]; then
+    [ -s "$body_file.validated" ] && [ -s "$body_file.title" ] || return 1
+    loop_gh api -X POST "repos/$(loop_repo)/pulls" -f title="$(cat "$body_file.title")" -f head="$branch" -f base=main \
+      -f body="$(cat "$body_file.validated")" --jq '.html_url'
+    return
+  fi
   # The executor's own commit carries the contract-checked title; skip merges of main.
   title="$(loop_gh api "repos/$(loop_repo)/compare/main...${branch}" \
     --jq '[.commits[] | select((.parents | length) == 1)][0].commit.message // empty' | head -n 1)" || return 1
@@ -606,6 +614,11 @@ finish_failed_item() {
     staged_diff_check_failed) headline="실패: 커밋 전 공백 검사 (종료 코드 $exit_code)" ;;
     main_merge_conflict) headline="main 변경과 충돌 (종료 코드 $exit_code)" ;;
     main_validation_failed) headline="main 반영 후 테스트 실패 (종료 코드 $exit_code)" ;;
+    local_preflight_failed) headline="실패: 게시 전 PR 계약 또는 문서 하네스 검사 (종료 코드 $exit_code)" ;;
+    local_preflight_repair_limit)
+      outcome=blocked
+      headline="중단: 게시 전 수정 중 Codex 한도 또는 로그인 문제"
+      ;;
     no_branch_published)
       no_action_reason="$(grep -ao '"status":"no_action","reason":"[^"]*"' "$log_file" | tail -n 1 | sed 's/.*"reason":"//; s/"$//' || true)"
       headline="실패: 브랜치를 게시하지 못함 (실행기 결과: ${no_action_reason:-알 수 없음})" ;;
@@ -621,7 +634,7 @@ finish_failed_item() {
   if [ "$outcome" = blocked ]; then
     resume_at="$(limit_resume_epoch "$(tail -n 60 "$log_file")")"
     with_queue_lock block_item "$number" "$resume_at"
-    resume_note="- Codex와 Claude가 모두 한도라 멈췄습니다. $(TZ=Asia/Seoul date -d "@$resume_at" '+%m-%d %H:%M') KST에 남은 작업 사본으로 자동 재개합니다. 바로 재개하려면 \`loop:blocked\` 라벨을 지우세요."
+    resume_note="- 모델을 사용할 수 없어 멈췄습니다. $(TZ=Asia/Seoul date -d "@$resume_at" '+%m-%d %H:%M') KST에 남은 작업 사본으로 자동 재개합니다. 바로 재개하려면 \`loop:blocked\` 라벨을 지우세요."
   fi
   finish_item "$number" "$outcome" "$headline" "- 소요: ${elapsed}분
 - 작업: \`$key\`
@@ -641,7 +654,7 @@ $tail_text
 
 # Resume an item whose worker stopped mid-run (PC off, crash, reboot).
 recover_running_item() {
-  local number="$1" payload kind key branch clone retained_clone attempts publish_log exit_code=0 started
+  local number="$1" payload kind key branch clone retained_clone attempts publish_log exit_code=0 started body_file pr_url
   payload="$(loop_item_payload "$number" || true)"
   kind="$(printf '%s' "$payload" | "$JQ_BIN" -r '.kind // empty' 2>/dev/null || true)"
   key="$("$JQ_BIN" -r '.key // empty' <<< "$payload")"
@@ -654,12 +667,17 @@ recover_running_item() {
     started="$(date -u +%s)"
     publish_log="$(item_log "$number" recover)"
     rm -f "$LOCK/executor-failure"
-    JDSNACK_LOOP_FAILURE_FILE="$LOCK/executor-failure" publish_retained_clone "$clone" "$branch" >"$publish_log" 2>&1 || exit_code=$?
+    body_file="$STATE_DIR/item-$number-pr-body.md"
+    rm -f "$body_file.validated" "$body_file.title"
+    JDSNACK_PR_BODY_FILE="$body_file" JDSNACK_LOOP_FAILURE_FILE="$LOCK/executor-failure" \
+      publish_retained_clone "$clone" "$kind" "$number" >"$publish_log" 2>&1 || exit_code=$?
     if [ "$exit_code" -eq 0 ]; then
+      pr_url="$(open_pull_request "$number" "$kind" "$branch" "$body_file" 2>>"$publish_log")" || pr_url=""
+      rm -f "$body_file" "$body_file.validated" "$body_file.title"
       finish_item "$number" done "완료 (중단된 실행에서 복구)" \
         "- 브랜치: \`$branch\`
 - 중단 전에 만든 커밋을 게시했습니다.
-- PR 만들기: https://github.com/$(loop_repo)/compare/main...$branch" "$kind"
+- PR: ${pr_url:-https://github.com/$(loop_repo)/compare/main...$branch}" "$kind"
     else
       finish_failed_item "$number" "$kind" "$key" "$exit_code" "$publish_log" "$(( ($(date -u +%s) - started) / 60 ))"
     fi
@@ -765,8 +783,10 @@ $(running_backend_details "$log_file")
   failure_file="$LOCK/executor-failure"
   rm -f "$failure_file"
   pr_body_file="$STATE_DIR/item-$number-pr-body.md"
+  rm -f "$pr_body_file.validated" "$pr_body_file.title"
   if [ -n "$retained_clone" ]; then
-    JDSNACK_LOOP_FAILURE_FILE="$failure_file" publish_retained_clone "$retained_clone" "$branch_hint" \
+    JDSNACK_PR_BODY_FILE="$pr_body_file" JDSNACK_LOOP_FAILURE_FILE="$failure_file" \
+      publish_retained_clone "$retained_clone" "$kind" "$number" \
       </dev/null >"$log_file" 2>&1 || exit_code=$?
   else
     JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_ISSUE_BODY="$issue_body" \
@@ -837,7 +857,7 @@ $usage"
         details="$details
 - PR 만들기: https://github.com/$(loop_repo)/compare/main...$published"
       fi
-      rm -f "$pr_body_file"
+      rm -f "$pr_body_file" "$pr_body_file.validated" "$pr_body_file.title"
     fi
     if [ -n "$retained_clone" ]; then
       details="$details

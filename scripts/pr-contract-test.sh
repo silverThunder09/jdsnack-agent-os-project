@@ -5,22 +5,34 @@ TITLE_CONTRACT="$(dirname -- "${BASH_SOURCE[0]}")/commit_title.py"
 
 usage() {
   echo "Usage: $0 <PR_NUMBER>" >&2
+  echo "       $0 --local --base <git ref> --title <title> --body-file <path>" >&2
 }
 
-if [ "$#" -ne 1 ]; then
-  usage
-  exit 2
+if [ "${1:-}" = --local ]; then
+  shift
+  base="" pr_title="" body_file=""
+  while [ "$#" -ge 2 ]; do
+    case "$1" in
+      --base) base="$2" ;;
+      --title) pr_title="$2" ;;
+      --body-file) body_file="$2" ;;
+      *) usage; exit 2 ;;
+    esac
+    shift 2
+  done
+  [ "$#" -eq 0 ] && [ -n "$base" ] && [ -n "$body_file" ] || { usage; exit 2; }
+  target="local HEAD"
+else
+  [ "$#" -eq 1 ] || { usage; exit 2; }
+  PR_NUMBER="$1"
+  if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: PR_NUMBER는 숫자여야 합니다: $PR_NUMBER" >&2
+    exit 2
+  fi
+  command -v gh >/dev/null 2>&1 \
+    || { echo "ERROR: GitHub CLI(gh)가 필요합니다." >&2; exit 1; }
+  target="#$PR_NUMBER"
 fi
-
-PR_NUMBER="$1"
-
-if ! [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
-  echo "ERROR: PR_NUMBER는 숫자여야 합니다: $PR_NUMBER" >&2
-  exit 2
-fi
-
-command -v gh >/dev/null 2>&1 \
-  || { echo "ERROR: GitHub CLI(gh)가 필요합니다." >&2; exit 1; }
 
 gh_pr_view() {
   local label="$1"
@@ -58,10 +70,19 @@ else
   exit 1
 fi
 
-pr_title="$(gh_pr_view "title" --json title --template '{{.title}}')"
-pr_body="$(gh_pr_view "body" --json body --template '{{.body}}')"
-files="$(gh_pr_view "files" --json files --jq '.files[].path')"
-commits="$(gh_api "commit metadata" "repos/{owner}/{repo}/pulls/$PR_NUMBER/commits" --paginate --jq '.[] | select((.parents | length) < 2) | .commit.message | split("\n")[0]')"
+if [ "$target" = "local HEAD" ]; then
+  pr_body="$(cat -- "$body_file")"
+  base_sha="$(git rev-parse --verify --end-of-options "$base^{commit}")"
+  # GitHub shows the PR diff from the merge base and the new path of each rename.
+  files="$(git diff -z --name-only --find-renames "$base_sha...HEAD" -- | tr '\0' '\n')"
+  commits="$(git log -z --encoding=UTF-8 --reverse --no-merges --format=%B "$base_sha..HEAD" -- |
+    while IFS= read -r -d '' message; do printf '%s\n' "${message%%$'\n'*}"; done)"
+else
+  pr_title="$(gh_pr_view "title" --json title --template '{{.title}}')"
+  pr_body="$(gh_pr_view "body" --json body --template '{{.body}}')"
+  files="$(gh_pr_view "files" --json files --jq '.files[].path')"
+  commits="$(gh_api "commit metadata" "repos/{owner}/{repo}/pulls/$PR_NUMBER/commits" --paginate --jq '.[] | select((.parents | length) < 2) | .commit.message | split("\n")[0]')"
+fi
 
 errors=()
 warnings=()
@@ -181,7 +202,7 @@ if [ "$has_ui_implementation" -eq 1 ] && [ "$has_ui_contract_doc" -eq 0 ]; then
   add_error "UI 구현 계약 변경에는 ui-spec.md 또는 test-scenarios.md 갱신이 필요합니다."
 fi
 
-echo "PR contract: #$PR_NUMBER"
+echo "PR contract: $target"
 echo "- title: $pr_title"
 echo "- feature scope: $has_feature"
 echo "- operations scope: $has_operations"

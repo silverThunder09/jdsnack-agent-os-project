@@ -13,10 +13,16 @@ for spec in $specs; do
   for file in requirements.md acceptance-criteria.md test-scenarios.md traceability.md api-spec.md ui-spec.md plan.md; do
     test -f "$spec/$file" || { echo "Missing active spec document: $spec/$file"; exit 1; }
   done
-  grep -Eq 'REQ-[0-9]{2}' "$spec/requirements.md"
-  grep -Eq 'AC-[0-9]{2}' "$spec/acceptance-criteria.md"
-  grep -Eq 'TC-[0-9]{2}' "$spec/test-scenarios.md"
-  grep -Eq 'REQ-[0-9]{2}.*AC-[0-9]{2}.*TC-[0-9]{2}' "$spec/traceability.md"
+  for check in 'REQ:requirements.md' 'AC:acceptance-criteria.md' 'TC:test-scenarios.md'; do
+    grep -Eq "${check%%:*}-[0-9]{2}" "$spec/${check#*:}" || {
+      echo "Missing ${check%%:*} IDs: $spec/${check#*:}"
+      exit 1
+    }
+  done
+  grep -Eq 'REQ-[0-9]{2}.*AC-[0-9]{2}.*TC-[0-9]{2}' "$spec/traceability.md" || {
+    echo "Missing traceability mapping: $spec/traceability.md"
+    exit 1
+  }
   temp_dir="$(mktemp -d)"
   trap 'rm -rf "$temp_dir"' EXIT
   grep -oE 'REQ-[0-9]{2}' "$spec/requirements.md" | sort -u > "$temp_dir/reqs"
@@ -32,7 +38,7 @@ for spec in $specs; do
     req = $2; ac = $3; tc = $4; doc = $5
     gsub(/[`[:space:]]/, "", req); gsub(/[`[:space:]]/, "", ac)
     gsub(/[`[:space:]]/, "", tc); gsub(/[`[:space:]]/, "", doc)
-    if (req !~ /REQ-[0-9]{2}/ || ac !~ /AC-[0-9]{2}/ || tc !~ /TC-[0-9]{2}/ || doc !~ /.md$/) {
+    if ($0 !~ /^[[:blank:]]*[|]/ || req !~ /REQ-[0-9]{2}/ || ac !~ /AC-[0-9]{2}/ || tc !~ /TC-[0-9]{2}/ || doc !~ /[.]md$/) {
       print "Invalid traceability row: " $0
       exit 1
     }
@@ -59,11 +65,26 @@ python3 scripts/check-ai-readiness.py
 ./scripts/create-codex-worktree-test.sh
 ./scripts/sync-main-checkout-test.sh
 python3 scripts/autonomous_spec_loop.py validate
-./scripts/autonomous-spec-loop-test.sh
 
 legacy_pattern='gemini-api-key|API Key 설정|API Key 입력|GeminiService|AI_SERVICE_ERROR|INVALID_API_KEY|tests\.md|testing\.md|jdsnack-agent-os-main\.zip'
 if grep -R --exclude-dir=node_modules --exclude-dir=build --exclude-dir=.gradle -n -E "$legacy_pattern" AGENTS.md README.md .agent-os docs backend frontend; then
   echo "Legacy MVP reference found. Keep phase 1 no-key docs clean."
+  exit 1
+fi
+
+loop_output="$(mktemp)"
+trap 'rm -f "$loop_output"' EXIT
+if ./scripts/autonomous-spec-loop-test.sh >"$loop_output" 2>&1; then
+  cat "$loop_output"
+else
+  cat "$loop_output" >&2
+  # #418: the WSL profile fixture leaked the real Windows cmd.exe. Only this
+  # fixture diagnostic after the other checks passed is an environment warning.
+  if [ "${1:-}" = --worker ] && command -v wslpath >/dev/null && command -v powershell.exe >/dev/null &&
+    [ "$(tail -n 1 "$loop_output")" = 'windows_profile_dir must fail without cmd.exe or a profile path' ]; then
+    echo 'docs harness: Windows profile fixture failure (#418)' >&2
+    exit 75
+  fi
   exit 1
 fi
 

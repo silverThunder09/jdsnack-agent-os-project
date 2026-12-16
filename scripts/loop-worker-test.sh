@@ -19,9 +19,10 @@ fail() { printf 'loop worker test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >
 
 # Worker clone: only backends.json and scripts are read from it.
 REPO="$TEST_ROOT/repo"
-mkdir -p "$REPO/scripts"
+mkdir -p "$REPO/scripts" "$REPO/.github"
 cp "$ROOT_DIR/backends.json" "$REPO/"
-cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-worker.sh,publish-codex-branch.sh,stop-worktree-processes.ps1} "$REPO/scripts/"
+cp "$ROOT_DIR/.github/pull_request_template.md" "$REPO/.github/"
+cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-worker.sh,autonomous-spec-loop.sh,publish-codex-branch.sh,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
 git -C "$REPO" init -q -b main
 git -C "$REPO" -c user.name=t -c user.email=t@example.com add -A
 git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm fixture
@@ -59,6 +60,14 @@ case "${EXECUTOR_MODE:-ok}" in
     fi
     echo 'Retained failed Codex worktree: /work/clone (HEAD abc)' >&2
     exit 2 ;;
+  preflight_failed)
+    printf '%s\n' local_preflight_failed > "$JDSNACK_LOOP_FAILURE_FILE"
+    echo 'Invalid traceability row: - REQ-01 / AC-01 / TC-01: usage limit'
+    exit 20 ;;
+  preflight_passed)
+    printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE.validated"
+    printf 'feat(current): 게시 전에 확인한 제목\n' > "$JDSNACK_PR_BODY_FILE.title"
+    echo 'codex push verified: abc123 -> origin/codex/current-T1'; exit 0 ;;
   quota) echo 'ERROR: You have hit your usage limit.' >&2; exit 1 ;;
   no_action) echo '{"status":"no_action","reason":"another_loop_is_running"}'; exit 0 ;;
   fallback)
@@ -162,6 +171,12 @@ jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -Eq -- '^- 예외 적용 여부: 
 jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -Eq -- '같은 PR에 포함한 이유: [^ ]' || fail 'mixed ticket PR must give the same-PR reason'
 [ "$(jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -c '예외 적용 여부:')" = 1 ] || fail 'scope exception line must be replaced, not duplicated'
 
+set_state "{\"issues\":[$(ticket_issue 126 '["loop:queued"]')]}"
+checked_body=$'## 수행한 테스트\n\n- 게시 전 로컬 PR 계약 통과 (검사 2회, 수정 재시도 1회).'
+EXECUTOR_MODE=preflight_passed EXECUTOR_PR_BODY="$checked_body" run_worker
+[ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): 게시 전에 확인한 제목' ] || fail 'use the validated title'
+[ "$(jq -r '.pulls[0].body' "$FAKE_GH_STATE")" = "$checked_body" ] || fail 'post the validated body unchanged'
+
 # 2. Bug issue item: title is passed, the user issue stays open.
 set_state "{\"issues\":[{\"number\":20,\"title\":\"[Bug] crash\",\"body\":\"steps\",\"labels\":[\"codex-auto\",\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
  \"comments\":[{\"id\":1,\"issue\":20,\"body\":\"$(marker "$issue_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}]}"
@@ -225,6 +240,13 @@ EXECUTOR_MODE=staged_diff run_worker
 [ "$(status_of 111 | sed -n '2p')" = '**자율 루프 워커** · 실패: 커밋 전 공백 검사 (종료 코드 2) · 슬롯 1' ] || fail 'status headline must give the Git check failure and slot'
 [ "$(labels_of 111)" = '["loop:failed","needs-human"]' ] || fail 'Git check failure must not block the queue'
 status_of 111 | grep -Fq 'sample.txt:1: trailing whitespace.' || fail 'failure status must include the Git diagnostic'
+
+set_state "{\"issues\":[$(ticket_issue 116 '["loop:queued"]')]}"
+EXECUTOR_MODE=preflight_failed run_worker
+[ "$(labels_of 116)" = '["loop:failed","needs-human"]' ] || fail 'preflight failure must stop the item without blocking the queue'
+status_of 116 | grep -Fq '게시 전 PR 계약 또는 문서 하네스 검사' || fail 'preflight failure must appear in the status headline'
+status_of 116 | grep -Fq 'Invalid traceability row' || fail 'failure status must preserve the harness diagnostic'
+[ "$(jq '.pulls | length' "$FAKE_GH_STATE")" -eq 0 ] || fail 'failed preflight must not create a PR'
 
 # 3c. A ticket run that exits 0 without publishing is a failure, not done:
 #     closing it would let the dispatcher queue the same ticket again.
@@ -300,7 +322,7 @@ git -C "$REPO" remote add origin "$remote"
 clone="$JDSNACK_LOOP_HOME/worktrees/item-107/jdsnack-ticket.abc"
 git clone -q -b main "$remote" "$clone"
 git -C "$clone" switch -qc codex/current-T1
-git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm work --allow-empty
+git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm 'feat(current): 중단된 티켓 복구' --allow-empty
 set_state "{\"issues\":[$(ticket_issue 107 '["loop:running"]')]}"
 printf '{"attempts":1}\n' > "$JDSNACK_LOOP_HOME/state/item-107.json"
 CODEX_PUSH_ATTEMPTS=1 run_worker
@@ -323,7 +345,7 @@ test -f ../main.txt
 test "${VALIDATION_MODE:-pass}" = pass
 SH
 git -C "$retry_clone" add backend/gradlew
-git -C "$retry_clone" -c user.name=t -c user.email=t@example.com commit -qm 'retained ticket commit'
+git -C "$retry_clone" -c user.name=t -c user.email=t@example.com commit -qm 'feat(retry): 보존된 티켓 커밋'
 retry_sha="$(git -C "$retry_clone" rev-parse HEAD)"
 printf 'main update\n' > "$seed/main.txt"
 git -C "$seed" add main.txt
@@ -528,7 +550,7 @@ seed_retained_copy() {
   mkdir -p "$clone/backend"
   printf 'retained work\n' > "$clone/backend/gradlew.bat"
   git -C "$clone" add backend/gradlew.bat
-  git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm retained
+  git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm 'feat(worker): 슬롯 복구 작업'
 }
 seed_retained_copy 204 codex/slot-recovery-T1
 set_fixture_label 204 loop:running

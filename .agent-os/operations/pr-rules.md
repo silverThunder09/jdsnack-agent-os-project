@@ -136,6 +136,12 @@ docs(pr): PR 범위 규칙 강화
 
 PR 계약 검사는 작성자가 만든 커밋 제목을 모두 검증합니다. GitHub 커밋 API에서 부모가 2개 이상인 자동 merge 커밋만 생성된 제목이므로 검사 대상에서 제외합니다.
 
+PR을 만들기 전에 작업 브랜치에서 아래 명령으로 같은 계약을 검사할 수 있습니다. 변경 파일은 `origin/main`과 `HEAD`의 공통 조상부터 비교하고 커밋 제목은 `origin/main`에 없는 커밋에서 읽습니다.
+
+```bash
+bash scripts/pr-contract-test.sh --local --base origin/main --title 'fix(loop): 게시 전 계약 검사' --body-file .jdsnack-pr-body.md
+```
+
 ```text
 <type>(<scope>): <summary>
 ```
