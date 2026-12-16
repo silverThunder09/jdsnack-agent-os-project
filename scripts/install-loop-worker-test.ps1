@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 $installer = Join-Path $PSScriptRoot 'install-loop-worker.ps1'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('jdsnack-installer-' + [guid]::NewGuid())
 $events = [System.Collections.Generic.List[string]]::new()
+$scheduledTask = @{ State = $null; StateAfterDrain = $null; StopErrorId = $null }
 $env:LOCALAPPDATA = $fixture
 $env:USERDOMAIN = 'test'
 $env:USERNAME = 'worker'
@@ -32,6 +33,7 @@ function wsl.exe {
     if ($args[0] -ceq '--exec' -and $args[1] -ceq 'python3' -and
         (Split-Path -Leaf $args[2]) -ceq 'loop-worker-drain.py') {
         $events.Add('drain')
+        if ($scheduledTask.StateAfterDrain) { $scheduledTask.State = $scheduledTask.StateAfterDrain }
         $global:LASTEXITCODE = $fixtureDrainExitCode
         return
     }
@@ -43,9 +45,22 @@ function wsl.exe {
     throw "Unexpected WSL invocation: $args"
 }
 
-function Get-ScheduledTask { param($TaskName, $TaskPath, $ErrorAction) if ($hasTask) { 'existing task' } }
+function Get-ScheduledTask {
+    param($TaskName, $TaskPath, $ErrorAction)
+    if ($scheduledTask.State) { [pscustomobject] @{ State = $scheduledTask.State } }
+}
 function Disable-ScheduledTask { param($InputObject) $events.Add('disable') }
-function Stop-ScheduledTask { param($InputObject, $TaskName, $ErrorAction) $events.Add('stop') }
+function Stop-ScheduledTask {
+    [CmdletBinding()]
+    param($InputObject, $TaskName)
+    $events.Add('stop')
+    if ($InputObject -and $scheduledTask.State -ne 'Running') {
+        Write-Error -Message 'No running task instance' -ErrorId 'HRESULT 0x8004130B'
+    }
+    if ($scheduledTask.StopErrorId) {
+        Write-Error -Message 'Task Scheduler stop failed' -ErrorId $scheduledTask.StopErrorId
+    }
+}
 function Unregister-ScheduledTask { param($TaskName, [switch] $Confirm, $ErrorAction) $events.Add('unregister') }
 function New-ScheduledTaskAction { 'action' }
 function New-ScheduledTaskTrigger { 'trigger' }
@@ -69,13 +84,12 @@ try {
     Set-Content -LiteralPath $oldLog -Value 'old worker log'
 
     # AC-535-01 / TC-535-01: both fresh installs and moves look for WSL pollers.
-    $hasTask = $false
     $fixtureDrainExitCode = 0
     & $installer -LoopHome $oldHome -CodexPath $codex -NoStart
     Assert-Events 'drain,register'
     $oldLauncher = Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw
 
-    $hasTask = $true
+    $scheduledTask.State = 'Running'
     & $installer -LoopHome $newHome -CodexPath $codex
     Assert-Events 'disable,drain,stop,register,start'
     if ((Get-Content -LiteralPath $oldCopy) -cne 'keep' -or
@@ -83,6 +97,33 @@ try {
         (Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw) -cne $oldLauncher) {
         throw 'Reinstall must preserve the previous home.'
     }
+
+    $scheduledTask.State = 'Ready'
+    & $installer -LoopHome $newHome -CodexPath $codex
+    Assert-Events 'disable,drain,register,start'
+
+    $scheduledTask.State = 'Running'
+    $scheduledTask.StateAfterDrain = 'Disabled'
+    & $installer -LoopHome $newHome -CodexPath $codex
+    Assert-Events 'disable,drain,register,start'
+    $scheduledTask.StateAfterDrain = $null
+
+    # The launcher can also exit between the fresh lookup and the stop call.
+    $scheduledTask.State = 'Running'
+    $scheduledTask.StopErrorId = 'HRESULT 0x8004130B'
+    & $installer -LoopHome $newHome -CodexPath $codex
+    Assert-Events 'disable,drain,stop,register,start'
+
+    $scheduledTask.StopErrorId = 'HRESULT 0x80070005'
+    $failed = $false
+    try { & $installer -LoopHome $newHome -CodexPath $codex }
+    catch {
+        if ($_.FullyQualifiedErrorId -notlike 'HRESULT 0x80070005,*') { throw }
+        $failed = $true
+    }
+    if (-not $failed) { throw 'Unexpected stop failure must abort installation.' }
+    Assert-Events 'disable,drain,stop'
+    $scheduledTask.StopErrorId = $null
 
     $fixtureDrainExitCode = 1
     $failed = $false

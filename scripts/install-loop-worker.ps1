@@ -100,7 +100,16 @@ if ($oldTask) {
 wsl.exe --exec python3 $drainScript
 if ($LASTEXITCODE -ne 0) { throw 'Could not drain existing WSL workers. The new task was not registered.' }
 if ($oldTask) {
-  Stop-ScheduledTask -InputObject $oldTask
+  $currentTask = Get-ScheduledTask -TaskName $TaskName -TaskPath '\' -ErrorAction Stop
+  if ($currentTask.State -eq 'Running') {
+    try {
+      Stop-ScheduledTask -InputObject $currentTask -ErrorAction Stop
+    }
+    catch {
+      # SCHED_E_TASK_NOT_RUNNING: the task can exit after the state check.
+      if ($_.FullyQualifiedErrorId -notlike 'HRESULT 0x8004130B,*') { throw }
+    }
+  }
 }
 
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
