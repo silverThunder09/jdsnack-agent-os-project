@@ -248,11 +248,17 @@ fi
 if grep -Fq -- '--- 검사 로그 ---' "$CODEX_EXEC_LOG.prompt"; then
   if [ "$CODEX_FIXTURE_CHANGE" = preflight-fix ]; then
     grep -Fq 'Invalid traceability row' "$CODEX_EXEC_LOG.prompt"
-    grep -Fq 'PR 본문에 허용된 예외 사유도 없습니다.' "$CODEX_EXEC_LOG.prompt"
+    grep -Fq '기능 코드와 CI/운영/자동화 변경은 별도 PR' "$CODEX_EXEC_LOG.prompt"
     grep -Fq 'Conventional Commits 형식' "$CODEX_EXEC_LOG.prompt"
     sed -i '/^- REQ-/d' "$3/.agent-os/specs/current/traceability.md"
-    printf '\n- 예외 적용 여부: 있음\n- 같은 PR에 포함한 이유: 운영 코드와 추적성의 검증 근거를 함께 갱신합니다.\n' >> "$3/.jdsnack-pr-body.md"
+    printf '\n## 검증 기록\n\n- 추적성 매핑 검사를 확인했습니다.\n' >> "$3/.agent-os/specs/current/traceability.md"
+    rm "$3/scripts/feature.sh"
+    sed -i 's/^- 예외 적용 여부:$/- 예외 적용 여부: 없음/' "$3/.jdsnack-pr-body.md"
     printf 'feat(current): 형식 오류가 있는 커밋 제목 수정\n' > "$3/.jdsnack-commit-title"
+  elif [ "$CODEX_FIXTURE_CHANGE" = preflight-stuck ]; then
+    sed -i -e 's/^- 예외 적용 여부:$/- 예외 적용 여부: 있음/' \
+      -e 's/^- 같은 PR에 포함한 이유:$/- 같은 PR에 포함한 이유: 운영 코드와 추적성의 검증 근거를 함께 갱신합니다./' \
+      "$3/.jdsnack-pr-body.md"
   fi
   exit 0
 fi
@@ -370,6 +376,8 @@ assert_long_command_wait() {
 assert_long_command_wait ticket
 grep -Fq 'traceability.md의 표 밖에는 REQ 번호를 쓰지 마라' "$TEST_ROOT/codex-exec.log.prompt"
 grep -Fq '예외 적용 여부: 있음' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq '.agent-os/operations/pr-rules.md' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq '제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다' "$TEST_ROOT/codex-exec.log.prompt"
 grep -Fq 'type(scope): 요약' "$TEST_ROOT/codex-exec.log.prompt"
 grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
@@ -513,8 +521,8 @@ TICKET_EVENT_KEY=ticket:preflight-fix CODEX_FIXTURE_CHANGE=preflight-fix run_tic
 test "$(grep -c '^Starting Codex PR preflight repair' "$TEST_ROOT/ticket-output")" -eq 1
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): 형식 오류가 있는 커밋 제목 수정'
 grep -Fq '검사 2회, 수정 재시도 1회' "$TEST_ROOT/ticket-body.md.validated"
-grep -Fq '예외 적용 여부: 있음' "$TEST_ROOT/ticket-body.md.validated"
-test "$(git --git-dir="$runner_remote" diff --name-only main..."$ticket_branch" -- scripts/)" = scripts/feature.sh
+grep -Fxq -- '- 예외 적용 여부: 없음' "$TEST_ROOT/ticket-body.md.validated"
+test "$(git --git-dir="$runner_remote" diff --name-only main..."$ticket_branch")" = .agent-os/specs/current/traceability.md
 
 reset_ticket_branch
 rm -f "$TEST_ROOT/ticket-body.md.validated"
@@ -522,6 +530,7 @@ TICKET_EVENT_KEY=ticket:preflight-stuck CODEX_FIXTURE_CHANGE=preflight-stuck run
 test "$(grep -c '^Starting Codex PR preflight repair' "$TEST_ROOT/ticket-output")" -eq 2
 test "$(cat "$TEST_ROOT/ticket-failure")" = local_preflight_failed
 grep -Fq 'Invalid traceability row' "$TEST_ROOT/ticket-output"
+test "$(grep -c '^- ERROR: 기능 코드와 CI/운영/자동화 변경은 별도 PR' "$TEST_ROOT/ticket-output")" -eq 3
 test ! -e "$TEST_ROOT/ticket-body.md.validated"
 test -z "$(git --git-dir="$runner_remote" for-each-ref "refs/heads/$ticket_branch")"
 
@@ -738,6 +747,7 @@ gh() {
         *'--json title'*) cat "$PROMOTION_META/title" ;;
         *'--json body'*) cat "$PROMOTION_META/body" ;;
         *'--json files'*) git --git-dir="$PROMOTION_REMOTE" diff --name-only "main...$(cat "$PROMOTION_META/branch")" ;;
+        *'--json headRefName'*) cat "$PROMOTION_META/branch" ;;
         *) return 2 ;;
       esac
       ;;

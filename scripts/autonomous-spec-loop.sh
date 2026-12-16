@@ -16,7 +16,7 @@ TEST_SCOPE_PROMPT="테스트 범위: 구현 중에는 바뀐 코드와 관련된
 # PR CI re-run the full checks, so a repair only verifies what it changed.
 REPAIR_TEST_SCOPE_PROMPT="테스트 범위: 이 수정은 이미 검증된 브랜치의 일부만 고친다. 고친 파일에 해당하는 검증만 돌려라(예: 바꾼 백엔드 클래스의 ./gradlew test --tests '<관련 클래스>', 바꾼 프론트 파일의 npx vitest run <관련 파일>, scripts/만 바꿨으면 그 스크립트의 *-test.sh, 문서만 바꿨으면 bash scripts/docs-harness.sh). 백엔드·프론트 전체 테스트는 돌리지 마라. 게시 전 실행기와 PR CI가 전체 검증을 다시 한다. 테스트·빌드 출력은 --quiet나 tail -n 40으로 요약과 실패 부분만 보라. 임시 폴더에 Gradle 홈·npm 캐시를 따로 만들었다면 끝내기 전에 그 Gradle 데몬을 --stop으로 끄고 그 폴더를 지워라. 실패를 숨기거나 테스트를 건너뛰지 마라."
 PR_FORMAT_PROMPT='traceability.md의 표 밖에는 REQ 번호를 쓰지 마라. 모든 커밋 제목은 type(scope): 요약 형식으로 쓰고 요약은 한국어 또는 고정 기술 식별자를 사용하라.'
-PR_BODY_PROMPT="마지막으로 저장소 루트에 ${PR_BODY_NAME} 파일을 만들어 .github/pull_request_template.md의 모든 제목을 유지한 PR 본문을 한국어로 구체적으로 작성하라(실행한 테스트 명령과 결과, 연결 REQ/AC/TC 포함, TBD 금지). Spec 문서와 운영·CI·자동화 파일을 함께 바꾸거나 backend와 frontend를 함께 바꾸면 범위 판단에 '예외 적용 여부: 있음'과 '같은 PR에 포함한 이유:'를 구체적으로 채워라. $PR_FORMAT_PROMPT 이 파일은 커밋되지 않고 실행기가 PR 본문으로 사용한다."
+PR_BODY_PROMPT="마지막으로 저장소 루트에 ${PR_BODY_NAME} 파일을 만들어 .github/pull_request_template.md의 모든 제목을 유지한 PR 본문을 한국어로 구체적으로 작성하라(실행한 테스트 명령과 결과, 연결 REQ/AC/TC 포함, TBD 금지). .agent-os/operations/pr-rules.md의 PR 범위 경계를 따른다. 기능·Spec 변경과 CI·운영·자동화 변경은 별도 PR로 분리하라. 같은 PR의 제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다. 이때 범위 판단에 '예외 적용 여부: 있음'을 쓰고 '같은 PR에 포함한 이유:'에 코드 변경, 실패한 검사, 필요한 최소 수정을 적어라. backend와 frontend를 함께 바꾸는 경우에는 같은 티켓의 API와 화면을 함께 검증해야 하는 이유를 두 항목에 적어라. $PR_FORMAT_PROMPT 이 파일은 커밋되지 않고 실행기가 PR 본문으로 사용한다."
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

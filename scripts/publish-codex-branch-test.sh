@@ -283,7 +283,7 @@ assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" '
 grep -q '^-NoProfile -NonInteractive -ExecutionPolicy Bypass -File .*/stop-worktree-processes.ps1 -Worktree C:$' "$WINDOWS_BUILD_LOG" \
     || { cat "$WINDOWS_BUILD_LOG" >&2; echo 'leftover work copy processes must be stopped before Windows validation' >&2; exit 1; }
 
-git -C "$TEST_ROOT/work" switch -qc codex/docs-preflight origin/main
+git -C "$TEST_ROOT/work" switch -q main
 docs_work="$TEST_ROOT/work"
 spec="$docs_work/.agent-os/specs/harness"
 mkdir -p "$spec" "$docs_work/"{scripts,.agent-os/standards,.agent-os/product,docs,backend,frontend}
@@ -310,11 +310,14 @@ echo 'unexpected harness regression' >&2
 exit 75
 EOF
 chmod +x "$docs_work/scripts/autonomous-spec-loop-test.sh"
+git -C "$docs_work" add scripts README.md AGENTS.md
+git -C "$docs_work" commit -qm 'test(loop): 문서 하네스 대역 준비'
+git -C "$docs_work" push -q origin main
+git -C "$docs_work" switch -qc codex/docs-preflight
 git -C "$docs_work" add -A
 git -C "$docs_work" commit -qm 'fix(loop): 게시 전 문서 검증 대역 추가'
 body="$TEST_ROOT/preflight-body.md"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$body"
-printf '\n- 예외 적용 여부: 있음\n- 같은 PR에 포함한 이유: 하네스와 검증용 Spec을 함께 추가합니다.\n' >> "$body"
 publish_docs() {
     JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
         "$PUBLISH" --worktree "$docs_work" --branch codex/docs-preflight --create-only --sync-main --pr-body-file "$body"

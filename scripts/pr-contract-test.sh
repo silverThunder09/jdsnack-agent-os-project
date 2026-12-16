@@ -132,6 +132,12 @@ fi
 
 has_feature=0
 has_operations=0
+has_product_code=0
+has_non_harness_operations=0
+has_spec=0
+has_spec_index=0
+has_spec_queue=0
+has_non_promotion_file=0
 has_backend=0
 has_frontend=0
 has_api_implementation=0
@@ -148,12 +154,35 @@ while IFS= read -r file; do
       has_feature=1
       has_frontend=1
       ;;
-    .agent-os/specs/*|docs/architecture/*)
+    .agent-os/specs/*)
+      has_spec=1
+      has_feature=1
+      ;;
+    docs/architecture/system-overview.md)
+      # The system map also documents the automation in operations-only PRs.
+      ;;
+    docs/architecture/*)
       has_feature=1
       ;;
     .github/*|.agent-os/operations/*|.agent-os/standards/*|.claude/*|.agents/*|scripts/*|.githooks/*|AGENTS.md|CLAUDE.md|backends.json|Dockerfile|docker-compose*.yml|docker-compose*.yaml|compose*.yml|compose*.yaml)
       has_operations=1
+      case "$file" in
+        scripts/docs-harness.sh|scripts/check-ai-readiness.py|scripts/*-test.sh|scripts/*-test.ps1|scripts/*_test.py) ;;
+        *) has_non_harness_operations=1 ;;
+      esac
       ;;
+  esac
+
+  case "$file" in
+    frontend/src/test/*|frontend/src/*.test.*|frontend/src/*.spec.*) ;;
+    backend/src/main/*|frontend/src/*) has_product_code=1 ;;
+  esac
+
+  case "$file" in
+    .agent-os/standards/index.yml) has_spec_index=1 ;;
+    .agent-os/product/spec-queue.json) has_spec_queue=1 ;;
+    .agent-os/*.md|docs/*.md|'') ;;
+    *) has_non_promotion_file=1 ;;
   esac
 
   case "$file" in
@@ -179,10 +208,21 @@ if grep -Eq -- '예외 적용 여부:[[:space:]]*있음' <<< "$pr_body" \
 fi
 
 if [ "$has_feature" -eq 1 ] && [ "$has_operations" -eq 1 ]; then
-  if [ "$scope_exception" -eq 1 ]; then
-    warnings+=("기능 코드와 운영/CI 변경이 함께 있지만 PR 본문에 명시된 예외 사유가 있습니다.")
+  promotion_branch=""
+  if [ "$scope_exception" -eq 1 ] && [ "$has_spec" -eq 1 ] && [ "$has_spec_index" -eq 1 ] \
+      && [ "$has_spec_queue" -eq 1 ] && [ "$has_non_promotion_file" -eq 0 ]; then
+    if [ "$target" = "local HEAD" ]; then
+      promotion_branch="$(git branch --show-current)"
+    else
+      promotion_branch="$(gh_pr_view "head branch" --json headRefName --template '{{.headRefName}}')"
+    fi
+  fi
+  if [[ "$promotion_branch" == automation/spec-* ]]; then
+    warnings+=("자동 Spec 승격에 필요한 문서·활성 인덱스·큐 변경이 함께 있습니다.")
+  elif [ "$scope_exception" -eq 1 ] && [ "$has_product_code" -eq 1 ] && [ "$has_non_harness_operations" -eq 0 ]; then
+    warnings+=("기능 코드와 테스트·문서 하네스 변경이 함께 있습니다. PR 본문의 실패 근거와 최소 수정 범위를 확인하세요.")
   else
-    add_error "기능 코드와 CI/운영/자동화 변경은 별도 PR로 분리해야 합니다. PR 본문에 허용된 예외 사유도 없습니다."
+    add_error "기능 코드와 CI/운영/자동화 변경은 별도 PR로 분리해야 합니다. 예외는 제품 코드 변경으로 실패한 테스트·문서 하네스의 최소 수정에만 적용합니다."
   fi
 fi
 
