@@ -265,11 +265,22 @@
       "slug": "issue-471",
       "title": "[Feature] update-branch만 한 PR은 이전 리뷰 결과를 재사용하기 (병렬 3단계)",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/issue-471",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/issue-471",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 471
+    },
+    {
+      "id": "issue-508",
+      "slug": "issue-508",
+      "title": "[Feature] 루프 PR의 CI가 실패하면 반려 issue를 자동으로 열어 같은 브랜치에서 고치게 하기",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/issue-508",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 508
     }
   ]
 }
