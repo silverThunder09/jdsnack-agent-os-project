@@ -7,20 +7,24 @@ BASE_SHA=""
 CREATE_ONLY=false
 SYNC_MAIN=false
 RESUME=false
+PR_BODY_FILE=""
+PREFLIGHT_ATTEMPT=1
 MAX_ATTEMPTS="${CODEX_PUSH_ATTEMPTS:-3}"
 RETRY_DELAY="${CODEX_PUSH_RETRY_DELAY_SECONDS:-5}"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/publish-codex-branch.sh --worktree PATH --branch codex/... [--base-sha SHA] [--create-only [--sync-main | --resume]]
+Usage: scripts/publish-codex-branch.sh --worktree PATH --branch codex/... [--base-sha SHA] [--create-only [--sync-main | --resume]] [--pr-body-file PATH [--preflight-attempt NUMBER]]
 
 Publishes the worktree HEAD to origin and verifies the remote branch SHA.
 With --create-only, an existing remote branch is left untouched.
 With --sync-main, merge and validate a newer main before creating the branch.
 With --resume, also validate a retained commit whose main is already current.
+With --pr-body-file, validate the PR contract and record the result in the body.
 Exit codes:
   0  push and remote verification succeeded
   20 push or remote verification failed
+  21 local PR contract or document harness failed before push
   2  invalid command-line arguments
 USAGE
 }
@@ -131,22 +135,88 @@ validate_integrated_head() (
     if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- frontend/; then
         run_frontend_tests || return 1
     fi
-    # Harness and docs checks also run in PR CI (Validate Agent OS docs, Workflow
-    # CI) on Linux. On the owner's PC they can fail for PC-only reasons that have
-    # nothing to do with the ticket (#418: a test found the real cmd.exe), so a
-    # failure here is reported but does not stop publishing; CI still blocks merge.
-    if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- scripts/ .github/ .agent-os/ docs/; then
-        bash scripts/docs-harness.sh ||
-            printf 'warning: docs harness failed on this machine after integrating origin/main; publishing anyway, PR CI decides\n' >&2
-    fi
 )
 
+validate_docs() {
+    local status=0 output
+    output="$(bash scripts/docs-harness.sh --worker 2>&1)" || status=$?
+    printf '%s\n' "$output" >&2
+    if [ "$status" -eq 75 ] && [ "${output##*$'\n'}" != 'docs harness: Windows profile fixture failure (#418)' ]; then
+        return 1
+    fi
+    return "$status"
+}
+
+validate_preflight() (
+    unset GH_TOKEN GITHUB_TOKEN JDSNACK_LOOP_FAILURE_FILE
+    cd "$WORKTREE" || return 1
+    local docs_status=0 contract_status=0 docs_result title annotated
+    docs_result='문서 하네스 대상 경로 변경 없음'
+    if ! git diff --quiet --no-renames "$main_sha" "$local_sha" -- scripts/ .github/ .agent-os/ docs/ evals/ \
+        AGENTS.md README.md backends.json backend/README.md frontend/README.md; then
+        validate_docs || docs_status=$?
+        docs_result='문서 하네스 통과'
+    fi
+    case "$docs_status" in
+        0) ;;
+        75)
+            printf 'warning: docs harness hit the Windows profile fixture issue (#418); PR CI will run it again\n' >&2
+            docs_result='문서 하네스의 Windows 전용 오류는 경고 처리 (#418)'
+            ;;
+        *) docs_result='문서 하네스 실패' ;;
+    esac
+
+    if [ -n "$PR_BODY_FILE" ]; then
+        if [ ! -s "$PR_BODY_FILE" ]; then
+            printf 'ERROR: PR 본문 파일이 없거나 비어 있습니다.\n' >&2
+            return 1
+        fi
+        title="$(git log --encoding=UTF-8 --reverse --no-merges --format=%B "$main_sha..$local_sha" -- | sed -n '1p')" || return 1
+        annotated="$(mktemp "${PR_BODY_FILE}.XXXXXX")" || return 1
+        trap 'rm -f "$annotated"' EXIT
+        awk -v result="- 게시 전 로컬 PR 계약 통과 (검사 ${preflight_count}회, 수정 재시도 $((PREFLIGHT_ATTEMPT - 1))회). $docs_result. <!-- jdsnack-local-preflight -->" '
+            /^- 게시 전 로컬 PR 계약 통과 .*<!-- jdsnack-local-preflight -->[[:space:]]*$/ { next }
+            { print }
+            !added && /^## 수행한 테스트([[:space:]]|$)/ { print ""; print result; added=1 }
+        ' "$PR_BODY_FILE" > "$annotated" || return 1
+        bash "$PUBLISH_SCRIPTS/pr-contract-test.sh" --local --base "$main_sha" --title "$title" --body-file "$annotated" || contract_status=$?
+        [ "$contract_status" -eq 0 ] && { [ "$docs_status" -eq 0 ] || [ "$docs_status" -eq 75 ]; } || return 1
+        mv -f "$annotated" "$PR_BODY_FILE" || return 1
+        printf '%s\n' "$title" > "$PR_BODY_FILE.title" || return 1
+    fi
+    [ "$docs_status" -eq 0 ] || [ "$docs_status" -eq 75 ]
+)
+
+require_preflight() {
+    local preflight_count=0
+    if [ -n "$PR_BODY_FILE" ]; then
+        rm -f "$PR_BODY_FILE.title"
+        if [ -s "$PR_BODY_FILE.count" ]; then
+            read -r preflight_count < "$PR_BODY_FILE.count"
+            [[ "$preflight_count" =~ ^(0|[1-9][0-9]*)$ ]] || fail "invalid local preflight count"
+        fi
+        preflight_count=$((preflight_count + 1))
+        printf '%s\n' "$preflight_count" > "$PR_BODY_FILE.count"
+    fi
+    if ! validate_preflight; then
+        if [ -n "${JDSNACK_LOOP_FAILURE_FILE:-}" ]; then
+            printf '%s\n' local_preflight_failed > "$JDSNACK_LOOP_FAILURE_FILE"
+        fi
+        printf 'codex push blocked: local PR preflight failed (attempt %s)\n' "$PREFLIGHT_ATTEMPT" >&2
+        exit 21
+    fi
+}
+
 prepare_create_only_head() {
-    local remote_payload remote_code=0 previous_main attempt
+    local remote_payload remote_code=0 previous_main attempt validate_builds="$RESUME"
     remote_payload="$(git_with_github_auth -C "$WORKTREE" ls-remote --exit-code origin "refs/heads/$BRANCH" 2>&1)" || remote_code=$?
     case "$remote_code" in
         0)
             if [ "${remote_payload%%$'\t'*}" = "$local_sha" ]; then
+                if [ -n "$PR_BODY_FILE" ] && [ ! -s "$PR_BODY_FILE.title" ]; then
+                    main_sha="$(git -C "$WORKTREE" merge-base "$main_sha" "$local_sha")" || fail "cannot resolve the PR merge base"
+                    require_preflight
+                fi
                 printf 'codex push verified: %s -> origin/%s\n' "$local_sha" "$BRANCH"
                 exit 0
             fi
@@ -174,9 +244,13 @@ prepare_create_only_head() {
                 fail "could not merge origin/main"
             fi
             local_sha="$(git -C "$WORKTREE" rev-parse HEAD)" || fail "cannot resolve the merged HEAD"
+            validate_builds=true
         fi
 
-        validate_integrated_head || integration_failed main_validation_failed "validation after integrating origin/main failed"
+        if [ "$validate_builds" = true ]; then
+            validate_integrated_head || integration_failed main_validation_failed "validation after integrating origin/main failed"
+        fi
+        require_preflight
         [ "$(git -C "$WORKTREE" rev-parse HEAD)" = "$local_sha" ] && assert_clean ||
             integration_failed main_validation_failed "validation changed the worktree or HEAD"
 
@@ -210,6 +284,11 @@ while [ "$#" -gt 0 ]; do
             BASE_SHA="$2"
             shift 2
             ;;
+        --pr-body-file|--preflight-attempt)
+            [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+            if [ "$1" = --pr-body-file ]; then PR_BODY_FILE="$2"; else PREFLIGHT_ATTEMPT="$2"; fi
+            shift 2
+            ;;
         --create-only)
             CREATE_ONLY=true
             shift
@@ -237,7 +316,14 @@ done
 [ -n "$WORKTREE" ] || { usage >&2; exit 2; }
 [ -n "$BRANCH" ] || { usage >&2; exit 2; }
 [ "$SYNC_MAIN" = false ] || [ "$CREATE_ONLY" = true ] || { usage >&2; exit 2; }
+[ -z "$PR_BODY_FILE" ] || [ "$SYNC_MAIN" = true ] || { usage >&2; exit 2; }
+[[ "$PREFLIGHT_ATTEMPT" =~ ^[1-3]$ ]] || { usage >&2; exit 2; }
 [ -d "$WORKTREE" ] || fail "worktree does not exist: $WORKTREE"
+PUBLISH_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+case "$PR_BODY_FILE" in
+    ''|/*|[a-zA-Z]:/*) ;;
+    *) PR_BODY_FILE="$PWD/$PR_BODY_FILE" ;;
+esac
 case "$MAX_ATTEMPTS" in
     ''|*[!0-9]*|0) fail "CODEX_PUSH_ATTEMPTS must be a positive integer" ;;
 esac
@@ -257,7 +343,7 @@ if ! git -C "$WORKTREE" diff --quiet || ! git -C "$WORKTREE" diff --cached --qui
     fail "worktree has uncommitted changes"
 fi
 
-if [ "$RESUME" = true ] || ! git -C "$WORKTREE" merge-base --is-ancestor "$main_sha" "$local_sha"; then
+if [ "$RESUME" = true ] || [ -n "$PR_BODY_FILE" ] || ! git -C "$WORKTREE" merge-base --is-ancestor "$main_sha" "$local_sha"; then
     [ "$SYNC_MAIN" = true ] || fail "origin/main advanced; rebase the branch before publishing"
     assert_clean || fail "worktree has uncommitted changes or an unfinished merge"
     prepare_create_only_head

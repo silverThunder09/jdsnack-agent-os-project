@@ -283,4 +283,69 @@ assert_eq "$validation_runs_before" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" '
 grep -q '^-NoProfile -NonInteractive -ExecutionPolicy Bypass -File .*/stop-worktree-processes.ps1 -Worktree C:$' "$WINDOWS_BUILD_LOG" \
     || { cat "$WINDOWS_BUILD_LOG" >&2; echo 'leftover work copy processes must be stopped before Windows validation' >&2; exit 1; }
 
+git -C "$TEST_ROOT/work" switch -q main
+docs_work="$TEST_ROOT/work"
+spec="$docs_work/.agent-os/specs/harness"
+mkdir -p "$spec" "$docs_work/"{scripts,.agent-os/standards,.agent-os/product,docs,backend,frontend}
+touch "$docs_work/"{README.md,AGENTS.md,.agent-os/product/spec-backlog.md}
+printf 'active_specs:\n  - .agent-os/specs/harness\n' > "$docs_work/.agent-os/standards/index.yml"
+printf 'REQ-01\n' > "$spec/requirements.md"
+printf 'AC-01\n' > "$spec/acceptance-criteria.md"
+printf 'TC-01\n' > "$spec/test-scenarios.md"
+touch "$spec/"{api-spec.md,ui-spec.md,plan.md}
+printf '| REQ-01 | AC-01 | TC-01 | api-spec.md | T1 |\n\n- REQ-01 / AC-01 / TC-01 검증 완료\n' > "$spec/traceability.md"
+cp "$ROOT_DIR/scripts/docs-harness.sh" "$docs_work/scripts/"
+touch "$docs_work/scripts/"{check-ai-readiness.py,autonomous_spec_loop.py}
+for test_script in pr-feedback-detector notify-needs-human backends-contract pr-contract-test publish-codex-branch create-codex-worktree sync-main-checkout; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$docs_work/scripts/$test_script-test.sh"
+    chmod +x "$docs_work/scripts/$test_script-test.sh"
+done
+cat > "$docs_work/scripts/autonomous-spec-loop-test.sh" <<'EOF'
+#!/usr/bin/env bash
+if [ "${HARNESS_FIXTURE_FAILURE:-}" = windows ]; then
+    echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
+    exit 1
+fi
+echo 'unexpected harness regression' >&2
+exit 75
+EOF
+chmod +x "$docs_work/scripts/autonomous-spec-loop-test.sh"
+git -C "$docs_work" add scripts README.md AGENTS.md .agent-os/standards/index.yml
+git -C "$docs_work" commit -qm 'test(loop): 문서 하네스 대역 준비'
+git -C "$docs_work" push -q origin main
+git -C "$docs_work" switch -qc codex/docs-preflight
+git -C "$docs_work" add -A
+git -C "$docs_work" commit -qm 'fix(loop): 게시 전 문서 검증 대역 추가'
+body="$TEST_ROOT/preflight-body.md"
+cp "$ROOT_DIR/.github/pull_request_template.md" "$body"
+publish_docs() {
+    JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
+        "$PUBLISH" --worktree "$docs_work" --branch codex/docs-preflight --create-only --sync-main --pr-body-file "$body"
+}
+docs_code=0
+docs_output="$(publish_docs 2>&1)" || docs_code=$?
+assert_eq 21 "$docs_code" 'invalid traceability blocks publication on current main'
+assert_eq local_preflight_failed "$(cat "$failure_file")" 'structured preflight failure'
+grep -Fq 'Invalid traceability row' <<< "$docs_output"
+test -z "$(git -C "$docs_work" ls-remote origin refs/heads/codex/docs-preflight)"
+
+sed -i '/^- REQ-/d' "$spec/traceability.md"
+git -C "$docs_work" commit -qam 'docs(loop): 추적성 표 밖 요구사항 번호 제거'
+docs_code=0
+docs_output="$(PATH="$TEST_ROOT/win-bin:$PATH" publish_docs 2>&1)" || docs_code=$?
+assert_eq 21 "$docs_code" 'generic harness regression blocks publication on WSL'
+grep -Fq 'unexpected harness regression' <<< "$docs_output"
+test -z "$(git -C "$docs_work" ls-remote origin refs/heads/codex/docs-preflight)"
+
+ci_docs_code=0
+(cd "$docs_work" && HARNESS_FIXTURE_FAILURE=windows PATH="$TEST_ROOT/win-bin:$PATH" bash scripts/docs-harness.sh) \
+    > "$TEST_ROOT/ci-docs-output" 2>&1 || ci_docs_code=$?
+assert_eq 1 "$ci_docs_code" 'CI docs harness still fails for the known Windows diagnostic'
+docs_code=0
+docs_output="$(HARNESS_FIXTURE_FAILURE=windows PATH="$TEST_ROOT/win-bin:$PATH" publish_docs 2>&1)" || docs_code=$?
+assert_eq 0 "$docs_code" 'known Windows profile failure warns and publishes'
+grep -Fq 'warning: docs harness hit the Windows profile fixture issue (#418)' <<< "$docs_output"
+grep -Fq '문서 하네스의 Windows 전용 오류는 경고 처리' "$body"
+assert_eq "$(git -C "$docs_work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/docs-preflight)" 'warning still publishes the validated head'
+
 printf 'Codex branch publish tests passed\n'

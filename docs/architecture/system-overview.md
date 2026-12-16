@@ -80,8 +80,14 @@ flowchart LR
   Slot --> PlanSync["최신 main 재검증\n계획서 갱신 PR"]
   Codex --> Publish["게시 전 main 반영·재검증"]
   Slot -->|"동일 작업의 보존 커밋"| Publish
-  Publish --> Branch["codex/* push"]
-  Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
+  Publish --> Preflight["로컬 PR 계약·변경 경로별 문서 하네스"]
+  Preflight -->|통과| Branch["codex/* push"]
+  Preflight -->|"오류, 최대 2회"| Repair["Codex 수정"]
+  Repair --> Publish
+  Preflight -->|재검사 실패| Human
+  Branch --> PullRequest["검증된 제목·본문으로 PR 생성\n또는 기존 PR과 대조"]
+  PullRequest -->|확인| PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
+  PullRequest -->|확인 실패| Human
   PlanSync --> PrContract
   SpecPR --> PrContract
   PrContract --> Reuse["직전 PASS에서 원본 리뷰까지 출처 추적\n각 base 갱신과 현재 CI 확인"]

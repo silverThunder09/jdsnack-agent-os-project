@@ -168,6 +168,21 @@ cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/produc
 cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
+cp "$ROOT_DIR/scripts/"{pr-contract-test.sh,commit_title.py} "$runner_repo/scripts/"
+mkdir -p "$runner_repo/.github"
+cp "$ROOT_DIR/.github/pull_request_template.md" "$runner_repo/.github/"
+cp "$ROOT_DIR/scripts/docs-harness.sh" "$runner_repo/scripts/docs-harness-checks.sh"
+cat > "$runner_repo/scripts/docs-harness.sh" <<'EOF'
+#!/usr/bin/env bash
+exec bash scripts/docs-harness-checks.sh --specs-only
+EOF
+touch "$runner_repo/.agent-os/product/spec-backlog.md"
+fixture_spec="$runner_repo/.agent-os/specs/current"
+printf 'REQ-01\n' > "$fixture_spec/requirements.md"
+printf 'AC-01\n' > "$fixture_spec/acceptance-criteria.md"
+printf 'TC-01\n' > "$fixture_spec/test-scenarios.md"
+printf '| REQ-01 | AC-01 | TC-01 | api-spec.md | T1 |\n' > "$fixture_spec/traceability.md"
+touch "$fixture_spec/"{api-spec.md,ui-spec.md}
 git -C "$runner_repo" add .
 git -C "$runner_repo" commit -qm fixture
 git -C "$runner_repo" remote add origin "$runner_remote"
@@ -183,6 +198,7 @@ case " $* " in
     # Implementation fallback: edits the work tree it was started in.
     cat > "$CLAUDE_FIXTURE_LOG.impl-prompt"
     printf 'claude implemented\n' > "$PWD/claude-impl.txt"
+    cp "$PWD/.github/pull_request_template.md" "$PWD/.jdsnack-pr-body.md"
     exit "${CLAUDE_FIXTURE_IMPL_EXIT:-0}" ;;
 esac
 cat > "$CLAUDE_FIXTURE_LOG.prompt"
@@ -229,7 +245,30 @@ if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
   printf 'fixed\n' > "$3/fix.txt"
   exit 0
 fi
+if grep -Fq -- '--- 검사 로그 ---' "$CODEX_EXEC_LOG.prompt"; then
+  if [ "$CODEX_FIXTURE_CHANGE" = preflight-fix ]; then
+    grep -Fq 'Invalid traceability row' "$CODEX_EXEC_LOG.prompt"
+    grep -Fq '기능 코드와 CI/운영/자동화 변경은 별도 PR' "$CODEX_EXEC_LOG.prompt"
+    grep -Fq 'Conventional Commits 형식' "$CODEX_EXEC_LOG.prompt"
+    sed -i '/^- REQ-/d' "$3/.agent-os/specs/current/traceability.md"
+    printf '\n## 검증 기록\n\n- 추적성 매핑 검사를 확인했습니다.\n' >> "$3/.agent-os/specs/current/traceability.md"
+    rm "$3/scripts/feature.sh"
+    sed -i 's/^- 예외 적용 여부:$/- 예외 적용 여부: 없음/' "$3/.jdsnack-pr-body.md"
+    printf 'feat(current): 형식 오류가 있는 커밋 제목 수정\n' > "$3/.jdsnack-commit-title"
+  elif [ "$CODEX_FIXTURE_CHANGE" = preflight-stuck ]; then
+    sed -i -e 's/^- 예외 적용 여부:$/- 예외 적용 여부: 있음/' \
+      -e 's/^- 같은 PR에 포함한 이유:$/- 같은 PR에 포함한 이유: 운영 코드와 추적성의 검증 근거를 함께 갱신합니다./' \
+      "$3/.jdsnack-pr-body.md"
+  fi
+  exit 0
+fi
 case "$CODEX_FIXTURE_CHANGE" in
+  preflight-fix|preflight-stuck)
+    printf '%s\n' '- REQ-01 / AC-01 / TC-01을 검증했습니다.' >> "$3/.agent-os/specs/current/traceability.md"
+    printf '운영 코드 변경\n' > "$3/scripts/feature.sh"
+    git -C "$3" add scripts/feature.sh .agent-os/specs/current/traceability.md
+    git -C "$3" -c user.name=test -c user.email=test@example.com commit -qm 'generated work'
+    ;;
   quota-once)
     if [ ! -e "$CODEX_EXEC_LOG.quota-seen" ]; then
       : > "$CODEX_EXEC_LOG.quota-seen"
@@ -271,6 +310,9 @@ if [ -n "${ADVANCE_MAIN_REPO:-}" ]; then
   git -C "$ADVANCE_MAIN_REPO" commit -qm 'main advanced during implementation'
   git -C "$ADVANCE_MAIN_REPO" push -q origin main
 fi
+if [ "$CODEX_FIXTURE_EXIT" -eq 0 ]; then
+  cp "$3/.github/pull_request_template.md" "$3/.jdsnack-pr-body.md"
+fi
 exit "$CODEX_FIXTURE_EXIT"
 EOF
 chmod +x "$TEST_ROOT/bin/codex-fixture"
@@ -285,6 +327,7 @@ run_ticket() {
     CODEX_FIXTURE_CHANGE="${CODEX_FIXTURE_CHANGE:-}" CODEX_PUSH_ATTEMPTS=1 \
     JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
     JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/codex-sessions" \
+    JDSNACK_PR_BODY_FILE="$TEST_ROOT/ticket-body.md" JDSNACK_LOOP_FAILURE_FILE="$TEST_ROOT/ticket-failure" \
     JDSNACK_CODEX_LIMIT_RECHECK_SECONDS=0 \
     bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
       --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
@@ -331,18 +374,11 @@ assert_long_command_wait() {
 }
 
 assert_long_command_wait ticket
-# The scheduled worker may have no cmd.exe on PATH: the Windows profile then
-# comes from the Codex binary installed under it.
-profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
-test -n "$profile_fn"
-test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
-  bash -c "$profile_fn"'
-windows_profile_dir')" = /mnt/c/Users/dev
-if PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
-windows_profile_dir' >/dev/null 2>&1; then
-  echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
-  exit 1
-fi
+grep -Fq 'traceability.md의 표 밖에는 REQ 번호를 쓰지 마라' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq '예외 적용 여부: 있음' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq '.agent-os/operations/pr-rules.md' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq '제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다' "$TEST_ROOT/codex-exec.log.prompt"
+grep -Fq 'type(scope): 요약' "$TEST_ROOT/codex-exec.log.prompt"
 grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
@@ -369,7 +405,7 @@ test "$(git -C "$runner_repo" rev-parse "$ticket_branch")" = "$stale_sha"
 published_sha="$(git -C "$runner_repo" rev-parse refs/remotes/origin/main)"
 git -C "$runner_repo" push -q origin "$published_sha:refs/heads/$ticket_branch"
 TICKET_EVENT_KEY=ticket:published CODEX_FIXTURE_CHANGE=commit run_ticket "$TEST_ROOT/bin/codex-fixture" 20
-grep -Fq 'stale info' "$TEST_ROOT/ticket-output"
+grep -Fq "origin/$ticket_branch already exists at a different commit" "$TEST_ROOT/ticket-output"
 generated_file="$(find "$runner_worktrees" -name generated.txt -print -quit)"
 recovered_clone="$(dirname "$generated_file")"
 recovered_sha="$(git -C "$recovered_clone" rev-parse HEAD)"
@@ -477,6 +513,26 @@ CLAUDE_FIXTURE_MODE=garbage TICKET_EVENT_KEY=ticket:selfreview-garbage CODEX_FIX
   run_ticket "$TEST_ROOT/bin/codex-fixture" 0
 grep -Fxq 'claude self-review result: UNAVAILABLE' "$TEST_ROOT/ticket-output"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+
+# Issue #537: the first preflight rejects the scope, title and traceability.
+reset_ticket_branch
+rm -f "$TEST_ROOT/ticket-body.md.validated"
+TICKET_EVENT_KEY=ticket:preflight-fix CODEX_FIXTURE_CHANGE=preflight-fix run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+test "$(grep -c '^Starting Codex PR preflight repair' "$TEST_ROOT/ticket-output")" -eq 1
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): 형식 오류가 있는 커밋 제목 수정'
+grep -Fq '검사 2회, 수정 재시도 1회' "$TEST_ROOT/ticket-body.md.validated"
+grep -Fxq -- '- 예외 적용 여부: 없음' "$TEST_ROOT/ticket-body.md.validated"
+test "$(git --git-dir="$runner_remote" diff --name-only main..."$ticket_branch")" = .agent-os/specs/current/traceability.md
+
+reset_ticket_branch
+rm -f "$TEST_ROOT/ticket-body.md.validated"
+TICKET_EVENT_KEY=ticket:preflight-stuck CODEX_FIXTURE_CHANGE=preflight-stuck run_ticket "$TEST_ROOT/bin/codex-fixture" 20
+test "$(grep -c '^Starting Codex PR preflight repair' "$TEST_ROOT/ticket-output")" -eq 2
+test "$(cat "$TEST_ROOT/ticket-failure")" = local_preflight_failed
+grep -Fq 'Invalid traceability row' "$TEST_ROOT/ticket-output"
+test "$(grep -c '^- ERROR: 기능 코드와 CI/운영/자동화 변경은 별도 PR' "$TEST_ROOT/ticket-output")" -eq 3
+test ! -e "$TEST_ROOT/ticket-body.md.validated"
+test -z "$(git --git-dir="$runner_remote" for-each-ref "refs/heads/$ticket_branch")"
 
 run_bug() {
   local issue_number="$1" issue_title="$2" changed_file="$3" expected_exit="${4:-0}"
@@ -691,6 +747,7 @@ gh() {
         *'--json title'*) cat "$PROMOTION_META/title" ;;
         *'--json body'*) cat "$PROMOTION_META/body" ;;
         *'--json files'*) git --git-dir="$PROMOTION_REMOTE" diff --name-only "main...$(cat "$PROMOTION_META/branch")" ;;
+        *'--json headRefName'*) cat "$PROMOTION_META/branch" ;;
         *) return 2 ;;
       esac
       ;;
@@ -793,5 +850,18 @@ test "$(git --git-dir="$recovery_remote" diff --name-only main...codex/plan-sync
 git --git-dir="$recovery_remote" show codex/plan-sync-400:.agent-os/specs/current/plan.md |
   grep -qx -- '- 구현 상태: `completed`'
 diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/recovery-body.md")
+
+# Run the WSL-specific fixture last so it cannot mask an earlier regression
+# when the document harness reports the known host error as a warning.
+profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
+test -n "$profile_fn"
+test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
+  bash -c "$profile_fn"'
+windows_profile_dir')" = /mnt/c/Users/dev
+if PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
+windows_profile_dir' >/dev/null 2>&1; then
+  echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
+  exit 1
+fi
 
 printf 'Autonomous Spec loop tests passed\n'

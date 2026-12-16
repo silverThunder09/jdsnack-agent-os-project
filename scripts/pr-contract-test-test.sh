@@ -25,6 +25,9 @@ gh() {
     *"--json files --jq"*)
       printf '%s\n' "$GH_FIXTURE_FILES"
       ;;
+    *"--json headRefName --template"*)
+      printf '%s\n' "$GH_FIXTURE_BRANCH"
+      ;;
     *"repos/{owner}/{repo}/pulls/"*"/commits --paginate --jq"*)
       case "$*" in
         *"select((.parents | length) < 2)"*)
@@ -51,6 +54,7 @@ set_common_fixture() {
   GH_FIXTURE_COMMITS="feat(harness): 계약 검사 실행 테스트"
   GH_FIXTURE_API_COMMITS="$GH_FIXTURE_COMMITS"
   GH_FIXTURE_FILES="docs/harness.md"
+  GH_FIXTURE_BRANCH="codex/harness"
   GH_FIXTURE_BODY="$(cat <<'BODY'
 ## 배경 · 문제
 
@@ -103,6 +107,12 @@ BODY
 )"
 }
 
+declare_scope_exception() {
+  local scope=$'## 범위 판단\n\n- 예외 적용 여부: 있음\n- 같은 PR에 포함한 이유: '
+  scope+="$1"
+  GH_FIXTURE_BODY="${GH_FIXTURE_BODY/"## 범위 판단"/$scope}"
+}
+
 run_case() {
   local name="$1"
   local expected_status="$2"
@@ -150,6 +160,32 @@ run_case() {
       ;;
     mixed_compose_operations)
       GH_FIXTURE_FILES=$'backend/src/main/java/example/ExampleController.java\ncompose.prod.yaml'
+      declare_scope_exception '같은 PR에 배포 설정도 적용합니다.'
+      ;;
+    mixed_harness)
+      GH_FIXTURE_FILES=$'backend/src/main/java/example/ExampleService.java\n.agent-os/specs/example/traceability.md\nscripts/docs-harness.sh\nscripts/example-test.sh'
+      declare_scope_exception '서비스의 변경된 결과를 참조하는 문서 하네스 검사가 실패해 기존 검사에 새 결과를 추가했습니다.'
+      ;;
+    test_only_mixed_harness)
+      GH_FIXTURE_FILES=$'frontend/src/App.test.tsx\n.agent-os/specs/example/traceability.md\nscripts/docs-harness.sh'
+      declare_scope_exception '테스트와 하네스를 함께 갱신합니다.'
+      ;;
+    mixed_harness_and_workflow)
+      GH_FIXTURE_FILES=$'backend/src/main/java/example/ExampleService.java\nscripts/docs-harness.sh\n.github/workflows/example.yml'
+      declare_scope_exception '문서 하네스 수정과 CI 설정을 함께 반영합니다.'
+      ;;
+    operations_system_map)
+      GH_FIXTURE_FILES=$'scripts/loop-worker.sh\n.agent-os/operations/loop-worker.md\ndocs/architecture/system-overview.md'
+      ;;
+    promotion|promotion_with_script|manual_spec_and_index)
+      GH_FIXTURE_FILES=$'.agent-os/specs/example/requirements.md\n.agent-os/standards/index.yml\n.agent-os/product/spec-queue.json'
+      declare_scope_exception '활성 문서와 인덱스 및 실행 큐를 함께 등록합니다.'
+      if [ "$name" != manual_spec_and_index ]; then
+        GH_FIXTURE_BRANCH="automation/spec-example-20261216120000"
+      fi
+      if [ "$name" = promotion_with_script ]; then
+        GH_FIXTURE_FILES+=$'\nscripts/docs-harness.sh'
+      fi
       ;;
     mixed_backend_frontend)
       GH_FIXTURE_FILES=$'backend/src/main/java/example/ExampleController.java\nfrontend/src/components/Example.tsx\nspecs/api-spec.md\nspecs/ui-spec.md'
@@ -188,7 +224,7 @@ run_case() {
     GH_FIXTURE_API_COMMITS="$GH_FIXTURE_COMMITS"
   fi
 
-  export GH_FIXTURE_MODE GH_FIXTURE_TITLE GH_FIXTURE_COMMITS GH_FIXTURE_API_COMMITS GH_FIXTURE_FILES GH_FIXTURE_BODY
+  export GH_FIXTURE_MODE GH_FIXTURE_TITLE GH_FIXTURE_COMMITS GH_FIXTURE_API_COMMITS GH_FIXTURE_FILES GH_FIXTURE_BODY GH_FIXTURE_BRANCH
   set +e
   output="$(bash "$CONTRACT_SCRIPT" 999 2>&1)"
   actual_status=$?
@@ -215,6 +251,13 @@ run_case english_summary 1 "한국어 문장 또는 고정된 기술 식별자"
 run_case missing_scope 1 "Conventional Commits 형식"
 run_case mixed_operations 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
 run_case mixed_compose_operations 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
+run_case mixed_harness 0 "PR contract passed"
+run_case test_only_mixed_harness 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
+run_case mixed_harness_and_workflow 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
+run_case operations_system_map 0 "PR contract passed"
+run_case promotion 0 "PR contract passed"
+run_case promotion_with_script 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
+run_case manual_spec_and_index 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
 run_case mixed_backend_frontend 1 "backend/** 와 frontend/** 변경은 기본적으로 별도 PR"
 run_case api_contract_missing 1 "API 구현 계약 변경에는 api-spec.md"
 run_case ui_contract_missing 1 "UI 구현 계약 변경에는 ui-spec.md 또는 test-scenarios.md"
@@ -241,5 +284,59 @@ done
 
 unset GH_FIXTURE_MISSING_SECTION
 run_case metadata_error 1 "PR #999 메타데이터 조회 실패"
+
+repo="$(mktemp -d)"
+trap 'rm -rf "$repo"' EXIT
+git -C "$repo" init -q -b main
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'fixture base' --allow-empty
+git -C "$repo" switch -qc ticket
+mkdir -p "$repo/.agent-os/specs/issue-470" "$repo/scripts"
+touch "$repo/.agent-os/specs/issue-470/traceability.md" "$repo/scripts/loop-worker.sh"
+git -C "$repo" add -A
+set_common_fixture
+GH_FIXTURE_FILES=$'.agent-os/specs/issue-470/traceability.md\nscripts/loop-worker.sh'
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm "$GH_FIXTURE_COMMITS"
+git -C "$repo" switch -q main
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'main advanced' --allow-empty
+git -C "$repo" switch -q ticket
+git -C "$repo" -c user.name=test -c user.email=test@example.com merge -q --no-ff main -m 'Generated merge title'
+export GH_FIXTURE_MODE GH_FIXTURE_TITLE GH_FIXTURE_API_COMMITS GH_FIXTURE_FILES GH_FIXTURE_BODY
+
+local_contract() {
+  (cd "$repo" && bash "$CONTRACT_SCRIPT" --local --base main --title "$GH_FIXTURE_TITLE" --body-file body.md)
+}
+
+printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
+assert_mixed_spec_rejected() {
+  local local_output ci_output local_code=0 ci_code=0
+  local_output="$(local_contract 2>&1)" || local_code=$?
+  ci_output="$(bash "$CONTRACT_SCRIPT" 999 2>&1)" || ci_code=$?
+  [ "$local_code" -eq 1 ] && [ "$ci_code" -eq 1 ] || fail 'mixed Spec and scripts must fail in both modes'
+  grep -Fxq -- '- ERROR: 기능 코드와 CI/운영/자동화 변경은 별도 PR로 분리해야 합니다. 예외는 제품 코드 변경으로 실패한 테스트·문서 하네스의 최소 수정에만 적용합니다.' <<< "$local_output" || fail "$local_output"
+  diff -u <(grep '^- ERROR:' <<< "$ci_output") <(grep '^- ERROR:' <<< "$local_output")
+}
+assert_mixed_spec_rejected
+declare_scope_exception '운영 기능과 Spec의 검증 기준을 함께 갱신합니다.'
+printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
+assert_mixed_spec_rejected
+
+# Keep the Spec change with a product implementation and its minimal harness fix.
+git -C "$repo" rm -q scripts/loop-worker.sh
+mkdir -p "$repo/backend/src/main/java/example" "$repo/scripts"
+touch "$repo/backend/src/main/java/example/ExampleService.java" "$repo/scripts/docs-harness.sh"
+git -C "$repo" add backend scripts
+harness_title='fix(harness): 제품 코드 변경에 맞춰 문서 검사 수정'
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm "$harness_title"
+GH_FIXTURE_API_COMMITS+=$'\n'"$harness_title"
+GH_FIXTURE_FILES=$'.agent-os/specs/issue-470/traceability.md\nbackend/src/main/java/example/ExampleService.java\nscripts/docs-harness.sh'
+GH_FIXTURE_BODY="${GH_FIXTURE_BODY/운영 기능과 Spec의 검증 기준을 함께 갱신합니다./서비스 변경으로 실패한 문서 하네스의 결과 검사를 맞춥니다.}"
+printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
+bash "$CONTRACT_SCRIPT" 999 | grep -Fx 'PR contract passed'
+# Local mode must not try to read GitHub metadata.
+GH_FIXTURE_MODE=metadata_error local_contract | grep -Fx 'PR contract passed'
+
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'bad fixture title' --allow-empty
+if local_output="$(local_contract 2>&1)"; then fail 'invalid local commit title passed'; fi
+grep -Fq '커밋 제목이 Conventional Commits 형식이 아닙니다: bad fixture title' <<< "$local_output" || fail "$local_output"
 
 echo "PR contract execution tests passed"
