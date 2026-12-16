@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAgentInbox } from '../../hooks/useAgentInbox'
-import type { AgentJobPosting } from '../../types/agentInbox'
+import type { AgentJobPosting, AgentPostingListItem } from '../../types/agentInbox'
 import './AgentInboxView.css'
 
 interface AgentInboxViewProps {
@@ -15,7 +15,7 @@ function formatDate(value: string | null): string {
   return new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(parsed)
 }
 
-function statusLabel(posting: AgentJobPosting): string {
+function statusLabel(posting: AgentPostingListItem): string {
   return posting.status === 'IMPORTED' ? '가져간 공고' : '새 공고'
 }
 
@@ -41,14 +41,14 @@ export function AgentInboxView({ onUsePosting }: AgentInboxViewProps) {
     void load()
   }, [load])
 
-  async function handleUse(posting: AgentJobPosting) {
+  async function handleUse(posting: AgentPostingListItem) {
     setBusyPostingId(posting.id)
     const imported = await importPosting(posting)
     setBusyPostingId('')
     if (imported) onUsePosting(imported)
   }
 
-  async function handleDelete(posting: AgentJobPosting) {
+  async function handleDelete(posting: AgentPostingListItem) {
     if (!window.confirm('이 공고를 추천함에서 지울까요? 지운 공고는 되돌릴 수 없습니다.')) return
     setBusyPostingId(posting.id)
     await remove(posting)
@@ -146,7 +146,6 @@ export function AgentInboxView({ onUsePosting }: AgentInboxViewProps) {
                   </p>
                   <p className="inbox-card__received">받은 시각 {formatDate(posting.createdAt)}</p>
                 </div>
-                {posting.description ? <p className="inbox-card__description">{posting.description}</p> : null}
                 <div className="inbox-card__actions">
                   <a href={posting.sourceUrl} target="_blank" rel="noreferrer">원본 공고</a>
                   <button
