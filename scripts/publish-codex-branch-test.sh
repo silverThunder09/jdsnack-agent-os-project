@@ -310,7 +310,7 @@ echo 'unexpected harness regression' >&2
 exit 75
 EOF
 chmod +x "$docs_work/scripts/autonomous-spec-loop-test.sh"
-git -C "$docs_work" add scripts README.md AGENTS.md
+git -C "$docs_work" add scripts README.md AGENTS.md .agent-os/standards/index.yml
 git -C "$docs_work" commit -qm 'test(loop): 문서 하네스 대역 준비'
 git -C "$docs_work" push -q origin main
 git -C "$docs_work" switch -qc codex/docs-preflight
