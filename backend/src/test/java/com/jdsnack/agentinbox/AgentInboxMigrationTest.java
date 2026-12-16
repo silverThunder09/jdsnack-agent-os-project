@@ -46,19 +46,21 @@ class AgentInboxMigrationTest {
                 .toList()).endsWith("10", "10.1");
     }
 
-    /** 기존 행은 그 공고를 받은 해를 기준으로 마감일을 읽는다. */
+    /** 기존 행은 그 공고를 받은 해를 기준으로 마감일을 읽는다. 연말 아래해 초 마감도 같은 규칙을 따른다. */
     @Test
     void backfillsExistingRowsWithTheSameDeadlineRule() throws Exception {
         String userId = createUser();
         String dotted = insertLegacyPosting(userId, "기존 점 표기", "2026.12.22", "2026-03-05 09:00:00");
         String shortForm = insertLegacyPosting(userId, "기존 짧은 표기", "12/22", "2025-11-30 09:00:00");
         String always = insertLegacyPosting(userId, "기존 상시", "상시", "2026-03-05 09:00:00");
+        String yearEnd = insertLegacyPosting(userId, "연말에 받은 다음 해 초 마감", "1/2", "2026-12-31 09:00:00");
 
         runBackfill();
 
         assertThat(deadlineDateOf(dotted)).isEqualTo(LocalDate.of(2026, 12, 22));
         assertThat(deadlineDateOf(shortForm)).isEqualTo(LocalDate.of(2025, 12, 22));
         assertThat(deadlineDateOf(always)).isNull();
+        assertThat(deadlineDateOf(yearEnd)).isEqualTo(LocalDate.of(2027, 1, 2));
     }
 
     private void runBackfill() {
