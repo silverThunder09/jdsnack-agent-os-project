@@ -172,10 +172,32 @@ jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -Eq -- '같은 PR에 포함한 �
 [ "$(jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -c '예외 적용 여부:')" = 1 ] || fail 'scope exception line must be replaced, not duplicated'
 
 set_state "{\"issues\":[$(ticket_issue 126 '["loop:queued"]')]}"
+checked_title='feat(current): 게시 전에 확인한 제목'
 checked_body=$'## 수행한 테스트\n\n- 게시 전 로컬 PR 계약 통과 (검사 2회, 수정 재시도 1회).'
 EXECUTOR_MODE=preflight_passed EXECUTOR_PR_BODY="$checked_body" run_worker
 [ "$(jq -r '.pulls[0].title' "$FAKE_GH_STATE")" = 'feat(current): 게시 전에 확인한 제목' ] || fail 'use the validated title'
 [ "$(jq -r '.pulls[0].body' "$FAKE_GH_STATE")" = "$checked_body" ] || fail 'post the validated body unchanged'
+
+# 1d. Reuse requires both fields to match the validated creation payload.
+checked_pull="$(jq -c '.pulls[0]' "$FAKE_GH_STATE")"
+set_state "{\"issues\":[$(ticket_issue 127 '["loop:queued"]')],\"pulls\":[$checked_pull]}"
+EXECUTOR_MODE=preflight_passed EXECUTOR_PR_BODY="$checked_body" run_worker
+[ "$(labels_of 127)" = '["loop:done"]' ] || fail 'matching validated PR must complete the item'
+[ "$(jq -c '.pulls' "$FAKE_GH_STATE")" = "[$checked_pull]" ] || fail 'reuse the matching PR unchanged'
+status_of 127 | grep -Fq 'PR: https://github.com/fixture/repo/pull/900' || fail 'link the matching PR'
+
+for field in title body; do
+  stale_pull="$(jq -c --arg field "$field" '.[$field] = "stale metadata"' <<< "$checked_pull")"
+  set_state "{\"issues\":[$(ticket_issue 127 '["loop:queued"]')],\"pulls\":[$stale_pull]}"
+  EXECUTOR_MODE=preflight_passed EXECUTOR_PR_BODY="$checked_body" run_worker
+  [ "$(labels_of 127)" = '["loop:failed","needs-human"]' ] || fail "stale PR $field must fail the item"
+  [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'mismatched PR must keep the item open'
+  [ "$(jq -c '.pulls' "$FAKE_GH_STATE")" = "[$stale_pull]" ] || fail 'preserve the existing PR on mismatch'
+  status_of 127 | grep -Fq '기존 PR의 제목 또는 본문이 로컬 검증 결과와 다릅니다. https://github.com/fixture/repo/pull/900' \
+    || fail 'status must report the mismatch and existing PR URL'
+  [ "$(cat "$JDSNACK_LOOP_HOME/state/item-127-pr-body.md.title")" = "$checked_title" ] || fail 'preserve validated title on mismatch'
+  [ "$(cat "$JDSNACK_LOOP_HOME/state/item-127-pr-body.md.validated")" = "$checked_body" ] || fail 'preserve validated body on mismatch'
+done
 
 # 2. Bug issue item: title is passed, the user issue stays open.
 set_state "{\"issues\":[{\"number\":20,\"title\":\"[Bug] crash\",\"body\":\"steps\",\"labels\":[\"codex-auto\",\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
@@ -329,6 +351,24 @@ CODEX_PUSH_ATTEMPTS=1 run_worker
 [ "$(labels_of 107)" = '["loop:done"]' ] || fail "recovered labels: $(labels_of 107)"
 [ "$(git -C "$remote" rev-parse codex/current-T1)" = "$(git -C "$clone" rev-parse HEAD)" ] || fail 'recovered work must be published'
 status_of 107 | grep -q '복구' || fail 'recovery must be reported'
+
+# A resumed publish must also stop when the open PR differs from preflight.
+resume_payload="${ticket_payload//current/pr-recovery}"
+resume_clone="$JDSNACK_LOOP_HOME/worktrees/item-117/jdsnack-ticket.retained"
+git clone -q -b main "$remote" "$resume_clone"
+git -C "$resume_clone" switch -qc codex/pr-recovery-T1
+resume_title='feat(pr-recovery): 중단된 티켓의 PR 확인'
+git -C "$resume_clone" -c user.name=t -c user.email=t@example.com commit -qm "$resume_title" --allow-empty
+resume_pull="$(jq -c --arg title "$resume_title" \
+  '.head = "codex/pr-recovery-T1" | .title = $title | .body = "stale body"' <<< "$checked_pull")"
+set_state "{\"issues\":[$(ticket_issue 117 '["loop:running"]' '' "$resume_payload")],\"pulls\":[$resume_pull]}"
+printf '{"attempts":1}\n' > "$JDSNACK_LOOP_HOME/state/item-117.json"
+CODEX_PUSH_ATTEMPTS=1 run_worker
+[ "$(labels_of 117)" = '["loop:failed","needs-human"]' ] || fail 'stale PR body must fail recovery'
+[ "$(git -C "$remote" rev-parse codex/pr-recovery-T1)" = "$(git -C "$resume_clone" rev-parse HEAD)" ] || fail 'recovery must reach PR verification after publish'
+[ "$(jq -c '.pulls' "$FAKE_GH_STATE")" = "[$resume_pull]" ] || fail 'preserve the existing PR during recovery'
+test -s "$JDSNACK_LOOP_HOME/state/item-117-pr-body.md.validated" || fail 'recovery must preserve the validated body'
+status_of 117 | grep -Fq '기존 PR의 제목 또는 본문이 로컬 검증 결과와 다릅니다.' || fail 'recovery must report the mismatch'
 
 # 7b. Reassignment under a different item number reuses the same ticket's
 #     commits, revalidates the merged main, and never calls the executor.

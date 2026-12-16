@@ -571,18 +571,36 @@ add_scope_exception() {
   printf '%s\n' "$body"
 }
 
+has_validated_pr_metadata() {
+  [ -e "$1.validated" ] || [ -e "$1.title" ]
+}
+
 open_pull_request() {
-  local number="$1" kind="$2" branch="$3" body_file="$4" owner existing title body
+  local number="$1" kind="$2" branch="$3" body_file="$4" owner existing existing_url title body
   owner="${GITHUB_REPOSITORY%%/*}"
-  existing="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&head=${owner}:${branch}&per_page=1" --jq '.[0].html_url // empty')" || return 1
-  if [ -n "$existing" ]; then
-    printf '%s\n' "$existing"
-    return 0
+  existing="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&head=${owner}:${branch}&per_page=1" --jq '.[0] // empty')" || return 1
+  if has_validated_pr_metadata "$body_file"; then
+    if [ ! -s "$body_file.validated" ] || [ ! -s "$body_file.title" ]; then
+      printf '%s\n' '검증된 PR 제목·본문 파일이 누락되었거나 비어 있습니다.' >&2
+      return 1
+    fi
+    title="$(cat "$body_file.title")" && body="$(cat "$body_file.validated")" || return 1
+    if [ -n "$existing" ]; then
+      existing_url="$("$JQ_BIN" -er '.html_url | strings | select(length > 0)' <<< "$existing")" || return 1
+      if ! "$JQ_BIN" -e --arg title "$title" --arg body "$body" \
+        '.title == $title and .body == $body' <<< "$existing" >/dev/null; then
+        printf '기존 PR의 제목 또는 본문이 로컬 검증 결과와 다릅니다. %s\n' "$existing_url" >&2
+        return 1
+      fi
+      printf '%s\n' "$existing_url"
+      return 0
+    fi
+    loop_gh api -X POST "repos/$(loop_repo)/pulls" -f title="$title" -f head="$branch" -f base=main \
+      -f body="$body" --jq '.html_url'
+    return
   fi
-  if [ -e "$body_file.validated" ] || [ -e "$body_file.title" ]; then
-    [ -s "$body_file.validated" ] && [ -s "$body_file.title" ] || return 1
-    loop_gh api -X POST "repos/$(loop_repo)/pulls" -f title="$(cat "$body_file.title")" -f head="$branch" -f base=main \
-      -f body="$(cat "$body_file.validated")" --jq '.html_url'
+  if [ -n "$existing" ]; then
+    "$JQ_BIN" -er '.html_url | strings | select(length > 0)' <<< "$existing"
     return
   fi
   # The executor's own commit carries the contract-checked title; skip merges of main.
@@ -615,6 +633,7 @@ finish_failed_item() {
     main_merge_conflict) headline="main 변경과 충돌 (종료 코드 $exit_code)" ;;
     main_validation_failed) headline="main 반영 후 테스트 실패 (종료 코드 $exit_code)" ;;
     local_preflight_failed) headline="실패: 게시 전 PR 계약 또는 문서 하네스 검사 (종료 코드 $exit_code)" ;;
+    validated_pr_failed) headline="실패: 검증된 제목·본문으로 PR 확인 또는 생성 (종료 코드 $exit_code)" ;;
     local_preflight_repair_limit)
       outcome=blocked
       headline="중단: 게시 전 수정 중 Codex 한도 또는 로그인 문제"
@@ -673,6 +692,12 @@ recover_running_item() {
       publish_retained_clone "$clone" "$kind" "$number" >"$publish_log" 2>&1 || exit_code=$?
     if [ "$exit_code" -eq 0 ]; then
       pr_url="$(open_pull_request "$number" "$kind" "$branch" "$body_file" 2>>"$publish_log")" || pr_url=""
+      if [ -z "$pr_url" ] && has_validated_pr_metadata "$body_file"; then
+        printf '%s\n' validated_pr_failed > "$LOCK/executor-failure"
+        exit_code=1
+      fi
+    fi
+    if [ "$exit_code" -eq 0 ]; then
       rm -f "$body_file" "$body_file.validated" "$body_file.title"
       finish_item "$number" done "완료 (중단된 실행에서 복구)" \
         "- 브랜치: \`$branch\`
@@ -838,6 +863,11 @@ $usage"
         fi
         pr_url="$(open_pull_request "$number" "$kind" "$published" "$pr_body_file" 2>>"$log_file")" || pr_url=""
         rm -f "$pr_body_file.marker"
+        if [ -z "$pr_url" ] && has_validated_pr_metadata "$pr_body_file"; then
+          printf '%s\n' validated_pr_failed > "$failure_file"
+          finish_failed_item "$number" "$kind" "$key" 1 "$log_file" "$elapsed"
+          return 0
+        fi
         if [ -z "$pr_url" ] && [[ "$published" =~ ^codex/plan-sync-[0-9]+$ ]]; then
           finish_item "$number" failed "실패: 계획서 갱신 PR 생성" \
             "- PR 만들기: https://github.com/$(loop_repo)/compare/main...$published" "$kind"
