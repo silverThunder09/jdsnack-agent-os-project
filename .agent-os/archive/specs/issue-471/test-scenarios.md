@@ -1,8 +1,8 @@
 # 테스트 시나리오
 
-[리뷰 워크플로 회귀](../../../scripts/codex-branch-review-workflow-test.sh)에 로컬 Git 이력과 GitHub 응답 대역을 연결합니다. 이전 기록의 선택, 모델 호출 횟수, check의 head·판정·점수, PR 댓글과 병합 큐 호출 여부를 단언합니다. 필수 게이트는 [승인 계약 테스트](../../../scripts/complete-review-approval-contract-test.ps1), 충돌 경로는 [워커 회귀](../../../scripts/loop-worker-test.sh)로도 검증합니다.
+[리뷰 워크플로 회귀](../../../../scripts/codex-branch-review-workflow-test.sh)에 로컬 Git 이력과 GitHub 응답 대역을 연결합니다. 이전 기록의 선택, 모델 호출 횟수, check의 head·판정·점수, PR 댓글과 병합 큐 호출 여부를 단언합니다. 필수 게이트는 [승인 계약 테스트](../../../../scripts/complete-review-approval-contract-test.ps1), 충돌 경로는 [워커 회귀](../../../../scripts/loop-worker-test.sh)로도 검증합니다.
 
-재사용과 전체 리뷰 분기는 [PowerShell 기능 테스트](../../../scripts/reuse-pr-review-test.ps1)에서 워크플로의 실행 단계와 임시 Git 저장소로 검증합니다. Bash 워크플로 회귀도 이 테스트를 호출합니다.
+재사용과 전체 리뷰 분기는 [PowerShell 기능 테스트](../../../../scripts/reuse-pr-review-test.ps1)에서 워크플로의 실행 단계와 임시 Git 저장소로 검증합니다. Bash 워크플로 회귀도 이 테스트를 호출합니다.
 
 | ID | 실행 | 기대 결과 |
 |---|---|---|

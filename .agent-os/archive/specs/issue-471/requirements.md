@@ -2,7 +2,7 @@
 
 마지막 수정일은 2026-12-16입니다. 병렬 PR 중 하나가 먼저 병합되면 다른 PR은 최신 `main`을 반영하고 새 head에서 CI를 통과해야 합니다. 이때 PR 자체 변경이 그대로라면 이미 통과한 모델 리뷰를 재사용해 리뷰 시간과 토큰을 줄입니다. [GitHub Issue #471](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/471)
 
-이번 범위는 PR 리뷰 흐름입니다. 병렬 작업 배정은 [ADR-037](../../adr/adr-037-parallel-feature-dispatch.md)을 따릅니다. Merge queue 도입은 별도 범위입니다.
+이번 범위는 PR 리뷰 흐름입니다. 병렬 작업 배정은 [ADR-037](../../../adr/adr-037-parallel-feature-dispatch.md)을 따릅니다. Merge queue 도입은 별도 범위입니다.
 
 ## REQ-01 main만 반영한 PR의 PASS 재사용
 
@@ -18,7 +18,7 @@ PR 브랜치에 직접 추가된 커밋이 있거나, PR 자체 변경이 달라
 
 ## REQ-04 현재 head의 필수 게이트와 충돌 처리
 
-현재 head의 CI, PR 계약, 리뷰 이후 검증과 병합 승인 절차는 [리뷰 실행 정본](../../operations/review-backend-fallback.md)을 따릅니다. Base를 반영하다 실제 충돌이 발생하면 기존 `needs-human` 경로에서 멈춥니다.
+현재 head의 CI, PR 계약, 리뷰 이후 검증과 병합 승인 절차는 [리뷰 실행 정본](../../../operations/review-backend-fallback.md)을 따릅니다. Base를 반영하다 실제 충돌이 발생하면 기존 `needs-human` 경로에서 멈춥니다.
 
 ## REQ-05 연속 갱신과 재실행
 
