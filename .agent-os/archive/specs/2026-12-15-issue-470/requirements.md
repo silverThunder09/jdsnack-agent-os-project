@@ -2,11 +2,11 @@
 
 마지막 수정일은 2026-12-15입니다. 개발자는 변경 경로가 겹치지 않는 두 Feature의 티켓을 앞선 Feature의 완료를 기다리지 않고 구현할 수 있어야 합니다. [GitHub Issue #470](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/470)
 
-선행 작업의 실행 슬롯과 작업 사본 격리는 [병렬 1단계 Spec](../../archive/specs/2026-12-14-issue-469/requirements.md)과 [워커 운영 정본](../../operations/loop-worker.md)을 따릅니다. 이번 범위는 Actions 디스패처의 배정입니다. 3단계 리뷰 재사용, 3슬롯 이상, Claude를 상시 추가 슬롯으로 사용하는 운영은 후속 범위입니다.
+선행 작업의 실행 슬롯과 작업 사본 격리는 [병렬 1단계 Spec](../2026-12-14-issue-469/requirements.md)과 [워커 운영 정본](../../../operations/loop-worker.md)을 따릅니다. 이번 범위는 Actions 디스패처의 배정입니다. 3단계 리뷰 재사용, 3슬롯 이상, Claude를 상시 추가 슬롯으로 사용하는 운영은 후속 범위입니다.
 
 ## REQ-01 대기열 정원과 차단
 
-디스패처는 열린 `loop:queued`와 `loop:running` 이슈를 번호 기준으로 합쳐 유효 슬롯 수만큼 배정합니다. 워커와 같은 슬롯 설정을 사용하며 기본값은 1입니다. 열린 `loop:blocked`가 있으면 빈 슬롯이 있어도 새 배정을 멈춥니다. 같은 키의 작업 항목 중복 방지와 [Actions 디스패처의 직렬 실행](../../../.github/workflows/autonomous-loop.yml)을 유지합니다.
+디스패처는 열린 `loop:queued`와 `loop:running` 이슈를 번호 기준으로 합쳐 유효 슬롯 수만큼 배정합니다. 워커와 같은 슬롯 설정을 사용하며 기본값은 1입니다. 열린 `loop:blocked`가 있으면 빈 슬롯이 있어도 새 배정을 멈춥니다. 같은 키의 작업 항목 중복 방지와 [Actions 디스패처의 직렬 실행](../../../../.github/workflows/autonomous-loop.yml)을 유지합니다.
 
 ## REQ-02 두 활성 Spec의 독립적인 진행
 
@@ -26,4 +26,4 @@ Spec planner는 티켓마다 `paths:`를 기록합니다. 디스패처는 후보
 
 ## REQ-06 병렬 정책의 결정 기록과 검증
 
-활성 Spec 상한을 바꾸는 구현 PR에서 [결정 색인](../../product/decisions.md)에 ADR을 등록하고, [문서 생명주기](../../standards/doc-lifecycle.md)와 검증에 같은 규칙을 반영합니다. 기존 1슬롯 경로와 2슬롯 문서 구조를 모두 검증합니다.
+활성 Spec 상한을 바꾸는 구현 PR에서 [결정 색인](../../../product/decisions.md)에 ADR을 등록하고, [문서 생명주기](../../../standards/doc-lifecycle.md)와 검증에 같은 규칙을 반영합니다. 기존 1슬롯 경로와 2슬롯 문서 구조를 모두 검증합니다.
