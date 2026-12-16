@@ -32,6 +32,30 @@ function Get-CurrentPullRequest {
     return $pr
 }
 
+function Publish-ReusedReviewComment {
+    param([string]$Report, [string]$TempDirectory)
+
+    $authorId = Invoke-ReviewGitHub api user --jq '.id'
+    if ($authorId -notmatch '^[1-9][0-9]*$') { throw 'Could not identify the review comment author.' }
+
+    $commentsEndpoint = "repos/$Repository/issues/$PullRequestNumber/comments"
+    $marker = "<!-- jdsnack-review-reuse head:$HeadSha -->"
+    $pages = Invoke-ReviewGitHub api --paginate --slurp "${commentsEndpoint}?per_page=100"
+    $existing = (ConvertFrom-Json -InputObject ('{"pages":' + $pages + '}')).pages |
+        ForEach-Object { $_ } | Where-Object {
+            [string]$_.user.id -ceq $authorId -and (([string]$_.body -split '\r?\n', 2)[0] -ceq $marker)
+        } | Select-Object -First 1
+
+    $commentPath = Join-Path $TempDirectory 'reuse-comment.md'
+    [IO.File]::WriteAllText($commentPath, "$marker`n`n$Report", [Text.UTF8Encoding]::new($false))
+    if ($null -ne $existing) {
+        if ([string]$existing.id -notmatch '^[1-9][0-9]*$') { throw 'Invalid review comment ID.' }
+        $null = Invoke-ReviewGitHub api -X PATCH "repos/$Repository/issues/comments/$($existing.id)" -F "body=@$commentPath"
+    } else {
+        $null = Invoke-ReviewGitHub pr comment $PullRequestNumber --repo $Repository --body-file $commentPath
+    }
+}
+
 function Get-PreviousReview {
     param($PullRequest, [string]$PreviousHead, [string]$TempDirectory)
 
@@ -165,11 +189,16 @@ try {
             throw 'The current head is not a single merge of the current main into the reviewed head.'
         }
         $previousHead = $parents[1]
+        $mergeTree = & git --no-replace-objects -C $Workspace merge-tree --write-tree --no-messages $previousHead $BaseSha
+        if ($LASTEXITCODE -eq 1) {
+            return [pscustomobject]@{ Conflict = $true; Message = "Main update has merge conflicts for PR #$PullRequestNumber at head $HeadSha." }
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Could not verify the base merge tree.' }
+
         $record = Get-PreviousReview -PullRequest $pr -PreviousHead $previousHead -TempDirectory $tempDirectory
         if ($record.baseSha -eq $BaseSha) { throw 'Main has not advanced since the previous review.' }
         Invoke-ReviewGit merge-base --is-ancestor $record.baseSha $BaseSha
 
-        $mergeTree = Invoke-ReviewGit merge-tree --write-tree --no-messages $previousHead $BaseSha
         if ($mergeTree -cne (Invoke-ReviewGit rev-parse "${HeadSha}^{tree}")) {
             throw 'The head tree differs from the clean base update.'
         }
@@ -212,8 +241,8 @@ $message
     New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
     $reportPath = Join-Path $reportDirectory "review-$PullRequestNumber.md"
     Set-Content -LiteralPath $reportPath -Value $report -Encoding UTF8
-    $null = Invoke-ReviewGitHub pr comment $PullRequestNumber --repo $Repository --body-file $reportPath
-    return $message
+    Publish-ReusedReviewComment -Report $report -TempDirectory $tempDirectory
+    return [pscustomobject]@{ Conflict = $false; Message = $message }
 } finally {
     $resolvedDirectory = (Resolve-Path -LiteralPath $tempDirectory).Path
     if ($resolvedDirectory -eq $tempDirectory) {

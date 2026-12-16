@@ -167,14 +167,20 @@ jobs:
         shell: powershell
         run: |
           $reuseScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/reuse-pr-review.ps1'
-          $message = & $reuseScript `
+          $reuse = & $reuseScript `
             -PullRequestNumber ([int]$env:PR_NUMBER) `
             -Repository $env:GITHUB_REPOSITORY `
             -Workspace $env:GITHUB_WORKSPACE `
             -BaseSha $env:REVIEW_BASE_SHA `
             -HeadSha $env:REVIEW_HEAD_SHA
-          if ($message) {
-            [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "message=$message`n", [Text.UTF8Encoding]::new($false))
+          if ($reuse.Conflict) {
+            $summary = "JDSnack review needs-human: $($reuse.Message)"
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary
+            Write-Host $summary
+            exit 20
+          }
+          if ($reuse.Message) {
+            [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "message=$($reuse.Message)`n", [Text.UTF8Encoding]::new($false))
           }
           $global:LASTEXITCODE = 0
 
