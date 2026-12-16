@@ -12,6 +12,7 @@ import {
   type AgentInboxKeyCreated,
   type AgentInboxKeyStatus,
   type AgentJobPosting,
+  type AgentPostingListItem,
 } from '../types/agentInbox'
 
 function messageOf(error: unknown, fallback: string): string {
@@ -23,7 +24,7 @@ function messageOf(error: unknown, fallback: string): string {
  * 발급한 키 원문은 이 훅의 상태에만 두고 브라우저 저장소에 남기지 않는다.
  */
 export function useAgentInbox() {
-  const [postings, setPostings] = useState<AgentJobPosting[]>([])
+  const [postings, setPostings] = useState<AgentPostingListItem[]>([])
   const [keyStatus, setKeyStatus] = useState<AgentInboxKeyStatus>(EMPTY_AGENT_INBOX_KEY_STATUS)
   const [revealedKey, setRevealedKey] = useState<AgentInboxKeyCreated | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -44,7 +45,7 @@ export function useAgentInbox() {
     }
   }, [])
 
-  const importPosting = useCallback(async (posting: AgentJobPosting): Promise<AgentJobPosting | null> => {
+  const importPosting = useCallback(async (posting: AgentPostingListItem): Promise<AgentJobPosting | null> => {
     setError('')
     try {
       const imported = await importAgentPosting(posting.id)
@@ -56,7 +57,7 @@ export function useAgentInbox() {
     }
   }, [])
 
-  const remove = useCallback(async (posting: AgentJobPosting): Promise<boolean> => {
+  const remove = useCallback(async (posting: AgentPostingListItem): Promise<boolean> => {
     setError('')
     try {
       await deleteAgentPosting(posting.id)

@@ -4,6 +4,9 @@ import type {
   AgentInboxKeyCreated,
   AgentInboxKeyStatus,
   AgentJobPosting,
+  AgentPostingListItem,
+  AgentPostingPage,
+  AgentPostingQuery,
 } from '../types/agentInbox'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -45,12 +48,38 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   throw new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 
-/** 로그인한 사용자의 추천함 공고 목록. 최신 수신 순서다. */
-export async function listAgentPostings(): Promise<AgentJobPosting[]> {
-  const postings = await request<AgentJobPosting[]>('/api/agent-inbox/postings', {
+/** 추천함 목록 한 페이지. 커서로 다음 페이지를 이어 받는다. */
+export async function fetchAgentPostings(query: AgentPostingQuery = {}): Promise<AgentPostingPage> {
+  const params = new URLSearchParams()
+  if (query.status) params.set('status', query.status)
+  if (query.q) params.set('q', query.q)
+  if (query.cursor) params.set('cursor', query.cursor)
+  if (query.limit !== undefined) params.set('limit', String(query.limit))
+  const suffix = params.size > 0 ? `?${params.toString()}` : ''
+
+  const page = await request<AgentPostingPage>(`/api/agent-inbox/postings${suffix}`, {
     headers: { Accept: 'application/json' },
   })
-  return Array.isArray(postings) ? postings : []
+  if (!page || !Array.isArray(page.items)) {
+    throw new Error(DEFAULT_SERVER_ERROR_MESSAGE)
+  }
+  return page
+}
+
+/**
+ * 로그인한 사용자의 추천함 공고 목록. 최신 수신 순서다.
+ * 한 번에 최대 100건까지만 오므로 100건을 넘는 추천함은 커서로 더 받는다(`fetchAgentPostings`).
+ */
+export async function listAgentPostings(): Promise<AgentPostingListItem[]> {
+  const page = await fetchAgentPostings({ limit: 100 })
+  return page.items
+}
+
+/** 공고 한 건의 전체 값. 주요업무·자격요건·기술스택처럼 목록에 없는 항목을 받는다. */
+export async function getAgentPosting(postingId: string): Promise<AgentJobPosting> {
+  return request<AgentJobPosting>(`/api/agent-inbox/postings/${postingId}`, {
+    headers: { Accept: 'application/json' },
+  })
 }
 
 /** 추천함의 공고를 `가져감`으로 표시한다. 이미 가져간 공고를 다시 요청해도 같은 결과다. */

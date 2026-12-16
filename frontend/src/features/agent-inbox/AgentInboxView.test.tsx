@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as service from '../../services/agentInbox'
-import type { AgentJobPosting } from '../../types/agentInbox'
+import type { AgentJobPosting, AgentPostingListItem } from '../../types/agentInbox'
 import { AgentInboxView } from './AgentInboxView'
 
 vi.mock('../../services/agentInbox', () => ({
@@ -16,18 +16,34 @@ vi.mock('../../services/agentInbox', () => ({
 
 const mocked = vi.mocked(service)
 
-function posting(overrides: Partial<AgentJobPosting> = {}): AgentJobPosting {
+function listItem(overrides: Partial<AgentPostingListItem> = {}): AgentPostingListItem {
   return {
     id: 'posting-1',
     agentName: '피클',
     title: '백엔드 신입 개발자',
     companyName: 'JDSnack',
     sourceUrl: 'https://example.com/jobs/1',
+    career: null,
     deadline: '2026-12-31',
-    description: 'Spring Boot 기반 API 개발',
+    deadlineDate: '2026-12-31',
     status: 'NEW',
     createdAt: '2026-12-14T10:00:00Z',
     importedAt: null,
+    ...overrides,
+  }
+}
+
+function posting(overrides: Partial<AgentJobPosting> = {}): AgentJobPosting {
+  return {
+    ...listItem(),
+    location: null,
+    employmentType: null,
+    duties: [],
+    requirements: [],
+    preferred: [],
+    techStack: [],
+    description: 'Spring Boot 기반 API 개발',
+    hasStructuredDetails: false,
     ...overrides,
   }
 }
@@ -61,8 +77,8 @@ afterEach(() => {
 describe('AgentInboxView', () => {
   it('받은 공고를 최신 목록으로 보여 주고 새 공고와 가져간 공고를 구분한다', async () => {
     mocked.listAgentPostings.mockResolvedValue([
-      posting(),
-      posting({ id: 'posting-2', title: '지난주에 가져온 공고', status: 'IMPORTED', importedAt: '2026-12-14T12:00:00Z' }),
+      listItem(),
+      listItem({ id: 'posting-2', title: '지난주에 가져온 공고', status: 'IMPORTED', importedAt: '2026-12-14T12:00:00Z' }),
     ])
     renderView()
 
@@ -79,7 +95,7 @@ describe('AgentInboxView', () => {
   it('가져와서 분석하기를 누르면 가져감으로 표시하고 분석 입력으로 넘긴다', async () => {
     const user = userEvent.setup()
     const onUsePosting = vi.fn()
-    mocked.listAgentPostings.mockResolvedValue([posting()])
+    mocked.listAgentPostings.mockResolvedValue([listItem()])
     renderView(onUsePosting)
 
     await screen.findByRole('heading', { name: '백엔드 신입 개발자' })
@@ -95,7 +111,7 @@ describe('AgentInboxView', () => {
   it('삭제는 확인을 받은 뒤에만 목록에서 지운다', async () => {
     const user = userEvent.setup()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    mocked.listAgentPostings.mockResolvedValue([posting()])
+    mocked.listAgentPostings.mockResolvedValue([listItem()])
     renderView()
 
     await screen.findByRole('heading', { name: '백엔드 신입 개발자' })

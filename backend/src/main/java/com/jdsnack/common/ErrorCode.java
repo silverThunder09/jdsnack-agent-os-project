@@ -163,6 +163,10 @@ public enum ErrorCode {
             HttpStatus.NOT_FOUND,
             "요청한 공고를 추천함에서 찾을 수 없습니다."
     ),
+    INVALID_AGENT_INBOX_QUERY(
+            HttpStatus.BAD_REQUEST,
+            "추천함 목록 조건을 확인해주세요. 상태·검색어·페이지 크기·커서 값이 올바르지 않습니다."
+    ),
     ADMIN_FORBIDDEN(
             HttpStatus.FORBIDDEN,
             "관리자 권한이 필요합니다."
