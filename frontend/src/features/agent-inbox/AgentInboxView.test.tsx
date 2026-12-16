@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as service from '../../services/agentInbox'
@@ -65,6 +65,18 @@ const noKey = { hasKey: false, prefix: null, createdAt: null, lastUsedAt: null }
 
 function renderView(onUsePosting = vi.fn()) {
   return render(<AgentInboxView onUsePosting={onUsePosting} />)
+}
+
+/** 연결 알약을 눌러 팝업을 열고 키를 재발급해 원문이 보이는 상태로 만든다. */
+async function openAndRevealKey(user: ReturnType<typeof userEvent.setup>) {
+  mocked.getAgentInboxKey.mockResolvedValue({
+    hasKey: true, prefix: 'jds_abcdefg', createdAt: '2026-12-15T01:00:00Z', lastUsedAt: null,
+  })
+  renderView()
+  await user.click(await screen.findByRole('button', { name: '에이전트 연결됨' }))
+  const dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
+  await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
+  expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
 }
 
 beforeEach(() => {
@@ -160,6 +172,28 @@ describe('AgentInboxView', () => {
     expect(screen.getByRole('button', { name: /첫 페이지 공고/ })).toBeInTheDocument()
     expect(mocked.fetchAgentPostings).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'cursor-1' }))
     expect(screen.queryByRole('button', { name: '이전 공고 더 보기' })).not.toBeInTheDocument()
+  })
+
+  it('AC-10 / TC-13 더 보기 응답을 기다리는 사이 탭을 바꿔도 더 보기가 다시 열린다', async () => {
+    const user = userEvent.setup()
+    let resolveMore: (value: AgentPostingPage) => void = () => {}
+    mocked.fetchAgentPostings
+      .mockResolvedValueOnce(page({ items: [item({ id: 'first', title: '첫 페이지 공고' })], nextCursor: 'cursor-1' }))
+      .mockReturnValueOnce(new Promise<AgentPostingPage>((resolve) => { resolveMore = resolve }))
+      .mockResolvedValue(page({ items: [item({ id: 'filtered', title: '새 공고 탭 공고' })], nextCursor: 'cursor-2' }))
+    renderView()
+
+    await user.click(await screen.findByRole('button', { name: '이전 공고 더 보기' }))
+    expect(await screen.findByRole('button', { name: '불러오는 중...' })).toBeDisabled()
+
+    // 더 보기 응답을 기다리는 중에 탭을 바꾸면 그 응답은 버려진다. 그때 잠금까지 남으면 더 보기를 못 쓴다.
+    await user.click(screen.getByRole('button', { name: '새 공고 70' }))
+    await screen.findByRole('button', { name: /새 공고 탭 공고/ })
+
+    resolveMore(page({ items: [item({ id: 'second', title: '둘째 페이지 공고' })], nextCursor: null }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '이전 공고 더 보기' })).toBeEnabled())
+    expect(screen.queryByRole('button', { name: /둘째 페이지 공고/ })).not.toBeInTheDocument()
   })
 
   it('AC-11 / TC-14 선택 모드에서 고른 공고를 분석함으로 옮기고 지운다', async () => {
@@ -290,6 +324,38 @@ describe('AgentInboxView', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(pill).toHaveFocus()
+  })
+
+  it('AC-13 / TC-17 팝업을 ✕·Esc·바깥 클릭으로 닫아도 발급한 키 원문은 남지 않는다', async () => {
+    const user = userEvent.setup()
+    await openAndRevealKey(user)
+
+    // ✕
+    await user.click(screen.getByRole('button', { name: '연결 관리 닫기' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: '에이전트 연결됨' }))
+    let dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
+    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
+
+    // Esc
+    await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
+    expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: '에이전트 연결됨' }))
+    dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
+    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
+
+    // 바깥(오버레이) 클릭
+    await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
+    expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
+    const overlay = document.querySelector('.inbox-connect-overlay')
+    expect(overlay).not.toBeNull()
+    fireEvent.click(overlay as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.click(screen.getByRole('button', { name: '에이전트 연결됨' }))
+    dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
+    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
   })
 
   it('TC-12 목록을 불러오지 못하면 알림 문구를 보여 주고 화면은 유지한다', async () => {

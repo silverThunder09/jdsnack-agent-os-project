@@ -126,7 +126,10 @@ export function useAgentInbox() {
       if (current !== requestId.current) return
       setError(messageOf(loadError, '다음 공고를 불러오지 못했습니다.'))
     } finally {
-      if (current === requestId.current) setIsLoadingMore(false)
+      // 응답이 필터·검색 변경으로 버려진 경우(current 불일치)에도 이 요청의 잠금은 풀어야 한다.
+      // 잠금을 세대 조건 안에서만 풀면 `isLoadingMore`가 true로 남아 더 보기가 영영 잠긴다.
+      // 한 번에 하나만 돌므로(첫 줄 가드) 늦게 끝난 이 요청이 다른 요청의 잠금을 풀 일은 없다.
+      setIsLoadingMore(false)
     }
   }, [isLoadingMore, nextCursor, search, statusFilter])
 

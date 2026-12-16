@@ -56,8 +56,13 @@ export function AgentInboxView({ onUsePosting }: AgentInboxViewProps) {
     setConnectOpen(true)
   }
 
+  /**
+   * 팝업을 닫는다. 닫기 경로(✕·Esc·바깥 클릭·연결 알약)가 모두 이 함수를 지나므로, 여기서 발급한 키
+   * 원문도 함께 지운다. 화면에 남겨 두면 자리를 비운 사이 다시 열어 키를 볼 수 있다.
+   */
   function closeConnect() {
     setConnectOpen(false)
+    inbox.dismissKey()
     connectTrigger.current?.focus()
   }
 
