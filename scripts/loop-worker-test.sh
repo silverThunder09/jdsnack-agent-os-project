@@ -220,6 +220,19 @@ status_of 30 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'rep
 grep -q 'issue_title=리뷰 반려: codex/current-T1' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair title must reach executor'
 grep -q '"status":"dispatch_repair"' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair decision must reach executor'
 
+# 2b-ci. issue-508 TC-01: a required CI failure rejection is repaired on the same
+#        branch through the existing repair path and links the same PR.
+ci_repair_payload='{"version":1,"kind":"repair","key":"repair:31","decision":{"status":"dispatch_repair","issue_number":"31","branch":"codex/current-T1"}}'
+ci_rejection_body='<!-- jdsnack-ci-rejection pr=7 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->\n- 반려 사유: 필수 CI 실패'
+set_state "{\"issues\":[{\"number\":31,\"title\":\"리뷰 반려: codex/current-T1\",\"body\":\"$ci_rejection_body\",\"labels\":[\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
+ \"comments\":[{\"id\":1,\"issue\":31,\"body\":\"$(marker "$ci_repair_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}],
+ \"pulls\":[{\"number\":7,\"head\":\"codex/current-T1\",\"state\":\"open\",\"html_url\":\"https://github.com/fixture/repo/pull/7\"}]}"
+run_worker
+[ "$(labels_of 31)" = '["loop:done"]' ] || fail "CI repair labels: $(labels_of 31)"
+[ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'CI repair must not open a second PR'
+status_of 31 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'CI repair status must link the PR for the next CI rejection'
+grep -q '"branch":"codex/current-T1"' "$JDSNACK_LOOP_HOME"/logs/item-31-*.log || fail 'CI repair must run on the PR branch'
+
 # 2c. A log with non-UTF-8 bytes still finds the published branch.
 set_state "{\"issues\":[$(ticket_issue 130 '["loop:queued"]')],$branch_commits}"
 EXECUTOR_MODE=binary_log run_worker

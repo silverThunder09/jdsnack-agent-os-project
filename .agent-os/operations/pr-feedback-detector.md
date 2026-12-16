@@ -45,7 +45,21 @@ CI 실패는 base 브랜치 보호 규칙의 required status check와 일치하�
 | 20 | `needs_human` | `gh` 인증·저장소·GitHub 조회 실패 |
 | 2 | 해당 없음 | 인자가 잘못되어 실행하지 못함 |
 
-`actionable` 결과에는 `event_type`, `event_key`, `branch`, `pr`, `issue`, `failed_checks`, `prompt`를 포함합니다. 감지 결과가 `diff_over_limit`이면 현재 base 기준으로 브랜치를 재정렬하고 관심사별 PR을 분리해야 합니다.
+`actionable` 결과에는 `event_type`, `event_key`, `branch`, `pr`, `issue`, `failed_checks`, `prompt`, `ci`를 포함합니다. 감지 결과가 `diff_over_limit`이면 현재 base 기준으로 브랜치를 재정렬하고 관심사별 PR을 분리해야 합니다.
+
+- `failed_checks[].category`는 `failure`(`FAILURE`·`ERROR`), `transient`(`CANCELLED`·`TIMED_OUT`·`STARTUP_FAILURE`), `action_required`, `review`(모델 리뷰 check, 기본 이름 `review`, `JDSNACK_REVIEW_CHECK_NAMES`로 변경) 중 하나입니다. `completedAt`, `workflowName`, `detailsUrl`도 함께 남깁니다.
+- `ci`는 `no_action` 결과에도 들어가며 `{pr_number, head_sha, required_passed}`입니다. `required_passed`는 리뷰 check를 뺀 필수 check가 현재 head에서 모두 `SUCCESS`·`NEUTRAL`·`SKIPPED`일 때만 `true`입니다. 진행 중이거나 보고되지 않은 check가 있으면 `false`입니다.
+
+## 필수 CI 실패 반려
+
+[issue-508 Spec](../specs/issue-508/api-spec.md)의 T1 경로입니다. `workflow_run` 완료 이벤트에서 감지 결과가 `ci_failed`이면 워크플로가 `scripts/file-review-rejection.sh --ci-event`를 runner 소유자 `gh` 로그인으로 실행합니다. 리뷰 반려와 같은 작성자이므로 디스패처가 신뢰하고, 이슈 생성 이벤트가 디스패처를 깨웁니다.
+
+- 대상: 이 저장소에서 실행된 CI, 열린 같은 저장소 PR, `codex/*` 브랜치, `claude-fallback` 라벨 없음, 이벤트·실행·PR의 head SHA 일치, 실행의 PR 번호 일치입니다. 루프 배정은 신뢰된 작성자가 남긴 워커 상태 댓글(`- PR: <PR URL>`)이 있는 작업 항목의 디스패처 marker가 같은 브랜치를 가리킬 때만 인정합니다. 브랜치 이름·PR 본문·일반 댓글은 근거가 아닙니다.
+- 일반 실패(`failure`)가 하나도 없으면 게시하지 않고 `deferred`로 끝납니다. 일시적 실패 재실행은 T2에서 다룹니다.
+- 본문 첫 줄에 `<!-- jdsnack-ci-rejection pr=<N> head=<SHA> -->` 기록을 남기고 PR 링크, 전체 head SHA, 실패한 필수 check, 실행 링크, 실패 job·step·명령, 민감값을 지운 핵심 로그 최대 20줄, assertion 보존 지침을 표시합니다. 집계 check(`PR CI Gate`)는 같은 실행의 실패 job을 근거로 연결합니다. 조회하지 못한 항목은 실행 링크와 함께 조회할 수 없다고 적습니다.
+- 같은 브랜치의 처리는 runner 호스트의 브랜치 잠금으로 직렬화합니다. 신뢰된 작성자의 열린·닫힌 반려 이슈 본문과 댓글 첫 줄 기록을 페이지 끝까지 읽어 같은 PR·head가 이미 있으면 다시 게시하지 않습니다. 열린 반려 이슈가 있으면 댓글로 갱신합니다. 게시 응답을 잃으면 기록을 다시 읽은 뒤 한 번만 재시도하고, 게시 직전에 PR head를 다시 확인합니다.
+- 마지막 `jdsnack-ci-pass` 기록 이후 서로 다른 head의 CI 반려가 `JDSNACK_MAX_CI_REPAIRS`(기본 3)에 도달하면 다음 실패는 새 반려 없이 `jdsnack-ci-stop` 기록을 남깁니다. 열린 반려 이슈에는 `needs-human` 라벨을 붙여 디스패처 배정을 막고, [Needs-human 알림](needs-human-alerts.md)을 한 번 보냅니다. 같은 구간의 후속 이벤트는 기존 기록을 사용합니다.
+- 감지 결과의 `ci.required_passed`가 `true`이면 `--ci-pass`가 현재 head를 확인한 뒤 진행 중인 CI 반려 구간이 있을 때만 `jdsnack-ci-pass` 기록을 남겨 연속 횟수를 0으로 되돌립니다. 리뷰 반려와 중복 이벤트는 횟수에 들어가지 않습니다.
 
 ## 운영 경계
 

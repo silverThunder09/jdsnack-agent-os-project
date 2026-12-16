@@ -140,3 +140,40 @@ jobs:
               exit "$detector_code"
               ;;
           esac
+
+          # Required CI failure on the current head of a loop PR -> the same
+          # "리뷰 반려: <branch>" issue the dispatcher already repairs (issue-508).
+          # Only completed CI runs of this repository count; fork runs never file.
+          if [ "$GITHUB_EVENT_NAME" != "workflow_run" ] || [ "$detector_code" = 20 ]; then
+            exit 0
+          fi
+          run_head_repo="$(jq -r '.workflow_run.head_repository.full_name // ""' "$GITHUB_EVENT_PATH")"
+          run_head_sha="$(jq -r '.workflow_run.head_sha // ""' "$GITHUB_EVENT_PATH")"
+          run_pr_numbers="$(jq -r '[.workflow_run.pull_requests[]?.number] | map(tostring) | join(",")' "$GITHUB_EVENT_PATH")"
+          if [ "$run_head_repo" != "$GITHUB_REPOSITORY" ]; then
+            echo "CI run is not from this repository; no CI rejection."
+            exit 0
+          fi
+          event_type="$(printf '%s' "$event" | jq -r '.event_type // ""')"
+          ci_passed="$(printf '%s' "$event" | jq -r '.ci.required_passed // false')"
+          ci_result=""
+          # The rejection issue is written with the runner's own gh login, like
+          # the review rejection, so the dispatcher trusts it and its creation
+          # event starts the dispatcher (GITHUB_TOKEN events do not).
+          if [ "$detector_code" = 10 ] && [ "$event_type" = "ci_failed" ]; then
+            ci_event_file="$(mktemp)"
+            printf '%s' "$event" > "$ci_event_file"
+            ci_result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \
+              --ci-event "$ci_event_file" --run-head-sha "$run_head_sha" \
+              --run-head-repo "$run_head_repo" --run-pr-numbers "$run_pr_numbers")"
+            rm -f "$ci_event_file"
+          elif [ "$ci_passed" = "true" ]; then
+            ci_result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \
+              --ci-pass --pr "$(printf '%s' "$event" | jq -r '.ci.pr_number // ""')" \
+              --head-sha "$(printf '%s' "$event" | jq -r '.ci.head_sha // ""')" \
+              --run-head-sha "$run_head_sha" --run-head-repo "$run_head_repo")"
+          fi
+          if [ -n "$ci_result" ]; then
+            printf '%s\n' "$ci_result"
+            printf '\n### CI rejection\n\n```json\n%s\n```\n' "$ci_result" >> "$GITHUB_STEP_SUMMARY"
+          fi

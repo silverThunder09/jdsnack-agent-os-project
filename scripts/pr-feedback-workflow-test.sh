@@ -138,4 +138,29 @@ assert_eq \
 grep -Fq 'cancel-in-progress: false' "$WORKFLOW" \
     || fail 'repair 잡은 cancel-in-progress: false를 유지해야 합니다. 진행 중 작업을 취소하면 Codex 디스패치가 유실될 수 있습니다.'
 
+# issue-508 T1: a required CI failure on the current head of a loop PR is sent
+# to the existing "리뷰 반려" issue path. Only workflow_run events of this
+# repository file, and the issue is written with the runner's own gh login so
+# the dispatcher trusts it (GITHUB_TOKEN-created issues start no workflow).
+grep -Fq -- '- PR CI Router' "$WORKFLOW" || fail 'detector must keep listening to PR CI Router completions'
+grep -Fq -- 'if [ "$GITHUB_EVENT_NAME" != "workflow_run" ] || [ "$detector_code" = 20 ]; then' "$WORKFLOW" \
+    || fail 'CI rejection must run only for completed CI runs and never after needs_human'
+grep -Fq -- '.workflow_run.head_repository.full_name' "$WORKFLOW" \
+    || fail 'CI rejection must read the run head repository'
+grep -Fq -- 'if [ "$run_head_repo" != "$GITHUB_REPOSITORY" ]; then' "$WORKFLOW" \
+    || fail 'fork CI runs must never file a rejection'
+grep -Fq -- 'if [ "$detector_code" = 10 ] && [ "$event_type" = "ci_failed" ]; then' "$WORKFLOW" \
+    || fail 'only ci_failed detector results file a CI rejection'
+grep -Fq -- 'env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh' "$WORKFLOW" \
+    || fail 'CI rejection must use the runner gh login, like the review rejection'
+grep -Fq -- '--ci-event "$ci_event_file" --run-head-sha "$run_head_sha"' "$WORKFLOW" \
+    || fail 'CI rejection must pass the run head SHA for the current-head check'
+grep -Fq -- '--run-head-repo "$run_head_repo" --run-pr-numbers "$run_pr_numbers"' "$WORKFLOW" \
+    || fail 'CI rejection must pass the run repository and PR numbers'
+grep -Fq -- '--ci-pass --pr' "$WORKFLOW" || fail 'a required CI pass must reset the CI rejection streak'
+grep -Fq -- ".ci.required_passed // false" "$WORKFLOW" || fail 'reset must depend on the detector CI summary'
+if grep -Eq -- 'issues: write' "$WORKFLOW"; then
+    fail 'the detector token must stay read-only for issues; filing uses the runner login'
+fi
+
 printf 'PR feedback detector workflow contract passed\n'
