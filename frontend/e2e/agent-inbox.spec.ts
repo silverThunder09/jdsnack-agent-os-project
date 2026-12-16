@@ -146,7 +146,7 @@ test.describe('에이전트 추천함 화면', () => {
     await expect(page.getByRole('region', { name: '공고 상세' })).toBeVisible()
 
     await page.locator('.inbox-row__button').first().click()
-    await expect(page.getByRole('region', { name: '공고 상세' }).getByRole('heading')).toBeVisible()
+    await expect(page.getByRole('region', { name: '공고 상세' }).getByRole('heading', { name: /백엔드 신입 개발자 \d+/ })).toBeVisible()
     await expect(page.getByText('Spring Boot 기반 API 설계·개발')).toBeVisible()
 
     const layout = await page.evaluate(() => {
@@ -172,8 +172,7 @@ test.describe('에이전트 추천함 화면', () => {
     await mockInbox(page)
     await page.goto(INBOX_PATH)
 
-    const firstPageCount = await page.locator('.inbox-row__button').count()
-    expect(firstPageCount).toBe(30)
+    await expect.poll(() => page.locator('.inbox-row__button').count()).toBe(30)
 
     await page.getByRole('button', { name: /이전 공고 더 보기/ }).click()
     await expect.poll(() => page.locator('.inbox-row__button').count()).toBe(60)
@@ -214,7 +213,8 @@ test.describe('에이전트 추천함 화면', () => {
     await page.getByRole('button', { name: '이 공고로 분석하기' }).click()
 
     await expect(page.getByRole('heading', { name: '새 분석' })).toBeVisible()
-    await expect(page.locator('textarea').first()).toHaveValue(/Spring Boot 기반 API 설계·개발/)
+    // 상세 픽스처는 description이 null이라 계약대로 링크 탭에 공고 링크가 채워진다.
+    await expect(page.locator('#jd-url')).toHaveValue(postings[1].sourceUrl)
   })
 
   test('TC-15 모바일은 목록에서 상세로 넘어가고 연결 관리는 시트로 열린다', async ({ page }) => {
