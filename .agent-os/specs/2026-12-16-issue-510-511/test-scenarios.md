@@ -1,6 +1,6 @@
 # 테스트 시나리오
 
-자동 테스트는 백엔드 `backend/src/test/java/com/jdsnack/agentinbox/`(`AgentInboxControllerTest`, `AgentInboxMigrationTest`, `DeadlineParserTest`), 프론트 `frontend/src/features/agent-inbox/`(`AgentInboxView.test.tsx`, `AgentInboxConnectPanel.test.tsx`), `frontend/src/App.agentInbox.test.tsx`, Playwright `frontend/e2e/agent-inbox.spec.ts`에 있습니다.
+자동 테스트는 백엔드 `backend/src/test/java/com/jdsnack/agentinbox/`(`AgentInboxControllerTest`, `AgentInboxMigrationTest`, `DeadlineParserTest`), 프론트 `frontend/src/features/agent-inbox/`(`AgentInboxView.test.tsx`, `AgentInboxConnectPanel.test.tsx`, `agentInboxUtils.test.ts`, `agentInboxStyles.test.ts`), `frontend/src/App.agentInbox.test.tsx`, Playwright `frontend/e2e/agent-inbox.spec.ts`에 있습니다.
 
 | TC | 시나리오 | 기대 결과 |
 |---|---|---|
@@ -27,4 +27,4 @@
 ## 보조 검증
 
 - 로컬 실행: 빌드한 jar를 H2 기본 프로파일과 스모크 세션으로 띄워 키 발급 → 인입(201) → 목록(30건 페이징·요약) → 상세 → 일괄 표시 → 마감 정리 → 삭제를 HTTP로 확인합니다.
-- 화면은 로컬 개발 서버를 1280×800·390×844로 열어 시안 구성(목록+상세, 하단 고정 버튼, 연결 팝업)을 눈으로 확인하고 화면 캡처를 PR에 첨부합니다.
+- 화면은 `npm run test:e2e`(Playwright)로 1280×800·390×844에서 목록+상세 구성, 목록만 스크롤, 하단 고정 버튼, 연결 시트, 글자 대비·버튼 높이를 확인합니다. 이 작업 환경은 브라우저 내려받기가 차단돼 이 실행은 남기지 못했고, 그 밖의 게이트(단위 테스트·lint·build)와 CSS 대비·높이 정적 검사로 대체했습니다.

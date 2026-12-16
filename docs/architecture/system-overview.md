@@ -18,7 +18,7 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 - 독립 ATS 미리보기는 서버의 결정론적 서비스에서 계산한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
-- AI 에이전트(피클 등)는 사용자별 연결 키(`X-Agent-Key`)로 `/api/agent-inbox/postings`에 공고를 보내고, 로그인 사용자는 추천함에서 목록(30건씩)·상세·가져오기·여러 건 정리를 합니다. 인입 링크는 저장만 하고 서버가 열지 않는다
+- AI 에이전트(피클 등)는 사용자별 연결 키(`X-Agent-Key`)로 `/api/agent-inbox/postings`에 공고를 보내고, 로그인 사용자는 추천함에서 목록(30건씩 나눠 읽기)·상세·가져오기·여러 건 정리를 합니다. 인입 링크는 저장만 하고 서버가 열지 않는다
 
 ## Dependency & data flow
 

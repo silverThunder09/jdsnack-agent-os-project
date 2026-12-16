@@ -22,7 +22,14 @@ function stubFetch(authenticated: boolean) {
       })
     }
     if (url.includes('/api/agent-inbox/postings')) {
-      return mockJsonResponse({ success: true, data: [] })
+      return mockJsonResponse({
+        success: true,
+        data: {
+          items: [],
+          nextCursor: null,
+          summary: { total: 0, newCount: 0, importedCount: 0, expiredCount: 0 },
+        },
+      })
     }
     if (url.includes('/api/agent-inbox/key')) {
       return mockJsonResponse({ success: true, data: { hasKey: false, prefix: null, createdAt: null, lastUsedAt: null } })

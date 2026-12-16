@@ -42,6 +42,11 @@ export interface AgentPostingPage {
   summary: AgentPostingSummary
 }
 
+/** 여러 건 처리 결과. 화면은 이 개수를 알림 문구에 쓰고 목록을 다시 불러온다. */
+export interface AgentPostingBulkResult {
+  affected: number
+}
+
 /** 목록 조회 조건. 값이 없는 항목은 서버가 조건에서 뺀다. */
 export interface AgentPostingQuery {
   status?: AgentPostingStatus
@@ -62,6 +67,13 @@ export interface AgentInboxKeyStatus {
   prefix: string | null
   createdAt: string | null
   lastUsedAt: string | null
+}
+
+export const EMPTY_AGENT_POSTING_SUMMARY: AgentPostingSummary = {
+  total: 0,
+  newCount: 0,
+  importedCount: 0,
+  expiredCount: 0,
 }
 
 export const EMPTY_AGENT_INBOX_KEY_STATUS: AgentInboxKeyStatus = {
