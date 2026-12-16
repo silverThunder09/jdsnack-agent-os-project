@@ -110,7 +110,7 @@ BODY
 declare_scope_exception() {
   local scope=$'## 범위 판단\n\n- 예외 적용 여부: 있음\n- 같은 PR에 포함한 이유: '
   scope+="$1"
-  GH_FIXTURE_BODY="${GH_FIXTURE_BODY/## 범위 판단/$scope}"
+  GH_FIXTURE_BODY="${GH_FIXTURE_BODY/"## 범위 판단"/$scope}"
 }
 
 run_case() {
@@ -322,7 +322,7 @@ assert_mixed_spec_rejected
 
 # Keep the Spec change with a product implementation and its minimal harness fix.
 git -C "$repo" rm -q scripts/loop-worker.sh
-mkdir -p "$repo/backend/src/main/java/example"
+mkdir -p "$repo/backend/src/main/java/example" "$repo/scripts"
 touch "$repo/backend/src/main/java/example/ExampleService.java" "$repo/scripts/docs-harness.sh"
 git -C "$repo" add backend scripts
 harness_title='fix(harness): 제품 코드 변경에 맞춰 문서 검사 수정'
