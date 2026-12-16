@@ -12,9 +12,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -600,11 +602,41 @@ class AgentInboxControllerTest {
     @Test
     void invalidListQueryIsRejected() throws Exception {
         String userId = createUser();
-        for (String query : new String[]{"?status=BOGUS", "?limit=0", "?limit=101", "?limit=abc", "?cursor=not-a-cursor"}) {
+        for (String query : new String[]{
+                "?status=BOGUS",
+                "?limit=0",
+                "?limit=101",
+                "?limit=abc",
+                "?cursor=not-a-cursor",
+                // Base64와 구분자는 맞지만 정렬 키가 시각이 아닌 값. 예전에는 DateTimeParseException이
+                // catch를 빠져나가 500과 오류 로그가 남았다.
+                "?cursor=" + cursorOf("hello|abc"),
+                "?cursor=" + cursorOf("2026-12-01T00:00:00Z|"),
+                "?cursor=" + cursorOf("2026-12-01T00:00:00Z"),
+                "?cursor=" + cursorOf("|posting-1"),
+                "?cursor=" + cursorOf("2026-12-01T00:00:00Z|posting-1").substring(0, 6),
+                "?cursor=" + Base64.getUrlEncoder().withoutPadding().encodeToString("가|".getBytes(StandardCharsets.UTF_8))
+        }) {
             mockMvc.perform(get(POSTINGS_PATH + query).session(session(userId)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("INVALID_AGENT_INBOX_QUERY"));
         }
+    }
+
+    /** AC-07: 커서가 비어 있으면 첫 페이지로 본다(값이 없다는 뜻이므로 400이 아니다). */
+    @Test
+    void blankCursorReadsTheFirstPage() throws Exception {
+        String userId = createUser();
+        postingService.ingest(userId, toRequest(request("커서 없음", "https://example.com/jobs/blank-cursor")));
+
+        mockMvc.perform(get(POSTINGS_PATH + "?cursor=").session(session(userId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.nextCursor").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    private static String cursorOf(String raw) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     /** AC-08 / TC-08: 상세 항목도 항목 수·길이 상한을 넘으면 인입을 거절한다. */

@@ -4,6 +4,7 @@ import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Base64;
 
@@ -36,7 +37,10 @@ public record AgentPostingCursor(Instant createdAt, String postingId) {
                     Instant.parse(raw.substring(0, separator)),
                     raw.substring(separator + 1)
             );
-        } catch (IllegalArgumentException exception) {
+        } catch (IllegalArgumentException | DateTimeException exception) {
+            // Base64 디코드 실패(IllegalArgumentException)와 정렬 키가 시각이 아닌 값
+            // (DateTimeParseException, DateTimeException 계열이라 IllegalArgumentException이 아니다)을
+            // 같은 계약 코드로 돌려준다. 여기서 빠져나가면 500으로 응답하고 오류 로그가 남는다.
             throw new ApiException(ErrorCode.INVALID_AGENT_INBOX_QUERY);
         }
     }
