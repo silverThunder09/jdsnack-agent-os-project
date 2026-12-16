@@ -7,6 +7,8 @@ import signal
 import time
 
 POLL_MODES = {"--loop", "--loop-bootstrap", "--loop-internal"}
+POLL_COPIES = {"loop-runner.sh", "loop-bootstrap.sh"}
+WORKER_SCRIPTS = POLL_COPIES | {"loop-worker.sh"}
 
 
 def polls(arguments):
@@ -20,6 +22,21 @@ def polls(arguments):
     return mode in POLL_MODES
 
 
+def is_jdsnack_worker(script):
+    try:
+        if not script.is_file():
+            return False
+        with script.open("rb") as source:
+            header = source.read(8192)
+    except OSError:
+        return False
+    # These declarations are also present in legacy bootstrap and runner copies.
+    return (
+        b'\nLOOP_HOME="${JDSNACK_LOOP_HOME:-' in header
+        and b'\nREPO="${JDSNACK_LOOP_REPO:-' in header
+    )
+
+
 def workers():
     for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
         try:
@@ -29,10 +46,15 @@ def workers():
         if len(args) < 2 or Path(args[0]).name not in {"bash", "sh"}:
             continue
         script = Path(args[1])
-        if script.name in {"loop-runner.sh", "loop-bootstrap.sh"}:
-            yield int(cmdline.parent.name), script, True
-        elif script.name == "loop-worker.sh":
-            yield int(cmdline.parent.name), script, polls(args[2:])
+        if script.name not in WORKER_SCRIPTS:
+            continue
+        process = cmdline.parent
+        if script.is_absolute():
+            source = process / "root" / script.relative_to(script.anchor)
+        else:
+            source = process / "cwd" / script
+        if is_jdsnack_worker(source):
+            yield int(process.name), script, script.name in POLL_COPIES or polls(args[2:])
 
 
 def drain():

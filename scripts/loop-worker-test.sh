@@ -645,29 +645,48 @@ wait "$claim_cycle"
 [ "$(wc -l < "$BARRIER/214.started")" -eq 5 ] || fail 'one queued snapshot must lead to exactly one executor call'
 [ "$(labels_of 214)" = '["loop:done"]' ] || fail 'the winning worker must finish the contested item'
 
-# AC-535-01 / TC-535-01: simulate an old poller and an unrelated-home poller.
+# AC-535-01 / TC-535-01: drain JDSnack workers across homes and leave other projects alone.
 # Draining keeps the legacy poller paused until its already active cycle exits.
 old_install="$TEST_ROOT/old install"
 other_install="$TEST_ROOT/other install"
-mkdir -p "$old_install" "$other_install"
-cat > "$old_install/loop-runner.sh" <<'SH'
-#!/usr/bin/env bash
+foreign_install="$TEST_ROOT/other project"
+mkdir -p "$old_install" "$other_install" "$foreign_install"
+write_drain_worker() {
+  {
+    printf '#!/usr/bin/env bash\n'
+    sed -n '/^LOOP_HOME=.*JDSNACK_LOOP_HOME/p; /^REPO=.*JDSNACK_LOOP_REPO/p' "$ROOT_DIR/scripts/loop-worker.sh"
+    cat
+  } > "$1"
+}
+write_drain_worker "$old_install/loop-runner.sh" <<'SH'
 bash "${0%/*}/loop-worker.sh" --once
 touch "$BARRIER/poller-admitted-again"
 sleep 30
 SH
-cat > "$old_install/loop-worker.sh" <<'SH'
-#!/usr/bin/env bash
+write_drain_worker "$old_install/loop-worker.sh" <<'SH'
 touch "$BARRIER/drain-cycle.ready"
 until [ -f "$BARRIER/drain-cycle.release" ]; do sleep 0.1; done
 printf 'finished\n' > "${0%/*}/retained-copy"
 SH
-cat > "$other_install/loop-worker.sh" <<'SH'
-#!/usr/bin/env bash
+write_drain_worker "$other_install/loop-worker.sh" <<'SH'
 touch "$BARRIER/drain-other.ready"
 while :; do sleep 0.1; done
 SH
-timeout 30 bash "$old_install/loop-runner.sh" --loop-internal &
+cat > "$foreign_install/loop-worker.sh" <<'SH'
+#!/usr/bin/env bash
+touch "$BARRIER/drain-foreign-${0##*/}.$1.ready"
+until [ -f "$BARRIER/drain-foreign.release" ]; do sleep 0.1; done
+SH
+cp "$foreign_install/loop-worker.sh" "$foreign_install/loop-runner.sh"
+cp "$foreign_install/loop-worker.sh" "$foreign_install/loop-bootstrap.sh"
+foreign_pids=()
+for entry in 'loop-runner.sh --loop-internal' 'loop-bootstrap.sh --loop-bootstrap' 'loop-worker.sh --loop' 'loop-worker.sh --once'; do
+  read -r script mode <<< "$entry"
+  timeout 30 bash "$foreign_install/$script" "$mode" &
+  foreign_pids+=("$!")
+  wait_for test -f "$BARRIER/drain-foreign-$script.$mode.ready"
+done
+(cd "$old_install" && exec timeout 30 bash ./loop-runner.sh --loop-internal) &
 old_poll=$!
 timeout 30 bash "$other_install/loop-worker.sh" --repo "$REPO" --loop &
 other_poll=$!
@@ -687,6 +706,10 @@ wait "$other_poll" || other_poll_exit=$?
 [ "$other_poll_exit" -eq 143 ] || fail 'other-home poller must stop'
 [ "$(cat "$old_install/retained-copy")" = finished ] || fail 'active work must finish and its copy must remain'
 [ ! -e "$BARRIER/poller-admitted-again" ] || fail 'the old poller must not start another cycle'
+touch "$BARRIER/drain-foreign.release"
+for pid in "${foreign_pids[@]}"; do
+  wait "$pid" || fail 'other projects with identical script names and modes must keep running'
+done
 
 printf 'Loop worker tests passed\n'
 
