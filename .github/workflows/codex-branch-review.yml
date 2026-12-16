@@ -48,6 +48,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    env:
+      # 리뷰 중 `./gradlew test`가 러너 호스트의 운영 Neon 주소를 상속해
+      # PostgresMigrationTest를 켜지 않도록 빈 값으로 덮는다(#556).
+      JDSNACK_DB_URL: ''
+      JDSNACK_DB_USERNAME: ''
+      JDSNACK_DB_PASSWORD: ''
     outputs:
       pr_number: ${{ steps.resolve.outputs.pr_number }}
       base_sha: ${{ steps.resolve.outputs.base_sha }}
@@ -431,6 +437,11 @@ jobs:
     env:
       REVIEW_BASE_SHA: ${{ needs.run_review.outputs.base_sha }}
       REVIEW_HEAD_SHA: ${{ needs.run_review.outputs.head_sha }}
+      # 러너 호스트의 운영 DB 주소를 상속하지 않는다. e2e 백엔드는
+      # vars.JDSNACK_REAL_E2E_ENV_FILE(테스트용 DB)만 읽는다(#556).
+      JDSNACK_DB_URL: ''
+      JDSNACK_DB_USERNAME: ''
+      JDSNACK_DB_PASSWORD: ''
     steps:
       - name: Check out trusted e2e base
         uses: actions/checkout@v4
