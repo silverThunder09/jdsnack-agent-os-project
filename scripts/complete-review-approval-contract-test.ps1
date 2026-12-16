@@ -34,6 +34,41 @@ if ($null -eq $nativeCommandFunctionAst) {
 }
 
 $approvalSource = Get-Content -LiteralPath $sourcePath -Raw
+$assertCurrentTargetAst = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Assert-ReviewedPullRequestIsCurrent'
+    }, $true)
+if ($null -eq $assertCurrentTargetAst) {
+    throw 'TC-04: The approval gate must recheck the reviewed SHA.'
+}
+& {
+    # TC-04: the approval gate must reject a SHA change after a reused PASS.
+    . ([scriptblock]::Create($assertCurrentTargetAst.Extent.Text))
+    $Repository = 'owner/jdsnack'
+    $BaseSha = 'a' * 40
+    $HeadSha = 'b' * 40
+    $current = @{
+        state = 'open'
+        base = @{ repo = @{ full_name = $Repository }; sha = $BaseSha }
+        head = @{ repo = @{ full_name = $Repository }; sha = $HeadSha }
+    }
+    function Get-CurrentPullRequest { return $current }
+    function Stop-NeedsHuman { param([string]$Reason) throw $Reason }
+    $null = Assert-ReviewedPullRequestIsCurrent
+    foreach ($ref in @('base', 'head')) {
+        $reviewedSha = $current[$ref].sha
+        $current[$ref].sha = 'c' * 40
+        $rejected = $false
+        try { $null = Assert-ReviewedPullRequestIsCurrent }
+        catch {
+            if ($_.Exception.Message -notlike '*changed after the review*') { throw }
+            $rejected = $true
+        }
+        if (-not $rejected) { throw "TC-04: Approval accepted an outdated $ref SHA." }
+        $current[$ref].sha = $reviewedSha
+    }
+}
 $humanApprovalOffset = $approvalSource.IndexOf('$approvalSummary = Get-HumanApprovalSummary')
 $minimumApprovalOffset = $approvalSource.IndexOf('Assert-MinimumHumanApprovalCount `')
 if ($humanApprovalOffset -lt 0 -or $minimumApprovalOffset -lt 0 -or

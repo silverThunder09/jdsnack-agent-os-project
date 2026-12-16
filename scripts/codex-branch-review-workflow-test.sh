@@ -56,6 +56,8 @@ test_contract_failure_aggregation() {
 
 test_contract_failure_aggregation
 
+pwsh -NoProfile -File "$ROOT_DIR/scripts/reuse-pr-review-test.ps1" -Workspace "$ROOT_DIR"
+
 assert_contains() {
     assert_file_contains "$WORKFLOW" "$1" 'Codex branch review workflow contract is missing'
 }

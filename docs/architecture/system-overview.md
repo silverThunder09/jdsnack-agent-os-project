@@ -84,8 +84,12 @@ flowchart LR
   Branch --> PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
   PlanSync --> PrContract
   SpecPR --> PrContract
-  PrContract --> Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
-  Review -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
+  PrContract --> Reuse["직전 PASS 출처·clean merge·patch ID·현재 CI 확인"]
+  Reuse -->|조건 충족| Check["현재 head에 review check 게시"]
+  Reuse -->|전체 리뷰| Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
+  Reuse -->|base 충돌| Human
+  Review -->|PASS| Check
+  Check -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
   RealUrl -->|pass| Approval["dependent approval job\nrecheck PR SHA + required checks"]
   Approval -->|squash auto-merge| MainPush
   Review -->|"fail / invalid result"| Human["needs-human alert"]
