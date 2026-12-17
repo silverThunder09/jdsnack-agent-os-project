@@ -3,7 +3,6 @@ package com.jdsnack.interview;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
-import com.jdsnack.gemini.ThinkingLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -43,17 +42,22 @@ class GeminiInterviewPreviewProviderTest {
         assertThat(defaults.requestTimeout()).isEqualTo(Duration.ofSeconds(60));
         assertThat(configured.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
         assertThat(configured.requestTimeout()).isEqualTo(Duration.ofSeconds(90));
-        assertThat(configured.thinkingLevel()).isEqualTo(ThinkingLevel.LOW);
+        assertThat(configured.thinkingLevel()).isNull();
     }
 
-    @Test // 이슈 #566: 예상 질문과 답변 피드백 모두 low 추론 수준을 쓴다.
-    void sendsLowThinkingLevelForGemini4Models() throws Exception {
-        GeminiInterviewPreviewProvider gemini4 = new GeminiInterviewPreviewProvider(
+    @Test // 이슈 #566: 추론 수준은 설정에서만 정하고, 없으면 보내지 않는다.
+    void sendsThinkingLevelOnlyWhenConfigured() throws Exception {
+        GeminiInterviewPreviewProvider unset = new GeminiInterviewPreviewProvider(
                 new ObjectMapper(), "key", "gemini-4-hydrogen", 10, 60);
-        assertThat(thinkingLevelOf(gemini4.requestBody("질문 생성 프롬프트"))).isEqualTo("low");
+        assertThat(unset.thinkingLevel()).isNull();
+        assertThat(thinkingLevelOf(unset.requestBody("질문 생성 프롬프트"))).isNull();
+
+        GeminiInterviewPreviewProvider configured = new GeminiInterviewPreviewProvider(
+                new ObjectMapper(), "key", "gemini-4-hydrogen", 10, 60, "low");
+        assertThat(thinkingLevelOf(configured.requestBody("질문 생성 프롬프트"))).isEqualTo("low");
 
         GeminiInterviewPreviewProvider legacy = new GeminiInterviewPreviewProvider(
-                new ObjectMapper(), "key", "gemini-2.5-flash", 10, 60);
+                new ObjectMapper(), "key", "gemini-2.5-flash", 10, 60, "low");
         assertThat(thinkingLevelOf(legacy.requestBody("질문 생성 프롬프트"))).isNull();
     }
 

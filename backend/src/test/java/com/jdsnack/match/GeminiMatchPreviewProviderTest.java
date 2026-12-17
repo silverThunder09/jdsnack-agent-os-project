@@ -7,7 +7,6 @@ import com.jdsnack.aicost.GeminiCallLogFixture;
 import com.jdsnack.analysis.AnalysisExecutionVersion;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
-import com.jdsnack.gemini.ThinkingLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -266,19 +265,21 @@ class GeminiMatchPreviewProviderTest {
         GeminiMatchPreviewProvider configuredProvider = new GeminiMatchPreviewProvider(objectMapper, "test-key", "test-model", 3, 7);
         assertThat(configuredProvider.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
         assertThat(configuredProvider.requestTimeout()).isEqualTo(Duration.ofSeconds(7));
-        assertThat(configuredProvider.thinkingLevel()).isEqualTo(ThinkingLevel.MEDIUM);
+        assertThat(configuredProvider.thinkingLevel()).isNull();
     }
 
-    @Test // 이슈 #566: 기능별 thinkingLevel을 Gemini 3·4 모델에만 보낸다.
+    @Test // 이슈 #566: 기능별 thinkingLevel은 설정에서만 정하고 Gemini 3·4 모델에만 보낸다.
     void sendsTheConfiguredThinkingLevelOnlyWhenTheModelSupportsIt() throws Exception {
         var request = new MatchPreviewRequest(
                 new MatchPreviewRequest.ResumeSource("TEXT", "API를 개발했습니다."), "주요업무\n- API 개발", null);
 
         assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen"), request))
+                .isNull();
+        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen", 10, 90, "medium"), request))
                 .isEqualTo("medium");
         assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen", 10, 90, "xhigh"), request))
                 .isEqualTo("xhigh");
-        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-2.5-flash"), request))
+        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-2.5-flash", 10, 90, "medium"), request))
                 .isNull();
         assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen", 10, 90, ""), request))
                 .isNull();

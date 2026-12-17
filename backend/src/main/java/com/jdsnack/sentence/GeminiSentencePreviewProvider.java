@@ -42,7 +42,7 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
             ObjectMapper objectMapper,
             @Value("${GEMINI_API_KEY:}") String apiKey,
             @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
-            @Value("${jdsnack.gemini.thinking-level.sentence:low}") String thinkingLevel
+            @Value("${jdsnack.gemini.thinking-level.sentence:}") String thinkingLevel
     ) {
         this(
                 objectMapper,
@@ -59,7 +59,7 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
             String apiKey,
             String model
     ) {
-        this(objectMapper, httpClient, apiKey, model, ThinkingLevel.LOW);
+        this(objectMapper, httpClient, apiKey, model, null);
     }
 
     GeminiSentencePreviewProvider(

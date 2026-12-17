@@ -29,6 +29,7 @@ docker compose -f compose.local.yaml up --build
 
 - `JDSNACK_DIAGNOSIS_MODE`(compose 기본 `ai-local`, 백엔드 단독 기본 `stub`): `stub`이면 Gemini를 호출하지 않습니다.
 - `JDSNACK_GEMINI_INTERVIEW_REQUEST_TIMEOUT_SECONDS`(`60`): 모의 면접 Gemini 요청 타임아웃입니다.
+- `JDSNACK_GEMINI_THINKING_LEVEL_MATCH`·`JDSNACK_GEMINI_THINKING_LEVEL_SENTENCE`·`JDSNACK_GEMINI_THINKING_LEVEL_INTERVIEW`(기본값 없음): JD 적합도·문장 첨삭·모의 면접의 Gemini 추론 수준(`low`·`medium`·`high`·`xhigh`)입니다. 코드·기본 설정에 값을 두지 않으며, 비우면 모델 기본값을 씁니다.
 - `JDSNACK_AI_USAGE_DAILY_LIMIT`(`5`): 계정별로 분석과 자기소개서 초안이 공유하는 일일 상한입니다. 서울 자정에 초기화하며, 당일 기존 사용량에도 현재 설정 상한을 적용합니다.
 - `JDSNACK_AI_USAGE_INTERVIEW_DAILY_LIMIT`(`30`): 계정별로 모의 면접 예상 질문 생성과 답변 피드백이 공유하는 일일 상한입니다. 서울 자정에 초기화합니다.
 - `JDSNACK_AI_USAGE_JD_OCR_DAILY_LIMIT`(`10`): 계정별 공고 이미지 OCR 요청의 일일 상한입니다. 한 수집 요청에서 여러 이미지를 읽어도 한 번 사용합니다. 텍스트 수집에는 차감이 없으며 서울 자정에 초기화합니다.

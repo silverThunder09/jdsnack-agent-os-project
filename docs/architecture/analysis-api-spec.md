@@ -10,7 +10,7 @@
 
 ## 추론 수준
 
-Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보내 기능별 추론 깊이를 정합니다. 기본값은 JD 적합도 `medium`, 문장 첨삭 `low`, 면접 질문·답변 피드백 `low`이고, `JDSNACK_GEMINI_THINKING_LEVEL_MATCH`·`JDSNACK_GEMINI_THINKING_LEVEL_SENTENCE`·`JDSNACK_GEMINI_THINKING_LEVEL_INTERVIEW`로 바꿀 수 있습니다. `low`·`medium`·`high`·`xhigh`를 받고 값을 비우면 모델 기본값을 씁니다. Gemini 2.5 이전 모델은 이 파라미터를 오류로 처리하므로 모델 이름이 `gemini-3`·`gemini-4`로 시작할 때만 보냅니다. [Thinking 수준과 모델별 지원 값](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking)
+Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보내 기능별 추론 깊이를 정합니다. 추론 수준은 코드나 기본 설정에 값을 두지 않고 운영·로컬 환경 변수 `JDSNACK_GEMINI_THINKING_LEVEL_MATCH`(JD 적합도)·`JDSNACK_GEMINI_THINKING_LEVEL_SENTENCE`(문장 첨삭)·`JDSNACK_GEMINI_THINKING_LEVEL_INTERVIEW`(면접 질문·답변 피드백)로만 정합니다. `low`·`medium`·`high`·`xhigh`를 받고, 값을 비우거나 모르는 값이면 파라미터를 보내지 않아 모델 기본값으로 동작합니다. Gemini 2.5 이전 모델은 이 파라미터를 오류로 처리하므로 모델 이름이 `gemini-3`·`gemini-4`로 시작할 때만 보냅니다. [Thinking 수준과 모델별 지원 값](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking)
 
 ## 공고 섹션과 기본 조건
 

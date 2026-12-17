@@ -48,13 +48,17 @@ class GeminiSentencePreviewProviderTest {
         assertThat(prompt).contains("original", "improved", "reason", "at most 8 edits", "do not invent");
     }
 
-    @Test // 이슈 #566: 문장 첨삭은 기본적으로 low 추론 수준을 쓴다.
-    void sendsLowThinkingLevelForGemini4Models() throws Exception {
-        var gemini4 = new GeminiSentencePreviewProvider(objectMapper, HttpClient.newHttpClient(), "key", "gemini-4-hydrogen");
-        assertThat(gemini4.thinkingLevel()).isEqualTo(ThinkingLevel.LOW);
-        assertThat(thinkingLevelOf(gemini4.requestBody(validRequest()))).isEqualTo("low");
+    @Test // 이슈 #566: 문장 첨삭의 추론 수준은 설정에서만 정하고, 없으면 보내지 않는다.
+    void sendsThinkingLevelOnlyWhenConfigured() throws Exception {
+        var unset = new GeminiSentencePreviewProvider(objectMapper, HttpClient.newHttpClient(), "key", "gemini-4-hydrogen");
+        assertThat(unset.thinkingLevel()).isNull();
+        assertThat(thinkingLevelOf(unset.requestBody(validRequest()))).isNull();
 
-        var legacy = new GeminiSentencePreviewProvider(objectMapper, HttpClient.newHttpClient(), "key", "gemini-2.5-flash");
+        var configured = new GeminiSentencePreviewProvider(objectMapper, "key", "gemini-4-hydrogen", "low");
+        assertThat(configured.thinkingLevel()).isEqualTo(ThinkingLevel.LOW);
+        assertThat(thinkingLevelOf(configured.requestBody(validRequest()))).isEqualTo("low");
+
+        var legacy = new GeminiSentencePreviewProvider(objectMapper, "key", "gemini-2.5-flash", "low");
         assertThat(thinkingLevelOf(legacy.requestBody(validRequest()))).isNull();
     }
 

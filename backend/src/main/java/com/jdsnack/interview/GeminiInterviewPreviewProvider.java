@@ -61,7 +61,7 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
             @Value("${jdsnack.gemini.connect-timeout-seconds:10}") long connectTimeoutSeconds,
             @Value("${jdsnack.gemini.interview-request-timeout-seconds:60}") long requestTimeoutSeconds,
-            @Value("${jdsnack.gemini.thinking-level.interview:low}") String thinkingLevel
+            @Value("${jdsnack.gemini.thinking-level.interview:}") String thinkingLevel
     ) {
         this(
                 objectMapper,
@@ -82,10 +82,10 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             String model,
             Duration requestTimeout
     ) {
-        this(objectMapper, httpClient, apiKey, model, requestTimeout, ThinkingLevel.LOW);
+        this(objectMapper, httpClient, apiKey, model, requestTimeout, null);
     }
 
-    /** 시간 설정만 바꿔 만들 때. 추론 수준은 기본값(low)을 쓴다. */
+    /** 시간 설정만 바꿔 만들 때. 추론 수준은 설정에서만 정하므로 여기서는 보내지 않는다. */
     public GeminiInterviewPreviewProvider(ObjectMapper objectMapper, String apiKey, String model,
                                           long connectTimeoutSeconds, long requestTimeoutSeconds) {
         this(
@@ -94,7 +94,7 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
                 apiKey,
                 model,
                 Duration.ofSeconds(requestTimeoutSeconds),
-                ThinkingLevel.LOW
+                null
         );
     }
 

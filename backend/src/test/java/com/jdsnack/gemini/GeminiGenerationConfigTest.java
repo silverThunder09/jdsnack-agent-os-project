@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class GeminiGenerationConfigTest {
@@ -47,5 +50,19 @@ class GeminiGenerationConfigTest {
                 .isEqualTo("low");
         assertThat(GeminiGenerationConfig.forModel("gemini-3.6-flash", ThinkingLevel.MINIMAL).thinkingConfig().thinkingLevel())
                 .isEqualTo("minimal");
+    }
+
+    @Test // 이슈 #566: 튜닝한 추론 수준을 번들 설정에 기본값으로 남기지 않는다.
+    void keepsThinkingLevelOutOfBundledConfiguration() throws Exception {
+        String properties;
+        try (InputStream stream = getClass().getResourceAsStream("/application.properties")) {
+            assertThat(stream).isNotNull();
+            properties = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+        }
+
+        assertThat(properties)
+                .contains("jdsnack.gemini.thinking-level.match=${JDSNACK_GEMINI_THINKING_LEVEL_MATCH:}")
+                .contains("jdsnack.gemini.thinking-level.sentence=${JDSNACK_GEMINI_THINKING_LEVEL_SENTENCE:}")
+                .contains("jdsnack.gemini.thinking-level.interview=${JDSNACK_GEMINI_THINKING_LEVEL_INTERVIEW:}");
     }
 }
