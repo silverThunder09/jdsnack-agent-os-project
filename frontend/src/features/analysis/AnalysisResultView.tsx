@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import type { ResultState } from '../../types/diagnosis'
+import type { ResultState, SentenceEdit } from '../../types/diagnosis'
 import { AnalysisProgress } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
 import { CoverLetterSection } from './CoverLetterSection'
@@ -16,7 +16,10 @@ const resultTabs = [
 
 interface AnalysisResultViewProps {
   previewResult: ResultState
-  sentenceResult: ResultState
+  sentenceStatus: 'idle' | 'loading' | 'success' | 'error'
+  sentenceEdits?: SentenceEdit[]
+  sentenceMessage?: string
+  loadSentence: () => Promise<SentenceEdit[]>
   resultRef: RefObject<HTMLElement | null>
   handleExportResult: () => void
   handlePrintResult: () => void
@@ -33,8 +36,9 @@ function SummaryCount({ count }: { count: MatchCount }) {
 }
 
 export function AnalysisResultView({
-  previewResult, sentenceResult, resultRef, handleExportResult, handlePrintResult, handleNewAnalysis,
-  handlePrepareInterview, interviewQuestionCount, analysisProgress, resumeText, analysisLabels,
+  previewResult, sentenceStatus, sentenceEdits, sentenceMessage, loadSentence, resultRef, handleExportResult,
+  handlePrintResult, handleNewAnalysis, handlePrepareInterview, interviewQuestionCount, analysisProgress,
+  resumeText, analysisLabels,
 }: AnalysisResultViewProps) {
   const [activeTab, setActiveTab] = useState(0)
   const [popupBlocked, setPopupBlocked] = useState(false)
@@ -43,7 +47,8 @@ export function AnalysisResultView({
   const stopSentenceTransfer = useRef<(() => void) | null>(null)
   const viewId = useId()
   const match = previewResult.matchPreview
-  const sentence = sentenceResult.sentencePreview
+  const sentence = sentenceStatus === 'success' ? { edits: sentenceEdits ?? [] } : undefined
+  const loadingSentence = sentenceStatus === 'loading'
   const counts = match ? matchResultCounts(match) : undefined
   const warning = match?.experience?.warning
   const pending = analysisProgress.status === 'running'
@@ -55,9 +60,8 @@ export function AnalysisResultView({
   useEffect(() => () => { stopSentenceTransfer.current?.() }, [])
 
   function showSentenceWorkspace() {
-    if (!sentence) return
     stopSentenceTransfer.current?.()
-    stopSentenceTransfer.current = openSentenceWorkspace({ ...analysisLabels, resumeText: resumeText ?? '', edits: sentence.edits })
+    stopSentenceTransfer.current = openSentenceWorkspace(analysisLabels, resumeText ?? '', loadSentence)
     setPopupBlocked(!stopSentenceTransfer.current)
   }
 
@@ -157,19 +161,23 @@ export function AnalysisResultView({
           <section className="result-card result-next" aria-label="다음 할 일">
             <h2>다음 할 일</h2>
             <div className="result-next__primary">
-              {sentence && <>
+              {resumeText && <>
                 <button type="button" className="cta-button" aria-describedby={`${viewId}-sentence-window`}
-                  onClick={showSentenceWorkspace}>문장 첨삭 보기</button>
+                  disabled={loadingSentence} onClick={showSentenceWorkspace}>
+                  {loadingSentence ? '문장 첨삭 준비 중' : '문장 첨삭 보기'}
+                </button>
                 <span id={`${viewId}-sentence-window`} hidden>새 창에서 열립니다.</span>
               </>}
-              {sentence && <p className="result-next__note">새 창에서 이력서와 나란히 열려요 · 고칠 문장 {sentence.edits.length}개</p>}
+              {resumeText && <p className="result-next__note">{sentence
+                ? `새 창에서 이력서와 나란히 열려요 · 고칠 문장 ${sentence.edits.length}개`
+                : '새 창에서 이력서와 나란히 열립니다'}</p>}
               {handlePrepareInterview && !pending && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={handlePrepareInterview}>
                 {interviewQuestionCount === undefined ? '면접 예상 질문' : `면접 예상 질문 ${interviewQuestionCount}개`}
               </button>}
             </div>
             {popupBlocked && <p className="result-error" role="alert">새 창을 열지 못했어요. 팝업을 허용하고 다시 시도해 주세요.</p>}
-            {hasResults && sentenceResult.status === 'error' && <p className="result-error" role="alert">
-              문장 첨삭을 완료하지 못했어요. {sentenceResult.message}
+            {sentenceStatus === 'error' && <p className="result-error" role="alert">
+              문장 첨삭을 불러오지 못했어요. {sentenceMessage}
             </p>}
             <div className="result-actions">
               {hasResults && <>

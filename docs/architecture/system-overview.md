@@ -14,7 +14,7 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
 - Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
-- 새 분석은 요청 중에 JD 적합도와 문장 첨삭을 각각 한 번 실행하고 작업별 결과와 오류를 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
+- 새 분석은 요청 중에 JD 적합도만 실행하고, 문장 첨삭은 사용자가 그 화면을 열 때 `/api/analysis/sentence`로 따로 실행한다. 같은 분석의 연속 요청은 일일 한도를 다시 쓰지 않는다. DB에는 계정 식별자와 일일 사용량을 기록한다.
 - 독립 ATS 미리보기는 서버의 결정론적 서비스에서 계산한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
@@ -29,7 +29,9 @@ flowchart LR
   Backend --> Auth["Google OAuth / session"]
   Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status, READY text length"]
   Backend -->|"/api/analysis"| Bundle["Validate input and reserve ANALYSIS quota"]
-  Bundle --> Analysis["JD match + sentence editing"]
+  Bundle --> Analysis["JD match"]
+  Backend -->|"/api/analysis/sentence"| Sentence["Validate input · reuse ANALYSIS quota for the same analysis"]
+  Sentence --> Analysis
   Backend --> Preview["Independent preview APIs"]
   Preview --> Gemini
   Agent["AI 에이전트 (피클 등)"] -->|"X-Agent-Key: /api/agent-inbox/postings"| AgentInbox["연결 키 검증 → 사용자 추천함 저장"]

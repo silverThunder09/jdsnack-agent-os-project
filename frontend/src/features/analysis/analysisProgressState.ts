@@ -1,6 +1,7 @@
 import type { ApiErrorCode } from '../../types/diagnosis'
 
-export const ANALYSIS_FEATURE_TASK_KEYS = ['match', 'sentence'] as const
+/** 분석 응답이 끝까지 채우는 작업. 문장 첨삭은 사용자가 화면을 열 때 따로 호출한다. */
+export const ANALYSIS_FEATURE_TASK_KEYS = ['match'] as const
 export type AnalysisTaskKey = 'resume' | (typeof ANALYSIS_FEATURE_TASK_KEYS)[number]
 export type AnalysisTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
 export type AnalysisRunStatus = 'idle' | 'running' | 'succeeded' | 'partial-failure' | 'failed'
@@ -22,7 +23,6 @@ export interface AnalysisProgressState {
 export const ANALYSIS_TASK_LABELS: Record<AnalysisTaskKey, string> = {
   resume: '이력서 분석',
   match: 'JD 적합도',
-  sentence: '문장 첨삭',
 }
 
 const TERMINAL_TASK_STATUSES: AnalysisTaskStatus[] = ['succeeded', 'failed', 'skipped']
@@ -52,7 +52,6 @@ export function createAnalysisProgressState(runId: number): AnalysisProgressStat
     tasks: {
       resume: { status: 'pending' },
       match: { status: 'pending' },
-      sentence: { status: 'pending' },
     },
   }
 }

@@ -203,18 +203,32 @@ function SentenceEditor({ resumeText, resumeName, jobTitle, edits }: SentenceWor
 }
 
 export function SentenceWorkspace() {
-  const [data, setData] = useState<SentenceWorkspaceData | null | undefined>(() => window.opener ? undefined : null)
+  const [state, setState] = useState<SentenceWorkspaceState>(() => window.opener
+    ? { status: 'waiting' }
+    : { status: 'error', message: '분석 결과 화면에서 문장 첨삭을 다시 열어 주세요.' })
 
   useEffect(() => {
-    if (window.opener) return receiveSentenceWorkspace(setData)
+    if (!window.opener) return
+    return receiveSentenceWorkspace((data, error) => {
+      setState(data
+        ? { status: 'ready', data }
+        : { status: 'error', message: error ?? '분석 결과 화면에서 문장 첨삭을 다시 열어 주세요.' })
+    })
   }, [])
 
-  if (data) return <SentenceEditor {...data} />
+  if (state.status === 'ready') return <SentenceEditor {...state.data} />
   return <main className="sentence-workspace sentence-workspace--empty">
     <header className="sentence-workspace__header">
       <h1>문장 첨삭</h1>
       <button type="button" className="ghost-button" onClick={() => window.close()}>창 닫기</button>
     </header>
-    <p role="status">{data === undefined ? '문장 첨삭 결과를 불러오는 중이에요.' : '분석 결과 화면에서 문장 첨삭을 다시 열어 주세요.'}</p>
+    <p role="status">{state.status === 'waiting'
+      ? '문장 첨삭 결과를 불러오는 중이에요. 잠시만 기다려 주세요.'
+      : state.message}</p>
   </main>
 }
+
+type SentenceWorkspaceState =
+  | { status: 'waiting' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; data: SentenceWorkspaceData }

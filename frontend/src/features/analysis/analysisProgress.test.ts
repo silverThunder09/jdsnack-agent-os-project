@@ -9,10 +9,10 @@ function completeTask(state: ReturnType<typeof createAnalysisProgressState>, key
 }
 
 describe('analysis progress state', () => {
-  it('starts with resume validation, matching, and sentence edits', () => {
+  it('starts with resume validation and JD matching only', () => {
     const state = createAnalysisProgressState(1)
 
-    expect(Object.keys(state.tasks)).toEqual(['resume', 'match', 'sentence'])
+    expect(Object.keys(state.tasks)).toEqual(['resume', 'match'])
   })
 
   it('stays running until every task is terminal', () => {
@@ -20,27 +20,29 @@ describe('analysis progress state', () => {
     state = updateAnalysisTask(state, 'resume', 'running')
     state = completeTask(state, 'resume')
     state = updateAnalysisTask(state, 'match', 'running')
-    state = completeTask(state, 'match')
-    state = updateAnalysisTask(state, 'sentence', 'running')
 
     expect(state.status).toBe('running')
     expect(state.currentStage).toBe('analyzing')
+
+    state = completeTask(state, 'match')
+
+    expect(state.status).toBe('succeeded')
+    expect(state.currentStage).toBe('terminal')
   })
 
-  it('reports partial failure while preserving successful feature results', () => {
+  it('reports partial failure when the JD match fails', () => {
     let state = createAnalysisProgressState(1)
-    for (const key of ['resume', 'match'] as const) state = completeTask(state, key)
-    state = updateAnalysisTask(state, 'sentence', 'failed', { message: '문장 첨삭 요청이 실패했습니다.' })
+    state = completeTask(state, 'resume')
+    state = updateAnalysisTask(state, 'match', 'failed', { message: 'JD 적합도 요청이 실패했습니다.' })
 
-    expect(state.status).toBe('partial-failure')
-    expect(state.tasks.match?.status).toBe('succeeded')
-    expect(state.tasks.sentence?.message).toBe('문장 첨삭 요청이 실패했습니다.')
+    expect(state.status).toBe('failed')
+    expect(state.tasks.match?.message).toBe('JD 적합도 요청이 실패했습니다.')
   })
 
   it('reports a failed run when resume analysis fails', () => {
     let state = createAnalysisProgressState(1)
     state = updateAnalysisTask(state, 'resume', 'failed', { message: '이력서 분석 실패' })
-    for (const key of ['match', 'sentence'] as const) state = updateAnalysisTask(state, key, 'skipped')
+    state = updateAnalysisTask(state, 'match', 'skipped')
 
     expect(state.status).toBe('failed')
     expect(state.currentStage).toBe('terminal')

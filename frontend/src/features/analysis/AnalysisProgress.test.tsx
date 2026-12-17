@@ -16,13 +16,13 @@ describe('AnalysisProgress', () => {
     expect(screen.getByRole('heading', { name: '이력서와 입력을 확인하고 있습니다' })).toBeInTheDocument()
     expect(screen.getByText('이력서 분석')).toBeInTheDocument()
     expect(screen.getByText('JD 적합도')).toBeInTheDocument()
-    expect(screen.getByText('문장 첨삭')).toBeInTheDocument()
+    expect(screen.queryByText('문장 첨삭')).not.toBeInTheDocument()
     expect(screen.queryByText('ATS 분석')).not.toBeInTheDocument()
   })
 
   it('shows terminal text instead of a fake percentage', () => {
     let state = createAnalysisProgressState(1)
-    for (const key of ['resume', 'match', 'sentence'] as const) state = updateAnalysisTask(state, key, 'succeeded')
+    for (const key of ['resume', 'match'] as const) state = updateAnalysisTask(state, key, 'succeeded')
 
     render(<AnalysisProgress state={state} />)
 

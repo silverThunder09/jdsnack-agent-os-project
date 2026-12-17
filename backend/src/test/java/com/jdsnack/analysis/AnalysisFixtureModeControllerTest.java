@@ -33,7 +33,7 @@ class AnalysisFixtureModeControllerTest {
     private JdbcTemplate jdbc;
 
     @Test
-    void tc08AnalysisReturnsMatchAndSentenceEditsInFixtureMode() throws Exception {
+    void tc08AnalysisReturnsMatchInFixtureModeAndSentenceEditsOnDemand() throws Exception {
         MockHttpSession session = authenticatedSession(createUser(jdbc));
         mockMvc.perform(post("/api/analysis").session(session)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -47,7 +47,12 @@ class AnalysisFixtureModeControllerTest {
                 .andExpect(jsonPath("$.data.match.result.matchedKeywords").isArray())
                 .andExpect(jsonPath("$.data.match.result.partialKeywords").isArray())
                 .andExpect(jsonPath("$.data.match.result.missingKeywords").isArray())
-                .andExpect(jsonPath("$.data.sentence.result.edits.length()").value(2));
+                .andExpect(jsonPath("$.data.sentence").doesNotHaveJsonPath());
+        mockMvc.perform(post("/api/analysis/sentence").session(session)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validRequest()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.edits.length()").value(2));
     }
 
     @Test // AC-07 / TC-10

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SentenceWorkspace } from './SentenceWorkspace'
@@ -38,10 +38,12 @@ afterEach(() => {
 })
 
 describe('W5 문장 첨삭', () => {
-  it('AC-07·13 / TC-07·13 지정한 같은 출처의 새 창에 한 번만 결과를 넘긴다', () => {
+  it('AC-07·13 / TC-07·13 지정한 같은 출처의 새 창에서 준비 신호를 받은 뒤에만 결과를 넘긴다', async () => {
     const popup = fakeWindow()
     vi.spyOn(window, 'open').mockReturnValue(popup)
-    const stop = openSentenceWorkspace(fixture)
+    const load = vi.fn().mockResolvedValue(fixture.edits)
+    const stop = openSentenceWorkspace(
+      { jobTitle: fixture.jobTitle, resumeName: fixture.resumeName }, fixture.resumeText, load)
     expect(stop).not.toBeNull()
     try {
       const ready = 'jdsnack:sentence-ready'
@@ -55,7 +57,26 @@ describe('W5 문장 첨삭', () => {
       popup.location.pathname = SENTENCE_WORKSPACE_PATH
       sendMessage(popup, ready)
       sendMessage(popup, ready)
-      expect(popup.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'jdsnack:sentence-result', data: fixture }, window.location.origin)
+      await waitFor(() => expect(popup.postMessage).toHaveBeenCalledExactlyOnceWith(
+        { type: 'jdsnack:sentence-result', data: fixture }, window.location.origin))
+      expect(load).toHaveBeenCalledTimes(1)
+    } finally {
+      stop?.()
+    }
+  })
+
+  it('AC-07 / TC-07 문장 첨삭을 불러오지 못하면 새 창에 실패 이유를 넘긴다', async () => {
+    const popup = fakeWindow()
+    vi.spyOn(window, 'open').mockReturnValue(popup)
+    const stop = openSentenceWorkspace(
+      { jobTitle: fixture.jobTitle, resumeName: fixture.resumeName },
+      fixture.resumeText,
+      () => Promise.reject(new Error('오늘 분석 한도를 모두 썼어요.')))
+    try {
+      sendMessage(popup, 'jdsnack:sentence-ready')
+      await waitFor(() => expect(popup.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: 'jdsnack:sentence-result', data: null, error: '오늘 분석 한도를 모두 썼어요.',
+      }, window.location.origin))
     } finally {
       stop?.()
     }
@@ -75,8 +96,8 @@ describe('W5 문장 첨삭', () => {
     const message = { type: 'jdsnack:sentence-result', data: fixture }
     sendMessage(fakeWindow(), message)
     sendMessage(opener, message, 'https://other.example')
-    expect(screen.getByRole('status')).toHaveTextContent('결과를 불러오는 중이에요.')
-    act(() => vi.advanceTimersByTime(5_000))
+    expect(screen.getByRole('status')).toHaveTextContent('문장 첨삭 결과를 불러오는 중이에요.')
+    act(() => vi.advanceTimersByTime(120_000))
     sendMessage(opener, message)
     expect(screen.getByRole('status')).toHaveTextContent('분석 결과 화면에서 문장 첨삭을 다시 열어 주세요.')
   })
