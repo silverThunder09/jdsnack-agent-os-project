@@ -22,7 +22,12 @@ public record GeminiGenerationConfig(ThinkingConfig thinkingConfig) {
         if (level == null || model == null || !supportsThinkingLevel(model)) {
             return null;
         }
-        return new GeminiGenerationConfig(new ThinkingConfig(level.apiValue()));
+        // Gemini 4는 minimal을 400으로 거부한다. 다른 모델용 설정이 그대로 들어와도 요청이 실패하지 않도록
+        // 가장 낮은 지원 수준인 low로 내린다.
+        ThinkingLevel effective = level == ThinkingLevel.MINIMAL && model.trim().toLowerCase(java.util.Locale.ROOT).startsWith("gemini-4")
+                ? ThinkingLevel.LOW
+                : level;
+        return new GeminiGenerationConfig(new ThinkingConfig(effective.apiValue()));
     }
 
     /** {@code thinkingLevel}을 받는 모델인지 확인한다. Gemini 3·4 계열만 지원한다. */

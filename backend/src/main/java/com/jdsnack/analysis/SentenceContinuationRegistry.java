@@ -65,11 +65,19 @@ class SentenceContinuationRegistry {
         return entry == null ? null : entry.cached().get();
     }
 
-    /** 만든 결과를 TTL 동안 보관한다. 자격이 만료됐어도 이 요청 자체의 결과는 다시 쓸 수 있게 남긴다. */
+    /** 만든 결과를 TTL 동안 보관한다. 새 분석이 이미 등록됐으면 그 자격을 덮어쓰지 않는다. */
     void cache(String userId, String resumeText, String jdText, SentencePreviewResponse result) {
         prune();
-        entries.put(userId, new Entry(fingerprint(resumeText, jdText), clock.instant().plus(TTL),
-                new AtomicReference<>(result)));
+        String fingerprint = fingerprint(resumeText, jdText);
+        Instant now = clock.instant();
+        Entry current = entries.get(userId);
+        boolean superseded = current != null
+                && now.isBefore(current.expiresAt())
+                && !current.fingerprint().equals(fingerprint);
+        if (superseded) {
+            return;
+        }
+        entries.put(userId, new Entry(fingerprint, now.plus(TTL), new AtomicReference<>(result)));
     }
 
     void clear(String userId) {

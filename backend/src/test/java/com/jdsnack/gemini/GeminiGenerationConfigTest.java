@@ -40,4 +40,12 @@ class GeminiGenerationConfigTest {
         assertThat(ThinkingLevel.from("xhigh")).isEqualTo(ThinkingLevel.XHIGH);
         assertThat(ThinkingLevel.MINIMAL.apiValue()).isEqualTo("minimal");
     }
+
+    @Test
+    void lowersMinimalToLowForGemini4WhichRejectsIt() {
+        assertThat(GeminiGenerationConfig.forModel("gemini-4-hydrogen", ThinkingLevel.MINIMAL).thinkingConfig().thinkingLevel())
+                .isEqualTo("low");
+        assertThat(GeminiGenerationConfig.forModel("gemini-3.6-flash", ThinkingLevel.MINIMAL).thinkingConfig().thinkingLevel())
+                .isEqualTo("minimal");
+    }
 }

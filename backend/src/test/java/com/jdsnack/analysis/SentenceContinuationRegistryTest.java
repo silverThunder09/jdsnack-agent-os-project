@@ -77,6 +77,17 @@ class SentenceContinuationRegistryTest {
     }
 
     @Test
+    void doesNotLetASlowSentenceResultOverwriteTheNextAnalysis() {
+        registry.register("user-1", RESUME, JD);
+        registry.register("user-1", RESUME + " 새 분석", JD);
+
+        registry.cache("user-1", RESUME, JD, new SentencePreviewResponse(List.of()));
+
+        assertThat(registry.hasEntitlement("user-1", RESUME + " 새 분석", JD)).isTrue();
+        assertThat(registry.cachedResult("user-1", RESUME, JD)).isNull();
+    }
+
+    @Test
     void treatsMissingTextAsEmptyInTheFingerprint() {
         assertThat(SentenceContinuationRegistry.fingerprint(null, JD))
                 .isEqualTo(SentenceContinuationRegistry.fingerprint("", JD));
