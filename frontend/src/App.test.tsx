@@ -68,10 +68,13 @@ function analysisPayload(overrides: Partial<AnalysisResult> & { analysisQuality?
     data: {
       resumeText: resumeSourceText,
       match: { result: matchResult(), error: null },
-      sentence: { result: { edits }, error: null },
       ...overrides,
     },
   })
+}
+
+function sentencePayload(sentenceEdits = edits) {
+  return mockJsonResponse({ success: true, data: { edits: sentenceEdits } })
 }
 
 function historyListPayload() {
@@ -115,6 +118,7 @@ async function renderAuthenticatedApp() {
 }
 
 async function openSentenceResult(user: ReturnType<typeof userEvent.setup>, expectedEdits = edits, resumeName?: string) {
+  vi.mocked(globalThis.fetch).mockResolvedValueOnce(sentencePayload(expectedEdits))
   const popup = { location: { pathname: SENTENCE_WORKSPACE_PATH }, postMessage: vi.fn() } as unknown as Window
   const open = vi.spyOn(window, 'open').mockReturnValue(popup)
   await user.click(await screen.findByRole('button', { name: '문장 첨삭 보기' }))
@@ -122,10 +126,14 @@ async function openSentenceResult(user: ReturnType<typeof userEvent.setup>, expe
   window.dispatchEvent(new MessageEvent('message', {
     source: popup, origin: window.location.origin, data: 'jdsnack:sentence-ready',
   }))
-  expect(popup.postMessage).toHaveBeenCalledExactlyOnceWith({
+  await waitFor(() => expect(popup.postMessage).toHaveBeenCalledExactlyOnceWith({
     type: 'jdsnack:sentence-result',
     data: expect.objectContaining({ resumeText: resumeSourceText, edits: expectedEdits, ...(resumeName ? { resumeName } : {}) }),
-  }, window.location.origin)
+  }, window.location.origin))
+  expect(globalThis.fetch).toHaveBeenCalledWith('/api/analysis/sentence', expect.objectContaining({
+    method: 'POST',
+    body: JSON.stringify({ resumeText: resumeSourceText, jdText: validJdText }),
+  }))
   expect(screen.queryByRole('region', { name: '문장 첨삭' })).not.toBeInTheDocument()
 }
 
@@ -593,11 +601,11 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByRole('button', { name: '내보내기' })).not.toBeInTheDocument()
   })
 
-  it.each(['match', 'sentence'] as const)('TC-06 %s 분석이 실패해도 성공한 결과를 표시한다', async (failedTask) => {
+  it('TC-06 JD 적합도가 실패해도 이력서 본문으로 문장 첨삭을 열 수 있다', async () => {
     const user = userEvent.setup()
     const failureMessage = '요청을 처리하지 못했습니다.'
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
-      [failedTask]: { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: failureMessage } },
+      match: { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: failureMessage } },
     }))
 
     await renderAuthenticatedApp()
@@ -605,24 +613,52 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    expect(await screen.findByText(/일부 분석을 완료하지 못했습니다/)).toHaveAttribute('role', 'status')
+    expect(await screen.findByRole('heading', { name: '분석을 완료하지 못했습니다' })).toBeVisible()
+    await openSentenceResult(user)
     expect(screen.getByRole('alert')).toHaveTextContent(failureMessage)
-    if (failedTask === 'match') {
-      await openSentenceResult(user)
-    } else {
-      expect(within(screen.getByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
-      expect(screen.queryByRole('button', { name: '문장 첨삭 보기' })).not.toBeInTheDocument()
-    }
     expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: '인쇄' })).toBeEnabled()
-    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4)
+  })
+
+  it('TC-06 문장 첨삭 요청이 실패해도 분석 결과를 남기고 실패 이유를 보여 준다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(fileCheckPayload())
+      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        json: async () => ({
+          success: false,
+          data: null,
+          error: { code: 'GEMINI_API_REQUEST_FAILED', message: 'Gemini AI 분석 요청에 실패했습니다. 잠시 후 다시 시도해주세요.' },
+        }),
+      } as Response)
+
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await user.click(screen.getByRole('button', { name: '다음' }))
+    await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
+    expect(within(await screen.findByRole('region', { name: '한눈에 보기' })).getByText('79점')).toBeVisible()
+
+    const popup = { location: { pathname: SENTENCE_WORKSPACE_PATH }, postMessage: vi.fn() } as unknown as Window
+    vi.spyOn(window, 'open').mockReturnValue(popup)
+    await user.click(screen.getByRole('button', { name: '문장 첨삭 보기' }))
+    window.dispatchEvent(new MessageEvent('message', {
+      source: popup, origin: window.location.origin, data: 'jdsnack:sentence-ready',
+    }))
+    await waitFor(() => expect(popup.postMessage).toHaveBeenCalledWith({
+      type: 'jdsnack:sentence-result', data: null, error: expect.stringContaining('Gemini AI'),
+    }, window.location.origin))
+    expect(await screen.findByRole('alert')).toHaveTextContent('문장 첨삭을 불러오지 못했어요.')
+    expect(screen.getByRole('button', { name: '내보내기' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '문장 첨삭 보기' })).toBeEnabled()
   })
 
   it('TC-06 구 응답의 요약과 빈 목록을 표시하고 TC-11 키보드로 세 탭을 이동한다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload({
       match: { result: { ...matchResult(), missingKeywords: [] }, error: null },
-      sentence: { result: { edits: [] }, error: null },
     }))
 
     await renderAuthenticatedApp()
@@ -694,12 +730,12 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('button', { name: '분석 시작하기' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
 
-    await openSentenceResult(user, edits, '직접 입력한 이력서')
-    expect(globalThis.fetch).toHaveBeenCalledTimes(2)
-    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis', expect.objectContaining({
+    expect(globalThis.fetch).toHaveBeenCalledWith('/api/analysis', expect.objectContaining({
       method: 'POST',
       body: JSON.stringify({ jdText: validJdText, resumeText: resumeSourceText }),
     }))
+    await openSentenceResult(user, edits, '직접 입력한 이력서')
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3)
     expect({ ...window.localStorage }).toEqual(previousLocalStorage)
     expect({ ...window.sessionStorage }).toEqual(previousSessionStorage)
   })
@@ -842,24 +878,24 @@ describe('새로운 분석 시작 페이지', () => {
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(fileCheckPayload())
       .mockResolvedValueOnce(analysisPayload({ match: { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: '요청을 처리하지 못했습니다.' } } }))
-      .mockResolvedValueOnce(
-        mockJsonResponse({
-          success: true,
-          data: {
-            questions: [
-              { question: '장애 대응 경험을 설명해 주세요.', category: 'experience', keypoints: '상황과 결과를 말하세요.' },
-            ],
-            strategy: '경험 중심으로 준비하세요.',
-            summary: '질문 세트를 만들었습니다.',
-          },
-        }),
-      )
 
     await renderAuthenticatedApp()
     await fillJdAndResume(user)
     await user.click(screen.getByRole('button', { name: '다음' }))
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await openSentenceResult(user, edits, 'resume.pdf')
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      mockJsonResponse({
+        success: true,
+        data: {
+          questions: [
+            { question: '장애 대응 경험을 설명해 주세요.', category: 'experience', keypoints: '상황과 결과를 말하세요.' },
+          ],
+          strategy: '경험 중심으로 준비하세요.',
+          summary: '질문 세트를 만들었습니다.',
+        },
+      }),
+    )
 
     await user.click(screen.getByRole('button', { name: '모의 면접' }))
     expect(screen.getByText(/없음 \(이력서·JD 기준으로 생성\)/)).toBeInTheDocument()
@@ -894,6 +930,7 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '분석 시작하기' }))
     await screen.findByRole('region', { name: '한눈에 보기' })
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
+    await openSentenceResult(user)
 
     await user.click(screen.getByRole('button', { name: '내보내기' }))
     expect(createObjectURL).toHaveBeenCalled()

@@ -1,6 +1,7 @@
 package com.jdsnack.sentence;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jdsnack.gemini.ThinkingLevel;
 import org.junit.jupiter.api.Test;
 
 import java.net.http.HttpClient;
@@ -45,6 +46,23 @@ class GeminiSentencePreviewProviderTest {
     void promptContainsJsonSchemaAndSafetyRule() {
         String prompt = provider.prompt(validRequest());
         assertThat(prompt).contains("original", "improved", "reason", "at most 8 edits", "do not invent");
+    }
+
+    @Test // 이슈 #566: 문장 첨삭은 기본적으로 low 추론 수준을 쓴다.
+    void sendsLowThinkingLevelForGemini4Models() throws Exception {
+        var gemini4 = new GeminiSentencePreviewProvider(objectMapper, HttpClient.newHttpClient(), "key", "gemini-4-hydrogen");
+        assertThat(gemini4.thinkingLevel()).isEqualTo(ThinkingLevel.LOW);
+        assertThat(thinkingLevelOf(gemini4.requestBody(validRequest()))).isEqualTo("low");
+
+        var legacy = new GeminiSentencePreviewProvider(objectMapper, HttpClient.newHttpClient(), "key", "gemini-2.5-flash");
+        assertThat(thinkingLevelOf(legacy.requestBody(validRequest()))).isNull();
+    }
+
+    private String thinkingLevelOf(String body) throws Exception {
+        var generationConfig = objectMapper.readTree(body).path("generationConfig");
+        return generationConfig.isMissingNode() || generationConfig.isNull()
+                ? null
+                : generationConfig.path("thinkingConfig").path("thinkingLevel").asText();
     }
 
     private SentencePreviewRequest validRequest() {

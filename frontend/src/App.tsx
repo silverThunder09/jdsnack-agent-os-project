@@ -19,7 +19,7 @@ import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
 import { AgentInboxView } from './features/agent-inbox/AgentInboxView'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
-import { ApiContractError, analyzeResume } from './services/api'
+import { ApiContractError, analyzeResume, previewSentence } from './services/api'
 import {
   buildResultMarkdown,
   buildAnalysisHistoryMarkdown,
@@ -32,7 +32,7 @@ import {
 } from './features/analysis/analysisUtils'
 import { ANALYSIS_FEATURE_TASK_KEYS, type AnalysisTaskKey } from './features/analysis/analysisProgressState'
 import { quotaExceededMessage } from './features/analysis/quotaMessage'
-import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, InterviewPreviewRequest, ResultState } from './types/diagnosis'
+import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, InterviewPreviewRequest, ResultState, SentenceEdit } from './types/diagnosis'
 import type { AgentJobPosting } from './types/agentInbox'
 import './App.css'
 
@@ -49,6 +49,12 @@ const ANALYSIS_ERROR_GUIDANCE: Partial<Record<ApiErrorCode, string>> = {
 
 const ADMIN_PATH = '/admin/ai-usage'
 const INBOX_PATH = '/agent-inbox'
+
+type SentenceTask =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'success'; edits: SentenceEdit[] }
+  | { status: 'error'; message: string; code?: ApiErrorCode }
 
 function initialView(): AppView {
   if (window.location.pathname === ADMIN_PATH) return 'admin'
@@ -95,6 +101,9 @@ function AuthenticatedApp() {
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
   const [analysisLabels, setAnalysisLabels] = useState({ jobTitle: '', resumeName: '' })
   const [analysisJdText, setAnalysisJdText] = useState('')
+  const [analysisJdUrl, setAnalysisJdUrl] = useState('')
+  const [sentenceTask, setSentenceTask] = useState<SentenceTask>({ status: 'idle' })
+  const sentenceLoad = useRef<Promise<SentenceEdit[]> | null>(null)
   const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useJdFetch()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview, resetResult: resetInterviewResult } = useInterviewPreview()
   const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
@@ -117,7 +126,6 @@ function AuthenticatedApp() {
     return { status: 'loading', title: '분석 결과를 기다리고 있습니다', message: '' }
   }
   const previewResult = { ...resultFor('match'), matchPreview: analysisResult?.match?.result ?? undefined }
-  const sentenceResult = { ...resultFor('sentence'), sentencePreview: analysisResult?.sentence?.result ?? undefined }
 
   const readiness = getAnalysisReadiness({
     jdText,
@@ -158,7 +166,7 @@ function AuthenticatedApp() {
 
   const handleExportResult = () => {
     const match = previewResult.matchPreview
-    const sentence = sentenceResult.sentencePreview
+    const sentence = sentenceTask.status === 'success' ? { edits: sentenceTask.edits } : undefined
     if (!match && !sentence) return
     const blob = new Blob([buildResultMarkdown(match, sentence)], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -260,12 +268,15 @@ function AuthenticatedApp() {
     })
     setAnalysisJdText(trimmedJd)
     setAnalysisResumeType(resumeInputTab === 'file' ? 'FILE' : 'TEXT')
+    setSentenceTask({ status: 'idle' })
+    sentenceLoad.current = null
     const runId = startAnalysisProgress()
     setNavigationMessage('')
     setCurrentView('result')
     updateAnalysisTask(runId, 'resume', 'running')
     try {
       const analysisJdUrl = jdFetchState.result?.sourceUrl || extractJdUrl(jdUrl)
+      setAnalysisJdUrl(analysisJdUrl ?? '')
       const response = await analyzeResume({
         jdText: trimmedJd,
         ...(analysisJdUrl ? { jdUrl: analysisJdUrl } : {}),
@@ -324,12 +335,45 @@ function AuthenticatedApp() {
     setFormError('')
     setAnalysisResult(null)
     setAnalysisJdText('')
+    setAnalysisJdUrl('')
+    setSentenceTask({ status: 'idle' })
+    sentenceLoad.current = null
     setResumeText('')
     setFile(null)
     setIncludeInterview(false)
     resetInterviewResult()
     analysisRunStarted.current = false
     resetAnalysisProgress()
+  }
+
+  /** 문장 첨삭은 사용자가 결과 화면에서 해당 화면을 열 때 한 번만 요청하고, 같은 분석에서는 받은 결과를 다시 쓴다. */
+  const loadSentence = (): Promise<SentenceEdit[]> => {
+    if (sentenceTask.status === 'success') return Promise.resolve(sentenceTask.edits)
+    if (sentenceLoad.current) return sentenceLoad.current
+    const resumeSourceText = analysisResult?.resumeText
+    if (!resumeSourceText) {
+      return Promise.reject(new Error('이력서 본문을 찾지 못했어요. 새 분석을 시작해 주세요.'))
+    }
+    setSentenceTask({ status: 'loading' })
+    const request = previewSentence({
+      resumeText: resumeSourceText,
+      jdText: analysisJdText,
+      ...(analysisJdUrl ? { jdUrl: analysisJdUrl } : {}),
+    }).then((result) => {
+      sentenceLoad.current = null
+      setSentenceTask({ status: 'success', edits: result.edits })
+      return result.edits
+    }, (error: unknown) => {
+      sentenceLoad.current = null
+      const code = error instanceof ApiContractError ? error.code : undefined
+      const message = error instanceof ApiContractError && code === 'AI_QUOTA_EXCEEDED'
+        ? quotaExceededMessage(error, 'analysis')
+        : (code && ANALYSIS_ERROR_GUIDANCE[code]) || (error instanceof Error ? error.message : '문장 첨삭을 불러오지 못했습니다.')
+      setSentenceTask({ status: 'error', message, code })
+      throw new Error(message)
+    })
+    sentenceLoad.current = request
+    return request
   }
 
   const handleInterviewSubmit = () => {
@@ -367,7 +411,10 @@ function AuthenticatedApp() {
       ) : currentView === 'result' ? (
         <>
           <AnalysisResultView
-            {...{ previewResult, sentenceResult, resultRef, handleExportResult, handleNewAnalysis, analysisProgress }}
+            {...{ previewResult, resultRef, handleExportResult, handleNewAnalysis, analysisProgress, loadSentence }}
+            sentenceStatus={sentenceTask.status}
+            sentenceEdits={sentenceTask.status === 'success' ? sentenceTask.edits : undefined}
+            sentenceMessage={sentenceTask.status === 'error' ? sentenceTask.message : undefined}
             handlePrintResult={() => window.print()}
             handlePrepareInterview={hasResumeSource ? handlePrepareInterview : undefined}
             interviewQuestionCount={interviewPreview?.questions.length}

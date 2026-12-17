@@ -9,24 +9,23 @@ import com.jdsnack.match.MatchPreviewService;
 import com.jdsnack.sentence.SentencePreviewRequest;
 import com.jdsnack.sentence.SentencePreviewResponse;
 import com.jdsnack.sentence.SentencePreviewService;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Supplier;
 
 @Service
 public class AnalysisService {
+
+    static final String ANALYSIS_ENDPOINT = "/api/analysis";
+    static final String SENTENCE_ENDPOINT = "/api/analysis/sentence";
 
     private final DiagnoseService diagnoseService;
     private final ResumeExtractionService resumeExtractionService;
     private final MatchPreviewService matchService;
     private final SentencePreviewService sentenceService;
     private final AiUsageQuotaService quotaService;
-    private final Executor analysisExecutor;
+    private final SentenceContinuationRegistry continuation;
 
     public AnalysisService(
             DiagnoseService diagnoseService,
@@ -34,14 +33,14 @@ public class AnalysisService {
             MatchPreviewService matchService,
             SentencePreviewService sentenceService,
             AiUsageQuotaService quotaService,
-            @Qualifier("analysisExecutor") Executor analysisExecutor
+            SentenceContinuationRegistry continuation
     ) {
         this.diagnoseService = diagnoseService;
         this.resumeExtractionService = resumeExtractionService;
         this.matchService = matchService;
         this.sentenceService = sentenceService;
         this.quotaService = quotaService;
-        this.analysisExecutor = analysisExecutor;
+        this.continuation = continuation;
     }
 
     public AnalysisResponse analyze(String userId, AnalysisRequest request) {
@@ -52,6 +51,34 @@ public class AnalysisService {
     public AnalysisResponse analyzeFile(String userId, AnalysisRequest request, MultipartFile file) {
         validate(request);
         return analyze(userId, request, "FILE", extractAndValidateResume(file));
+    }
+
+    /**
+     * 문장 첨삭은 분석 응답에서 빼고 사용자가 '문장 첨삭'을 열 때만 부른다. 같은 분석에서 이어 부르는 요청이면
+     * 일일 한도를 다시 쓰지 않고, 이미 만든 결과가 있으면 AI를 다시 호출하지 않는다.
+     */
+    public SentencePreviewResponse previewSentence(String userId, SentenceAnalysisRequest request) {
+        if (request == null) {
+            throw new ApiException(ErrorCode.INVALID_ANALYSIS_INPUT);
+        }
+        String resumeText = diagnoseService.validate(request.resumeText());
+        MatchPreviewService.validateJd(request.jdText(), request.jdUrl());
+        String jdText = request.jdText().trim();
+
+        synchronized (continuation.lockFor(userId)) {
+            SentencePreviewResponse cached = continuation.cachedResult(userId, resumeText, jdText);
+            if (cached != null) {
+                return cached;
+            }
+            if (!continuation.hasEntitlement(userId, resumeText, jdText)) {
+                quotaService.reserveAnalysis(userId, SENTENCE_ENDPOINT);
+            }
+            SentencePreviewResponse result = sentenceService.preview(new SentencePreviewRequest(
+                    new SentencePreviewRequest.ResumeSource("TEXT", resumeText), jdText, request.jdUrl()
+            ));
+            continuation.cache(userId, resumeText, jdText, result);
+            return result;
+        }
     }
 
     public ResumeFileCheckResponse checkResumeFile(MultipartFile file) {
@@ -79,32 +106,16 @@ public class AnalysisService {
     }
 
     private AnalysisResponse analyze(String userId, AnalysisRequest request, String type, String resumeText) {
-        quotaService.reserveAnalysis(userId, "/api/analysis");
+        quotaService.reserveAnalysis(userId, ANALYSIS_ENDPOINT);
         String jdText = request.jdText().trim();
         String jdUrl = request.jdUrl();
-        Supplier<AnalysisResponse.Task<SentencePreviewResponse>> sentence = () -> run(
-                () -> sentenceService.preview(new SentencePreviewRequest(
-                        new SentencePreviewRequest.ResumeSource(type, resumeText), jdText, jdUrl
-                )));
-        var pendingSentence = submitSentence(sentence);
+        continuation.register(userId, resumeText, jdText);
         return new AnalysisResponse(
                 resumeText,
                 run(() -> matchService.preview(
                         new MatchPreviewRequest(new MatchPreviewRequest.ResumeSource(type, resumeText), jdText, jdUrl)
-                )),
-                pendingSentence == null ? sentence.get() : pendingSentence.join()
+                ))
         );
-    }
-
-    private CompletableFuture<AnalysisResponse.Task<SentencePreviewResponse>> submitSentence(
-            Supplier<AnalysisResponse.Task<SentencePreviewResponse>> sentence
-    ) {
-        try {
-            return CompletableFuture.supplyAsync(sentence, analysisExecutor);
-        } catch (RejectedExecutionException exception) {
-            // Process this task on the request thread when all analysis workers are busy.
-            return null;
-        }
     }
 
     private <T> AnalysisResponse.Task<T> run(Supplier<T> analysis) {

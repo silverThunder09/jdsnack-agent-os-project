@@ -37,7 +37,7 @@ function overallMessage(state: AnalysisProgressState): string {
   if (state.status === 'partial-failure') return '완료된 결과는 확인할 수 있습니다. 실패한 항목은 안내를 확인해 주세요.'
   if (state.status === 'failed') return '이력서 분석을 완료하지 못했습니다. 입력을 확인한 뒤 새 분석을 시작해 주세요.'
   if (state.currentStage === 'preparing') return '이력서 내용을 읽고 분석에 필요한 정보를 준비하고 있습니다.'
-  return 'JD 적합도와 문장 첨삭 결과를 기다리고 있습니다.'
+  return 'JD 적합도를 비교하고 있습니다.'
 }
 
 function taskEntries(state: AnalysisProgressState): [AnalysisTaskKey, AnalysisProgressTask][] {

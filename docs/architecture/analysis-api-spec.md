@@ -4,9 +4,13 @@
 
 유효한 분석 요청은 자기소개서 초안(`/api/analysis/cover-letter`, 문항 묶음당 1회)과 공유하는 계정별 분석 한도를 한 번 예약합니다. 기본값은 5회입니다. 초과 시 제공자 호출 전에 `429 AI_QUOTA_EXCEEDED`와 `metadata.quotaType=ANALYSIS`, `limit`, `remaining=0`, `resetAt`(다음 서울 자정), `retryAfter`를 반환합니다. `GET /api/auth/session`은 로그인 여부와 무관하게 `data.dailyAnalysisLimit`에 현재 상한을 제공합니다. [AI 한도 계약](../../.agent-os/archive/specs/2026-12-12-issue-463/api-spec.md)
 
-성공 응답의 `data`는 `resumeText`, `match`, `sentence`로 구성됩니다. `match`와 `sentence`의 `{result, error}`로 성공 결과와 실패 원인을 각각 전달합니다. 누락 키워드는 `match.result.missingKeywords`에 포함됩니다.
+성공 응답의 `data`는 `resumeText`와 `match`로 구성됩니다. `match`의 `{result, error}`로 JD 적합도 성공 결과와 실패 원인을 전달하고, 누락 키워드는 `match.result.missingKeywords`에 포함됩니다. 문장 첨삭은 분석 응답에 담지 않고 사용자가 `문장 첨삭` 화면을 열 때 `POST /api/analysis/sentence`로 따로 요청합니다. 이 엔드포인트는 `resumeText`·`jdText`·`jdUrl`(선택)을 받고 성공 시 `data.edits`를 반환합니다. 서버는 같은 사용자가 방금 실행한 분석의 이력서·공고 지문을 30분간 기억해, 그 안에 같은 입력으로 들어온 문장 첨삭 요청은 일일 한도를 다시 쓰지 않고 처리하며, 이미 만든 결과가 있으면 AI를 호출하지 않고 돌려줍니다. 지문이 다르거나 30분이 지나면 문장 첨삭 요청이 분석과 같은 일일 한도를 한 번 예약합니다.
 
-유효한 요청은 JD 적합도와 문장 첨삭을 각각 한 번 시작합니다. 두 작업은 병렬로 실행하고, ATS 진단과 독립 키워드 분석은 실행 대상에서 제외합니다. 첨삭 작업용 스레드가 모두 사용 중이면 요청 스레드에서 처리합니다. 업로드 파일은 서버의 요청용 임시 파일로 처리되며 요청 종료 시 정리됩니다.
+유효한 분석 요청은 JD 적합도 한 번을 시작합니다. ATS 진단과 독립 키워드 분석, 문장 첨삭은 실행 대상에서 제외합니다. 업로드 파일은 서버의 요청용 임시 파일로 처리되며 요청 종료 시 정리됩니다.
+
+## 추론 수준
+
+Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보내 기능별 추론 깊이를 정합니다. 기본값은 JD 적합도 `medium`, 문장 첨삭 `low`, 면접 질문·답변 피드백 `low`이고, `JDSNACK_GEMINI_THINKING_LEVEL_MATCH`·`JDSNACK_GEMINI_THINKING_LEVEL_SENTENCE`·`JDSNACK_GEMINI_THINKING_LEVEL_INTERVIEW`로 바꿀 수 있습니다. `low`·`medium`·`high`·`xhigh`를 받고 값을 비우면 모델 기본값을 씁니다. Gemini 2.5 이전 모델은 이 파라미터를 오류로 처리하므로 모델 이름이 `gemini-3`·`gemini-4`로 시작할 때만 보냅니다. [Thinking 수준과 모델별 지원 값](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking)
 
 ## 공고 섹션과 기본 조건
 
@@ -16,7 +20,7 @@
 
 `match.result.jdSections`는 주요업무(`responsibilities`), 필수 자격요건(`requirements`), 우대사항(`preferred`), 기술 스택(`techStack`), 기본 조건(`basics`), 분리 방식(`source`)을 담습니다. 네 목록은 최대 10개이며 값이 없으면 빈 배열입니다. 기본 조건의 고용형태·경력 조건·근무지·마감일은 각각 없으면 `null`입니다. 경력 조건이 있으면 원문과 최소·최대 연차를 반환합니다.
 
-제목 규칙으로 먼저 나누고, `ai-local`은 같은 Gemini 응답에서 공고 원문으로 확인되는 값만 보완합니다. Gemini 호출 로그에는 `match-v2` 프롬프트 버전을 기록합니다. fixture 모드는 제목 규칙으로 같은 입력에 같은 결과를 반환합니다. 구 포맷 이력 상세에서는 `jdSections`를 생략합니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
+제목 규칙으로 먼저 나누고, `ai-local`은 같은 Gemini 응답에서 공고 원문으로 확인되는 값만 보완합니다. 이때 제목 규칙이 이미 채운 섹션은 `jdSections` 출력 대상에서 빼고, 제목이 없어 비어 있는 섹션과 기본 조건만 요청합니다. Gemini 호출 로그에는 `match-v3` 프롬프트 버전을 기록합니다. fixture 모드는 제목 규칙으로 같은 입력에 같은 결과를 반환합니다. 구 포맷 이력 상세에서는 `jdSections`를 생략합니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
 
 `match.result`는 `responsibilities`(주요업무별 판정·인용·조언), `preferred`(우대사항별 판정·인용), `headline`(검증된 `DONE` 개수 요약)도 제공합니다. 서버는 확정된 공고 항목에 판정을 연결하고, 공백을 정규화해 검증한 이력서 원문만 항목당 최대 두 개, 인용당 최대 200자로 반환합니다. 근거가 없는 긍정·부분 판정은 주요업무 `NO_EVIDENCE` 또는 우대사항 `NOT_MET`으로 낮춥니다. 판정 값이 누락되거나 허용되지 않으면 해당 기본 판정과 빈 `evidence` 배열을 반환합니다. 이전 이력에 없는 필드는 생략하며, 새 분석에서는 인용과 판정을 DB에 기록하지 않습니다. [JD 적합도 API 계약](../../.agent-os/specs/2026-12-08-issue-329/api-spec.md)
 
@@ -26,7 +30,7 @@
 
 ## JD 적합도 요청 제한 시간
 
-서버의 `JDSNACK_GEMINI_MATCH_REQUEST_TIMEOUT_SECONDS`는 JD 적합도 Gemini 요청에만 적용되며 기본값은 90초입니다. 진단의 기본값 30초, 문장 첨삭의 30초, 모의 면접의 기본값 60초와 JD OCR 설정은 기존 값을 사용합니다. JD 적합도 요청이 시간 초과되면 `match.error`로 전달하고 완료된 `sentence.result`는 함께 반환합니다.
+서버의 `JDSNACK_GEMINI_MATCH_REQUEST_TIMEOUT_SECONDS`는 JD 적합도 Gemini 요청에만 적용되며 기본값은 90초입니다. 진단의 기본값 30초, 문장 첨삭의 30초, 모의 면접의 기본값 60초와 JD OCR 설정은 기존 값을 사용합니다. JD 적합도 요청이 시간 초과되면 `match.error`로 전달하고, 문장 첨삭은 `POST /api/analysis/sentence`에서 따로 요청합니다.
 
 [프론트 Vercel rewrite 설정](../../frontend/vercel.json)은 Railway 백엔드로 연결됩니다. Vercel 외부 rewrite는 응답을 최대 120초 기다리며, Railway의 공개 HTTP 요청은 전송이 없으면 5분 후 닫힙니다. 서버 기본값 90초는 두 제한보다 짧습니다. Vercel의 120초에는 분석 요청의 업로드·입력 검증·처리 시간도 포함되므로 환경 변수로 늘릴 때 이 시간을 함께 고려합니다. [Vercel 외부 프록시 제한](https://vercel.com/docs/limits#proxied-request-timeout) · [Railway 공개 네트워크 제한](https://docs.railway.com/networking/public-networking/specs-and-limits)
 
@@ -48,4 +52,4 @@
 
 Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 후 프론트를 배포합니다. 배포 중 이전 프론트가 보내는 요청도 서버에서 기본 분석을 실행합니다.
 
-`AnalysisControllerTest`는 텍스트·파일 분석, 실패 항목 처리, 한도 차단, 기존 기록 소유권, DB 비저장, 파일 확인의 길이 경계와 오류·인증을 검증합니다. `CoverLetterControllerTest`·`CoverLetterComposerTest`·`GeminiCoverLetterProviderTest`는 자기소개서 초안의 입력 검증, 한도, 원문 조합, 길이 경계, 호출 로그를 확인합니다. 프론트 앱과 브라우저 테스트는 파일 확인과 복구, 단일 분석 요청, 결과 표시 및 내보내기를 확인합니다.
+`AnalysisControllerTest`는 텍스트·파일 분석, JD 적합도 실패 처리, 한도 차단, 문장 첨삭 이어 쓰기와 캐시·한도, 기존 기록 소유권, DB 비저장, 파일 확인의 길이 경계와 오류·인증을 검증합니다. `CoverLetterControllerTest`·`CoverLetterComposerTest`·`GeminiCoverLetterProviderTest`는 자기소개서 초안의 입력 검증, 한도, 원문 조합, 길이 경계, 호출 로그를 확인합니다. `GeminiGenerationConfigTest`와 각 provider 테스트는 모델별 `thinkingLevel` 전송과 JD 매칭 프롬프트의 `jdSections` 축소를 확인합니다. 프론트 앱과 브라우저 테스트는 파일 확인과 복구, 단일 분석 요청, 문장 첨삭 지연 요청, 결과 표시 및 내보내기를 확인합니다.

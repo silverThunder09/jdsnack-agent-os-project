@@ -37,8 +37,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import static com.jdsnack.analysis.AnalysisHistoryTestSupport.*;
 import static com.jdsnack.diagnose.ResumeExtractionService.MAX_FILE_SIZE_BYTES;
@@ -48,6 +46,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -61,6 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AnalysisControllerTest {
 
     private static final String ANALYSIS_PATH = "/api/analysis";
+    private static final String SENTENCE_PATH = ANALYSIS_PATH + "/sentence";
     private static final String FILE_CHECK_PATH = ANALYSIS_PATH + "/resume-file-check";
     private static final String HISTORY_PATH = "/api/analysis-histories";
     private static final String DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -83,8 +83,7 @@ class AnalysisControllerTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void textAnalysisRunsBothTasksAndWritesOnlyTheDailyCount(boolean legacyOptions) throws Exception {
-        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
+    void textAnalysisReturnsMatchOnlyAndDefersSentenceEdits(boolean legacyOptions) throws Exception {
         String body = textInput(RESUME_TEXT);
         if (legacyOptions) {
             body = body.replace("{", """
@@ -104,9 +103,9 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.match.result.headline").value("공고에서 확인할 수 있는 주요업무가 없어요."))
                 .andExpect(jsonPath("$.data.match.result.responsibilities").isEmpty())
                 .andExpect(jsonPath("$.data.match.result.preferred").isEmpty())
-                .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
+                .andExpect(jsonPath("$.data.sentence").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
-        verifyDefaultAnalysis();
+        verifyMatchOnlyAnalysis();
     }
 
     @Test // AC-11 / TC-04: T3 response fields also stay out of persistence.
@@ -128,7 +127,6 @@ class AnalysisControllerTest {
         ReflectionTestUtils.setField(provider, "httpClient", httpClient);
         ReflectionTestUtils.invokeMethod(provider, "setCallLogRecorder", callLogRecorder);
         doAnswer(call -> provider.preview(call.getArgument(0))).when(matchService).preview(any());
-        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
         String jd = """
                 테스트 자동화 경험을 우대하는 백엔드 채용 공고입니다.
                 주요업무
@@ -158,20 +156,20 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.match.result.techStack.missing[0]").value("Pulsar"))
                 .andExpect(jsonPath("$.data.match.result.headline").value("주요업무 1개 중 0개는 해 본 일이에요"));
 
-        verifyDefaultAnalysis();
+        verifyMatchOnlyAnalysis();
         var rows = jdbc.queryForList("SELECT * FROM ai_call_log WHERE user_id = ?", userId);
         assertThat(rows).singleElement().satisfies(row -> {
             assertThat(row.keySet()).map(String::toLowerCase).containsExactlyInAnyOrder(
                     "call_id", "user_id", "feature", "model_name", "prompt_version", "prompt_tokens",
                     "output_tokens", "thinking_tokens", "cached_tokens", "latency_ms", "status",
                     "failure_code", "http_status", "estimated_cost_usd", "created_at");
-            assertThat(row).containsEntry("feature", "MATCH").containsEntry("prompt_version", "match-v2")
+            assertThat(row).containsEntry("feature", "MATCH").containsEntry("prompt_version", "match-v3")
                     .containsEntry("status", "SUCCESS");
         });
     }
 
     @Test // AC-08 / TC-11
-    void matchHttpTimeoutReturnsSentenceResultAndRecordsTimeout() throws Exception {
+    void matchHttpTimeoutIsReportedAndRecordsTimeout() throws Exception {
         var httpClient = mock(HttpClient.class);
         when(httpClient.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenThrow(new HttpTimeoutException("timeout"));
@@ -179,27 +177,24 @@ class AnalysisControllerTest {
         ReflectionTestUtils.setField(provider, "httpClient", httpClient);
         ReflectionTestUtils.invokeMethod(provider, "setCallLogRecorder", callLogRecorder);
         doAnswer(invocation -> provider.preview(invocation.getArgument(0))).when(matchService).preview(any());
-        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
 
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
                         .content(textInput(RESUME_TEXT)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.match.result").isEmpty())
                 .andExpect(jsonPath("$.data.match.error.code").value("GEMINI_API_REQUEST_FAILED"))
-                .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
-                .andExpect(jsonPath("$.data.sentence.error").isEmpty());
+                .andExpect(jsonPath("$.data.sentence").doesNotHaveJsonPath());
 
         verify(httpClient).send(argThat(request -> request.timeout().orElseThrow().equals(Duration.ofSeconds(72))),
                 any(HttpResponse.BodyHandler.class));
         assertThat(jdbc.queryForObject("SELECT failure_code FROM ai_call_log WHERE user_id = ?",
                 String.class, userId)).isEqualTo("TIMEOUT");
-        verifyDefaultAnalysis();
+        verifyMatchOnlyAnalysis();
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void multipartAnalysisRunsBothTasks(boolean pdf) throws Exception {
-        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
+    void multipartAnalysisRunsMatchOnly(boolean pdf) throws Exception {
         var file = resumeFile(pdf, RESUME_TEXT);
         var request = new MockMultipartFile("input", "input.json", MediaType.APPLICATION_JSON_VALUE,
                 "{\"jdText\":\"%s\"}".formatted(JD_TEXT).getBytes(StandardCharsets.UTF_8));
@@ -208,9 +203,9 @@ class AnalysisControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.resumeText").value(RESUME_TEXT))
                 .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber())
-                .andExpect(jsonPath("$.data.sentence.result.edits").isArray())
+                .andExpect(jsonPath("$.data.sentence").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
-        verifyDefaultAnalysis();
+        verifyMatchOnlyAnalysis();
     }
 
     @ParameterizedTest
@@ -260,54 +255,121 @@ class AnalysisControllerTest {
         assertUnusedAnalysis();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void returnsSuccessfulTaskWhenOtherTaskFails(boolean matchFails) throws Exception {
-        if (matchFails) {
-            doAnswer(invocation -> {
-                throw new ApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
-            }).when(matchService).preview(any());
-            when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
-        } else {
-            when(sentenceService.preview(any())).thenThrow(new ApiException(ErrorCode.GEMINI_API_REQUEST_FAILED));
-        }
+    @Test
+    void matchFailureReturnsErrorTaskAndSentenceStillLoadsLater() throws Exception {
+        doAnswer(invocation -> {
+            throw new ApiException(ErrorCode.GEMINI_API_REQUEST_FAILED);
+        }).when(matchService).preview(any());
+        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
 
-        String failedTask = matchFails ? "match" : "sentence";
-        String successfulTask = matchFails ? "sentence" : "match";
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
                         .content(textInput(RESUME_TEXT)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data." + successfulTask + ".result").isMap())
-                .andExpect(jsonPath("$.data." + failedTask + ".error.code").value("GEMINI_API_REQUEST_FAILED"))
+                .andExpect(jsonPath("$.data.match.result").isEmpty())
+                .andExpect(jsonPath("$.data.match.error.code").value("GEMINI_API_REQUEST_FAILED"))
                 .andExpect(jsonPath("$.data.ats").doesNotHaveJsonPath());
-        verifyDefaultAnalysis();
+        verify(sentenceService, never()).preview(any());
+
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(textInput(RESUME_TEXT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.edits").isArray());
+        assertThat(quotaUsedCount()).isEqualTo(1);
+        assertNoAnalysisRecords();
     }
 
     @Test
-    void startsSentenceAnalysisWhileMatchingAndDoesNotStoreWantedAnalysis() throws Exception {
-        var sentenceStarted = new CountDownLatch(1);
-        when(sentenceService.preview(any())).thenAnswer(invocation -> {
-            sentenceStarted.countDown();
-            return new SentencePreviewResponse(List.of());
-        });
-        doAnswer(invocation -> {
-            assertThat(sentenceStarted.await(5, TimeUnit.SECONDS)).isTrue();
-            return invocation.callRealMethod();
-        }).when(matchService).preview(any());
-
+    void analysisDoesNotStoreWantedAnalysisAndKeepsSentenceContinuation() throws Exception {
+        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
         String body = textInput(RESUME_TEXT).replace(
                 "\"jdText\":", "\"jdUrl\":\"https://www.wanted.co.kr/wd/400228\",\"jdText\":"
         );
         mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber())
-                .andExpect(jsonPath("$.data.sentence.result.edits").isArray());
+                .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber());
+
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.edits").isArray());
+        verify(sentenceService).preview(any());
+        assertThat(quotaUsedCount()).isEqualTo(1);
         assertNoAnalysisRecords();
     }
 
     @Test
-    void quotaRejectionOccursBeforeCallingProviders() throws Exception {
+    void sentenceRequiresLogin() throws Exception {
+        mockMvc.perform(post(SENTENCE_PATH).contentType(MediaType.APPLICATION_JSON).content(textInput(RESUME_TEXT)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_REQUIRED"));
+        verifyNoInteractions(matchService, sentenceService, atsService);
+        assertThat(count("ai_usage_quota")).isZero();
+    }
+
+    @Test
+    void sentenceReusesAnalysisAllowanceAndCachesTheResult() throws Exception {
         when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
+        mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(textInput(RESUME_TEXT)))
+                .andExpect(status().isOk());
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                            .content(textInput(RESUME_TEXT)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.edits").isArray());
+        }
+        verify(sentenceService, times(1)).preview(any());
+        assertThat(quotaUsedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void sentenceWithoutRecentAnalysisUsesTheDailyAllowance() throws Exception {
+        when(sentenceService.preview(any())).thenReturn(new SentencePreviewResponse(List.of()));
+        for (String suffix : new String[]{" 1", " 2"}) {
+            mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                            .content(textInput(RESUME_TEXT + suffix)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.edits").isArray());
+        }
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(textInput(RESUME_TEXT + " 3")))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.metadata.quotaType").value("ANALYSIS"))
+                .andExpect(jsonPath("$.error.metadata.limit").value(2));
+        verify(matchService, never()).preview(any());
+        verify(sentenceService, times(2)).preview(any());
+        assertThat(quotaUsedCount()).isEqualTo(2);
+    }
+
+    @Test
+    void sentenceInvalidInputsDoNotUseQuota() throws Exception {
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resumeText\":\"짧은 이력서\",\"jdText\":\"%s\"}".formatted(JD_TEXT)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("TEXT_TOO_SHORT"));
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(textInput(RESUME_TEXT).replace(JD_TEXT, "short JD")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("JD_TEXT_TOO_SHORT"));
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_ANALYSIS_INPUT"));
+        verifyNoInteractions(matchService, sentenceService, atsService);
+        assertThat(count("ai_usage_quota")).isZero();
+    }
+
+    @Test
+    void sentenceProviderFailureReturnsAnErrorEnvelope() throws Exception {
+        when(sentenceService.preview(any())).thenThrow(new ApiException(ErrorCode.GEMINI_API_REQUEST_FAILED));
+        mockMvc.perform(post(SENTENCE_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(textInput(RESUME_TEXT)))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error.code").value("GEMINI_API_REQUEST_FAILED"));
+        assertThat(quotaUsedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void quotaRejectionOccursBeforeCallingProviders() throws Exception {
         for (int attempt = 0; attempt < 2; attempt++) {
             mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
                             .content(textInput(RESUME_TEXT)))
@@ -321,7 +383,6 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.error.metadata.limit").value(2))
                 .andExpect(jsonPath("$.error.metadata.resetAt").isString());
         verify(matchService, times(2)).preview(any());
-        verify(sentenceService, times(2)).preview(any());
         verifyNoInteractions(atsService);
         assertNoAnalysisRecords();
     }
@@ -462,14 +523,15 @@ class AnalysisControllerTest {
         assertNoAnalysisRecords();
     }
 
-    private void verifyDefaultAnalysis() {
+    private void verifyMatchOnlyAnalysis() {
         verify(matchService).preview(any());
-        verify(sentenceService).preview(any());
-        verifyNoInteractions(atsService);
-        assertThat(count("ai_usage_quota")).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT used_count FROM ai_usage_quota WHERE user_id = ?", Integer.class, userId))
-                .isEqualTo(1);
+        verifyNoInteractions(sentenceService, atsService);
+        assertThat(quotaUsedCount()).isEqualTo(1);
         assertNoAnalysisRecords();
+    }
+
+    private int quotaUsedCount() {
+        return jdbc.queryForObject("SELECT used_count FROM ai_usage_quota WHERE user_id = ?", Integer.class, userId);
     }
 
     private int count(String table) {

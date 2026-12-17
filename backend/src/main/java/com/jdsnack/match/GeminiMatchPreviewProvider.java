@@ -8,6 +8,8 @@ import com.jdsnack.aicost.AiCallTracker;
 import com.jdsnack.analysis.AnalysisExecutionVersion;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
+import com.jdsnack.gemini.GeminiGenerationConfig;
+import com.jdsnack.gemini.ThinkingLevel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -28,7 +30,7 @@ import java.util.Map;
 public class GeminiMatchPreviewProvider {
 
     private static final String DEFAULT_MODEL = "gemini-2.5-flash";
-    private static final String PROMPT_VERSION = "match-v2";
+    private static final String PROMPT_VERSION = "match-v3";
     private static final long DEFAULT_REQUEST_TIMEOUT_SECONDS = 90;
     private static final int MAX_KEYWORDS = 8;
 
@@ -37,6 +39,7 @@ public class GeminiMatchPreviewProvider {
     private final String apiKey;
     private final String model;
     private final Duration requestTimeout;
+    private final ThinkingLevel thinkingLevel;
 
     private AiCallLogRecorder callLogRecorder = AiCallLogRecorder.disabled();
 
@@ -46,7 +49,8 @@ public class GeminiMatchPreviewProvider {
             @Value("${GEMINI_API_KEY:}") String apiKey,
             @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
             @Value("${jdsnack.gemini.connect-timeout-seconds:10}") long connectTimeoutSeconds,
-            @Value("${jdsnack.gemini.match-request-timeout-seconds:" + DEFAULT_REQUEST_TIMEOUT_SECONDS + "}") long requestTimeoutSeconds
+            @Value("${jdsnack.gemini.match-request-timeout-seconds:" + DEFAULT_REQUEST_TIMEOUT_SECONDS + "}") long requestTimeoutSeconds,
+            @Value("${jdsnack.gemini.thinking-level.match:medium}") String thinkingLevel
     ) {
         this(
                 objectMapper,
@@ -55,13 +59,27 @@ public class GeminiMatchPreviewProvider {
                         .build(),
                 apiKey,
                 model,
-                Duration.ofSeconds(requestTimeoutSeconds)
+                Duration.ofSeconds(requestTimeoutSeconds),
+                ThinkingLevel.from(thinkingLevel)
         );
     }
 
     public GeminiMatchPreviewProvider(ObjectMapper objectMapper, String apiKey, String model) {
         this(objectMapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
-                apiKey, model, Duration.ofSeconds(DEFAULT_REQUEST_TIMEOUT_SECONDS));
+                apiKey, model, Duration.ofSeconds(DEFAULT_REQUEST_TIMEOUT_SECONDS), ThinkingLevel.MEDIUM);
+    }
+
+    /** 시간 설정만 바꿔 만들 때. 추론 수준은 기본값(medium)을 쓴다. */
+    public GeminiMatchPreviewProvider(ObjectMapper objectMapper, String apiKey, String model,
+                                      long connectTimeoutSeconds, long requestTimeoutSeconds) {
+        this(
+                objectMapper,
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(connectTimeoutSeconds)).build(),
+                apiKey,
+                model,
+                Duration.ofSeconds(requestTimeoutSeconds),
+                ThinkingLevel.MEDIUM
+        );
     }
 
     GeminiMatchPreviewProvider(
@@ -71,11 +89,23 @@ public class GeminiMatchPreviewProvider {
             String model,
             Duration requestTimeout
     ) {
+        this(objectMapper, httpClient, apiKey, model, requestTimeout, ThinkingLevel.MEDIUM);
+    }
+
+    GeminiMatchPreviewProvider(
+            ObjectMapper objectMapper,
+            HttpClient httpClient,
+            String apiKey,
+            String model,
+            Duration requestTimeout,
+            ThinkingLevel thinkingLevel
+    ) {
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model.trim();
         this.requestTimeout = requestTimeout;
+        this.thinkingLevel = thinkingLevel;
     }
 
     public MatchPreviewResponse preview(MatchPreviewRequest request) {
@@ -124,6 +154,7 @@ public class GeminiMatchPreviewProvider {
 
     Duration connectTimeout() { return httpClient.connectTimeout().orElseThrow(); }
     Duration requestTimeout() { return requestTimeout; }
+    ThinkingLevel thinkingLevel() { return thinkingLevel; }
 
     @Autowired(required = false)
     void setCallLogRecorder(AiCallLogRecorder callLogRecorder) {
@@ -139,19 +170,105 @@ public class GeminiMatchPreviewProvider {
                 + encodedKey);
     }
 
-    private String requestBody(MatchPreviewRequest request) throws IOException {
+    String requestBody(MatchPreviewRequest request) throws IOException {
         JdSections headings = JdSectionParser.fromHeadings(request.jdText());
         String headingItems = objectMapper.writeValueAsString(Map.of(
                 "responsibilities", headings.responsibilities(),
                 "requirements", headings.requirements(),
                 "preferred", headings.preferred(),
                 "techStack", headings.techStack()));
-        return objectMapper.writeValueAsString(new GeminiRequest(List.of(
-                new Content(List.of(new Part(prompt(request, headingItems))))
-        )));
+        return objectMapper.writeValueAsString(new GeminiRequest(
+                List.of(new Content(List.of(new Part(prompt(request, headingItems, JdFallback.of(headings)))))),
+                GeminiGenerationConfig.forModel(model, thinkingLevel)
+        ));
     }
 
-    private String prompt(MatchPreviewRequest request, String headingItems) {
+    /**
+     * 제목 규칙({@link JdSectionParser})이 채우지 못한 공고 섹션만 AI에게 보완 요청한다. 제목으로 모든 섹션을 채운
+     * 공고에서는 {@code jdSections} 지시 자체를 프롬프트에서 빼서 같은 내용을 두 번 생성하지 않게 한다.
+     */
+    private record JdFallback(
+            boolean responsibilities,
+            boolean requirements,
+            boolean preferred,
+            boolean techStack,
+            String basics
+    ) {
+        static JdFallback of(JdSections sections) {
+            List<String> basics = new ArrayList<>();
+            JdSections.Basics values = sections.basics();
+            if (blank(values.employmentType())) basics.add("employmentType");
+            if (values.experience() == null) basics.add("experience");
+            if (blank(values.location())) basics.add("location");
+            if (blank(values.deadline())) basics.add("deadline");
+            return new JdFallback(
+                    sections.responsibilities().isEmpty(),
+                    sections.requirements().isEmpty(),
+                    sections.preferred().isEmpty(),
+                    sections.techStack().isEmpty(),
+                    String.join(", ", basics)
+            );
+        }
+
+        boolean anyList() {
+            return responsibilities || requirements || preferred || techStack;
+        }
+
+        boolean anyBasics() {
+            return !basics.isBlank();
+        }
+
+        boolean any() {
+            return anyList() || anyBasics();
+        }
+
+        /** Schema에 덧붙일 jdSections 조각. 보완할 값이 없으면 빈 문자열이다. */
+        String schemaFragment() {
+            if (!any()) {
+                return "";
+            }
+            List<String> entries = new ArrayList<>();
+            if (responsibilities) entries.add("    \"responsibilities\": [\"JD responsibility\"]");
+            if (requirements) entries.add("    \"requirements\": [\"mandatory JD requirement\"]");
+            if (preferred) entries.add("    \"preferred\": [\"preferred JD qualification\"]");
+            if (techStack) entries.add("    \"techStack\": [\"technology listed in the JD\"]");
+            if (anyBasics()) {
+                List<String> fields = new ArrayList<>();
+                if (basics.contains("employmentType")) fields.add("\"employmentType\": null");
+                if (basics.contains("experience")) fields.add("\"experience\": {\"text\": \"JD experience condition\"}");
+                if (basics.contains("location")) fields.add("\"location\": null");
+                if (basics.contains("deadline")) fields.add("\"deadline\": null");
+                entries.add("    \"basics\": {" + String.join(", ", fields) + "}");
+            }
+            return ",\n  \"jdSections\": {\n" + String.join(",\n", entries) + "\n  }";
+        }
+
+        /** jdSections를 요청했을 때만 넣는 규칙 줄. */
+        String rulesFragment() {
+            if (!any()) {
+                return "";
+            }
+            List<String> rules = new ArrayList<>();
+            rules.add("- for jdSections, fill only the listed keys and copy short verbatim excerpts from JD Text only, "
+                    + "at most 10 items per array");
+            if (anyList()) {
+                rules.add("- if that heading list is empty, assess the corresponding jdSections list instead. "
+                        + "Copy item text exactly");
+            }
+            return String.join("\n", rules) + "\n";
+        }
+
+        /** techStack 비교 규칙에서 jdSections 대체 목록을 언급할지 정한다. */
+        String techStackFallbackHint() {
+            return techStack ? " (or jdSections.techStack when empty)" : "";
+        }
+
+        private static boolean blank(String value) {
+            return value == null || value.isBlank();
+        }
+    }
+
+    private String prompt(MatchPreviewRequest request, String headingItems, JdFallback fallback) {
         return """
                 You are JDSnack, a Korean job-description matching assistant for software engineers.
                 Compare the resume text and JD text, then return JSON only. Do not wrap it in markdown.
@@ -172,19 +289,7 @@ public class GeminiMatchPreviewProvider {
                   "requirements": [{"item":"mandatory JD requirement", "status":"MET|NOT_MET|UNKNOWN",
                     "evidence":["verbatim resume excerpt"]}],
                   "experiencePeriods": [{"evidence":"verbatim resume excerpt with one employment date range"}],
-                  "techStack": {"similar": [{"jd":"JD technology", "resume":"alternative technology named in the resume"}]},
-                  "jdSections": {
-                    "responsibilities": ["JD responsibility"],
-                    "requirements": ["mandatory JD requirement"],
-                    "preferred": ["preferred JD qualification"],
-                    "techStack": ["technology listed in the JD"],
-                    "basics": {
-                      "employmentType": null,
-                      "experience": {"text": "JD experience condition"},
-                      "location": null,
-                      "deadline": null
-                    }
-                  }
+                  "techStack": {"similar": [{"jd":"JD technology", "resume":"alternative technology named in the resume"}]}%s
                 }
 
                 Rules:
@@ -194,14 +299,12 @@ public class GeminiMatchPreviewProvider {
                 - keep every bullet concise and practical
                 - focus on concrete resume evidence, missing keywords, and next resume improvements
                 - keyword arrays must be mutually exclusive and contain at most 8 concise items each
-                - for jdSections, copy short verbatim excerpts from JD Text only, at most 10 items per array
                 - for each responsibilities, requirements and preferred list, assess the JD Heading Items in order
-                - if that heading list is empty, assess the corresponding jdSections list instead. Copy item text exactly
-                - use UNKNOWN if a mandatory requirement cannot be verified. Cite evidence for MET
+                %s- use UNKNOWN if a mandatory requirement cannot be verified. Cite evidence for MET
                 - return at most 10 assessments per list, 10 experience periods and 10 similar technology pairs
                 - for experiencePeriods, quote only employment date ranges with explicit start and end months
                   (or 현재 / 재직 중 for ongoing work). Exclude project, education and training dates. Do not infer dates
-                - for techStack.similar, use JD Heading Items techStack (or jdSections.techStack when empty)
+                - for techStack.similar, use JD Heading Items techStack%s
                   and list only genuinely substitutable technologies explicitly named in the resume; omit direct matches
                 - cite at most 2 exact Resume Text excerpts per item, each at most 200 characters. Use [] without evidence
                 - judge related experience as SIMILAR or PARTIAL, and use NO_EVIDENCE or NOT_MET without supporting excerpts
@@ -224,6 +327,9 @@ public class GeminiMatchPreviewProvider {
                 JD URL:
                 %s
                 """.formatted(
+                fallback.schemaFragment(),
+                fallback.rulesFragment(),
+                fallback.techStackFallbackHint(),
                 headingItems,
                 request.resumeSource().type(),
                 request.resumeSource().value(),
@@ -326,7 +432,8 @@ public class GeminiMatchPreviewProvider {
         return filtered.isEmpty() ? List.of(fallback) : filtered;
     }
 
-    private record GeminiRequest(List<Content> contents) {
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private record GeminiRequest(List<Content> contents, GeminiGenerationConfig generationConfig) {
     }
 
     private record Content(List<Part> parts) {

@@ -204,8 +204,10 @@ test('TC-01·02 공통 포인트 색이 입력·결과, 선택 상태와 포커�
     json: { success: true, data: {
       match: { result: { matchingScore: 71, summary: '공고와 경험을 비교한 결과입니다.', strengths: [], gaps: [],
         suggestions: [], matchedKeywords: [], partialKeywords: [], missingKeywords: [] } },
-      sentence: { result: { edits: [] } },
     } },
+  }))
+  await page.route('**/api/analysis/sentence', (route) => route.fulfill({
+    json: { success: true, data: { edits: [] } },
   }))
   await page.goto('/')
   await page.addStyleTag({ content: ':root { --primary: #234a61; }' })

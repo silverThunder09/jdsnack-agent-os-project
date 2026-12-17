@@ -17,6 +17,8 @@ import type {
   JdFetchResult,
   ResumeFileCheckResult,
   MatchPreviewRequest,
+  SentenceAnalysisInput,
+  SentencePreviewResult,
 } from '../types/diagnosis'
 import type { CoverLetterRequest, CoverLetterResult } from '../types/coverLetter'
 
@@ -92,6 +94,27 @@ export async function analyzeResume(input: AnalysisInput, file: File | null): Pr
   }
   const payload = await parseJson<AnalysisResult>(response)
   if (response.ok && payload?.success && payload.data) return payload.data
+  throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
+}
+
+/** 방금 끝난 분석의 이력서·공고 본문으로 문장 첨삭만 따로 요청한다. */
+export async function previewSentence(input: SentenceAnalysisInput): Promise<SentencePreviewResult> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/analysis/sentence`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(input),
+    })
+  } catch {
+    throw new NetworkError()
+  }
+  const payload = await parseJson<SentencePreviewResult>(response)
+  if (response.ok && payload?.success && payload.data) {
+    const edits = Array.isArray(payload.data.edits) ? payload.data.edits : []
+    return { edits }
+  }
   throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
 }
 

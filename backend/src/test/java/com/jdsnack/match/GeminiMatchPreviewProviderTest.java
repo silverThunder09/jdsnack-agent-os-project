@@ -7,6 +7,7 @@ import com.jdsnack.aicost.GeminiCallLogFixture;
 import com.jdsnack.analysis.AnalysisExecutionVersion;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
+import com.jdsnack.gemini.ThinkingLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -259,12 +260,80 @@ class GeminiMatchPreviewProviderTest {
     @Test // AC-08 / TC-11
     void reportsTheResolvedModelAndMatchPromptVersion() {
         assertThat(provider.executionVersion())
-                .isEqualTo(new AnalysisExecutionVersion("test-model", "match-v2"));
+                .isEqualTo(new AnalysisExecutionVersion("test-model", "match-v3"));
         assertThat(provider.connectTimeout()).isEqualTo(Duration.ofSeconds(10));
         assertThat(provider.requestTimeout()).isEqualTo(Duration.ofSeconds(90));
         GeminiMatchPreviewProvider configuredProvider = new GeminiMatchPreviewProvider(objectMapper, "test-key", "test-model", 3, 7);
         assertThat(configuredProvider.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
         assertThat(configuredProvider.requestTimeout()).isEqualTo(Duration.ofSeconds(7));
+        assertThat(configuredProvider.thinkingLevel()).isEqualTo(ThinkingLevel.MEDIUM);
+    }
+
+    @Test // 이슈 #566: 기능별 thinkingLevel을 Gemini 3·4 모델에만 보낸다.
+    void sendsTheConfiguredThinkingLevelOnlyWhenTheModelSupportsIt() throws Exception {
+        var request = new MatchPreviewRequest(
+                new MatchPreviewRequest.ResumeSource("TEXT", "API를 개발했습니다."), "주요업무\n- API 개발", null);
+
+        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen"), request))
+                .isEqualTo("medium");
+        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen", 10, 90, "xhigh"), request))
+                .isEqualTo("xhigh");
+        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-2.5-flash"), request))
+                .isNull();
+        assertThat(thinkingLevelOf(new GeminiMatchPreviewProvider(objectMapper, "key", "gemini-4-hydrogen", 10, 90, ""), request))
+                .isNull();
+    }
+
+    @Test // 이슈 #566: 제목 규칙이 채운 섹션은 프롬프트의 jdSections 대상에서 뺀다.
+    void asksForJdSectionsOnlyWhenHeadingsMissThem() throws Exception {
+        String completeJd = """
+                백엔드 개발자를 모집합니다.
+                주요업무
+                - REST API 개발
+                자격요건
+                - Java 3년 이상
+                우대사항
+                - Kafka 경험
+                기술 스택
+                - Java, Spring Boot
+                근무 조건
+                고용 형태: 정규직
+                근무 지역: 서울
+                경력 조건: 3년 이상
+                지원 마감: 2026-12-31
+                """;
+        String completePrompt = promptOf(completeJd);
+
+        assertThat(completePrompt).doesNotContain("jdSections");
+        assertThat(completePrompt).doesNotContain("\"responsibilities\": [\"JD responsibility\"]");
+        assertThat(completePrompt).contains("JD Heading Items:");
+
+        String partialPrompt = promptOf("주요업무\n- REST API 개발\n자격요건\n- Java 3년 이상");
+
+        assertThat(partialPrompt).contains("\"jdSections\"");
+        assertThat(partialPrompt).contains("\"preferred\": [\"preferred JD qualification\"]");
+        assertThat(partialPrompt).contains("\"techStack\": [\"technology listed in the JD\"]");
+        assertThat(partialPrompt).doesNotContain("\"responsibilities\": [\"JD responsibility\"]");
+        assertThat(partialPrompt).doesNotContain("\"requirements\": [\"mandatory JD requirement\"]");
+
+        String headinglessPrompt = promptOf("백엔드 개발자를 찾습니다. Java와 Spring Boot로 API를 만들고 Kafka를 다룹니다.");
+
+        assertThat(headinglessPrompt).contains("\"responsibilities\": [\"JD responsibility\"]");
+        assertThat(headinglessPrompt).contains("\"basics\": {");
+        assertThat(headinglessPrompt).contains("if that heading list is empty");
+    }
+
+    private String promptOf(String jd) throws Exception {
+        String body = provider.requestBody(new MatchPreviewRequest(
+                new MatchPreviewRequest.ResumeSource("TEXT", "API를 개발했습니다."), jd, null));
+        return objectMapper.readTree(body).path("contents").path(0).path("parts").path(0).path("text").asText();
+    }
+
+    private String thinkingLevelOf(GeminiMatchPreviewProvider target, MatchPreviewRequest request) throws Exception {
+        var generationConfig = objectMapper.readTree(target.requestBody(request)).path("generationConfig");
+        return generationConfig.isMissingNode() || generationConfig.isNull()
+                ? null
+                : generationConfig.path("thinkingConfig").path("thinkingLevel").asText();
     }
 
     @Test // AC-06 / TC-09
