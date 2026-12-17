@@ -109,7 +109,6 @@ class SentenceContinuationRegistry {
                 .reduce((first, second) -> second)
                 .orElse(now);
         entries.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(cutoff));
-        locks.keySet().retainAll(entries.keySet());
     }
 
     /** 이력서와 공고 본문만으로 지문을 만든다. JD URL은 첨삭 프롬프트에서 참고 정보일 뿐이라 뺀다. */
