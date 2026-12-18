@@ -137,6 +137,7 @@ has_non_harness_operations=0
 has_spec=0
 has_spec_index=0
 has_spec_queue=0
+has_non_spec_feature=0
 has_non_promotion_file=0
 has_backend=0
 has_frontend=0
@@ -148,10 +149,12 @@ while IFS= read -r file; do
   case "$file" in
     backend/*)
       has_feature=1
+      has_non_spec_feature=1
       has_backend=1
       ;;
     frontend/*)
       has_feature=1
+      has_non_spec_feature=1
       has_frontend=1
       ;;
     .agent-os/specs/*)
@@ -163,6 +166,7 @@ while IFS= read -r file; do
       ;;
     docs/architecture/*)
       has_feature=1
+      has_non_spec_feature=1
       ;;
     .github/*|.agent-os/operations/*|.agent-os/standards/*|.claude/*|.agents/*|scripts/*|.githooks/*|AGENTS.md|CLAUDE.md|backends.json|Dockerfile|docker-compose*.yml|docker-compose*.yaml|compose*.yml|compose*.yaml)
       has_operations=1
@@ -219,6 +223,10 @@ if [ "$has_feature" -eq 1 ] && [ "$has_operations" -eq 1 ]; then
   fi
   if [[ "$promotion_branch" == automation/spec-* ]]; then
     warnings+=("자동 Spec 승격에 필요한 문서·활성 인덱스·큐 변경이 함께 있습니다.")
+  elif [ "$has_spec" -eq 1 ] && [ "$has_non_spec_feature" -eq 0 ] \
+      && [ "$has_spec_index" -eq 0 ] && [ "$has_spec_queue" -eq 0 ]; then
+    # 자동화 기능 Spec의 티켓은 구현(scripts 등)과 같은 PR에서 활성 Spec 문서(plan.md 상태 등)를 갱신한다.
+    warnings+=("자동화 Spec 티켓의 구현과 활성 Spec 문서 갱신이 함께 있습니다.")
   elif [ "$scope_exception" -eq 1 ] && [ "$has_product_code" -eq 1 ] && [ "$has_non_harness_operations" -eq 0 ]; then
     warnings+=("기능 코드와 테스트·문서 하네스 변경이 함께 있습니다. PR 본문의 실패 근거와 최소 수정 범위를 확인하세요.")
   else
