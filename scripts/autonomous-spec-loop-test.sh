@@ -266,7 +266,10 @@ case "$CODEX_FIXTURE_CHANGE" in
   preflight-fix|preflight-stuck)
     printf '%s\n' '- REQ-01 / AC-01 / TC-01을 검증했습니다.' >> "$3/.agent-os/specs/current/traceability.md"
     printf '운영 코드 변경\n' > "$3/scripts/feature.sh"
-    git -C "$3" add scripts/feature.sh .agent-os/specs/current/traceability.md
+    # 제품 구현에 운영 스크립트가 섞인 티켓이라 범위 검사가 거부해야 한다.
+    mkdir -p "$3/backend/src/main/java/example"
+    printf 'class Feature {}\n' > "$3/backend/src/main/java/example/Feature.java"
+    git -C "$3" add scripts/feature.sh backend/src/main/java/example/Feature.java .agent-os/specs/current/traceability.md
     git -C "$3" -c user.name=test -c user.email=test@example.com commit -qm 'generated work'
     ;;
   quota-once)
@@ -522,7 +525,7 @@ test "$(grep -c '^Starting Codex PR preflight repair' "$TEST_ROOT/ticket-output"
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): 형식 오류가 있는 커밋 제목 수정'
 grep -Fq '검사 2회, 수정 재시도 1회' "$TEST_ROOT/ticket-body.md.validated"
 grep -Fxq -- '- 예외 적용 여부: 없음' "$TEST_ROOT/ticket-body.md.validated"
-test "$(git --git-dir="$runner_remote" diff --name-only main..."$ticket_branch")" = .agent-os/specs/current/traceability.md
+test "$(git --git-dir="$runner_remote" diff --name-only main..."$ticket_branch")" = $'.agent-os/specs/current/traceability.md\nbackend/src/main/java/example/Feature.java'
 
 reset_ticket_branch
 rm -f "$TEST_ROOT/ticket-body.md.validated"

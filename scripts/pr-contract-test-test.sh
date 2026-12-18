@@ -174,6 +174,12 @@ run_case() {
       GH_FIXTURE_FILES=$'backend/src/main/java/example/ExampleService.java\nscripts/docs-harness.sh\n.github/workflows/example.yml'
       declare_scope_exception '문서 하네스 수정과 CI 설정을 함께 반영합니다.'
       ;;
+    automation_spec_ticket)
+      GH_FIXTURE_FILES=$'scripts/loop-worker.sh\nscripts/loop-worker-test.sh\n.agent-os/specs/example/plan.md\n.agent-os/specs/example/traceability.md\n.agent-os/operations/loop-worker.md'
+      ;;
+    automation_spec_ticket_with_backend)
+      GH_FIXTURE_FILES=$'scripts/loop-worker.sh\n.agent-os/specs/example/plan.md\nbackend/src/main/java/example/ExampleService.java'
+      ;;
     operations_system_map)
       GH_FIXTURE_FILES=$'scripts/loop-worker.sh\n.agent-os/operations/loop-worker.md\ndocs/architecture/system-overview.md'
       ;;
@@ -255,6 +261,8 @@ run_case mixed_harness 0 "PR contract passed"
 run_case test_only_mixed_harness 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
 run_case mixed_harness_and_workflow 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
 run_case operations_system_map 0 "PR contract passed"
+run_case automation_spec_ticket 0 "자동화 Spec 티켓의 구현과 활성 Spec 문서 갱신"
+run_case automation_spec_ticket_with_backend 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
 run_case promotion 0 "PR contract passed"
 run_case promotion_with_script 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
 run_case manual_spec_and_index 1 "기능 코드와 CI/운영/자동화 변경은 별도 PR"
@@ -290,11 +298,12 @@ trap 'rm -rf "$repo"' EXIT
 git -C "$repo" init -q -b main
 git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'fixture base' --allow-empty
 git -C "$repo" switch -qc ticket
-mkdir -p "$repo/.agent-os/specs/issue-470" "$repo/scripts"
-touch "$repo/.agent-os/specs/issue-470/traceability.md" "$repo/scripts/loop-worker.sh"
+mkdir -p "$repo/.agent-os/specs/issue-470" "$repo/.agent-os/standards" "$repo/scripts"
+touch "$repo/.agent-os/specs/issue-470/traceability.md" "$repo/.agent-os/standards/index.yml" "$repo/scripts/loop-worker.sh"
 git -C "$repo" add -A
 set_common_fixture
-GH_FIXTURE_FILES=$'.agent-os/specs/issue-470/traceability.md\nscripts/loop-worker.sh'
+# 활성 인덱스까지 바꾸면 자동화 Spec 티켓 허용 범위를 벗어나 두 모드 모두 거부해야 한다.
+GH_FIXTURE_FILES=$'.agent-os/specs/issue-470/traceability.md\n.agent-os/standards/index.yml\nscripts/loop-worker.sh'
 git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm "$GH_FIXTURE_COMMITS"
 git -C "$repo" switch -q main
 git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'main advanced' --allow-empty
@@ -321,7 +330,7 @@ printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
 assert_mixed_spec_rejected
 
 # Keep the Spec change with a product implementation and its minimal harness fix.
-git -C "$repo" rm -q scripts/loop-worker.sh
+git -C "$repo" rm -q scripts/loop-worker.sh .agent-os/standards/index.yml
 mkdir -p "$repo/backend/src/main/java/example" "$repo/scripts"
 touch "$repo/backend/src/main/java/example/ExampleService.java" "$repo/scripts/docs-harness.sh"
 git -C "$repo" add backend scripts
