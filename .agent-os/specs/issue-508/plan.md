@@ -1,8 +1,8 @@
 # 실행 계획
 
-- 구현 상태: `active`
+- 구현 상태: `completed`
 
-마지막 수정일은 2026-12-16입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하고 검증 결과는 [추적성](traceability.md)에 남깁니다.
+마지막 수정일은 2026-12-18입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하고 검증 결과는 [추적성](traceability.md)에 남깁니다.
 
 ### T1. 현재 head의 일반 CI 실패를 반려 이슈로 전달
 
@@ -15,7 +15,8 @@
 
 ### T2. 일시적 실패 재실행과 운영 시간 확인
 
-- 상태: `ready`
+- 상태: `completed`
+- 결과: `pr-feedback-detector.sh --rerun-transient`가 루프 PR의 현재 head에 일반 실패 없이 일시적 실패만 있으면 Actions run을 run ID·시도 번호 기준으로 1회만 runner 소유자 로그인으로 재실행하고(진행 중 대기, 대체된 head 종료, 재실행 후 실패는 `category=failure`로 기존 반려 경로 전달, `ACTION_REQUIRED`·run 확인 불가·재실행 거부는 `needs_human`), `--measure-latency`가 실패 완료 시각부터 반려 기록 게시 시각까지의 분(재실행이면 최초 실패 기준도)을 실행·이슈 링크와 함께 워크플로 요약에 남깁니다. TC-05·TC-06 사례를 `pr-feedback-detector-test.sh`, 워크플로 연결을 `pr-feedback-workflow-test.sh`에 추가했으나 이 폴백 세션은 셸 실행 권한이 거부되어 로컬 실행을 하지 못했고 PR CI의 `Workflow CI`에서 확인합니다.
 - 의존성은 T1입니다.
 - paths: [.github/workflows/pr-feedback-detector.yml, scripts/pr-feedback-detector.sh, scripts/pr-feedback-detector-test.sh, scripts/pr-feedback-workflow-test.sh, .agent-os/operations/pr-feedback-detector.md, docs/architecture/system-overview.md, .agent-os/specs/issue-508/acceptance-criteria.md, .agent-os/specs/issue-508/plan.md, .agent-os/specs/issue-508/traceability.md]
 - 일시적인 실패는 1회 재실행하고 결과에 따라 종료하거나 기존 반려 경로로 넘깁니다. 실제 PR에서 실패와 반려 사이 시간을 기록할 수 있도록 GitHub의 실행·이슈 링크를 남깁니다.

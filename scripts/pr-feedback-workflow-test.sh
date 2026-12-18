@@ -163,4 +163,22 @@ if grep -Eq -- 'issues: write' "$WORKFLOW"; then
     fail 'the detector token must stay read-only for issues; filing uses the runner login'
 fi
 
+# issue-508 T2 (TC-05, TC-06): transient-only failures of this repository's run
+# are rerun once through the detector, and the latency from failure to the
+# rejection record is written to the run summary with the run and issue links.
+grep -Fq -- 'detector_args+=(--rerun-transient)' "$WORKFLOW" \
+    || fail 'workflow_run events must let the detector rerun transient-only CI failures'
+grep -Fq -- '= "$GITHUB_REPOSITORY" ]; then' "$WORKFLOW" \
+    || fail 'transient rerun must be limited to runs of this repository'
+grep -Fq -- 'bash scripts/pr-feedback-detector.sh "${detector_args[@]}"' "$WORKFLOW" \
+    || fail 'detector must receive the rerun option through detector_args'
+grep -Fq -- '  actions: read' "$WORKFLOW" || fail 'detector token must read Actions run attempts'
+if grep -Eq -- 'actions: write' "$WORKFLOW"; then
+    fail 'the detector token must not rerun workflows; the rerun uses the runner login'
+fi
+grep -Fq -- '--measure-latency --event "$ci_event_file" --issue "$ci_issue"' "$WORKFLOW" \
+    || fail 'a filed CI rejection must record the failure-to-rejection latency'
+grep -Fq -- '### CI rejection latency' "$WORKFLOW" || fail 'latency must be written to the run summary'
+grep -Fq -- '.rerun.action // empty' "$WORKFLOW" || fail 'the rerun decision must be visible in the run summary'
+
 printf 'PR feedback detector workflow contract passed\n'

@@ -105,6 +105,9 @@ flowchart LR
   PrContract -->|"현재 head 필수 CI 실패"| CiFeedback["PR Feedback Detector\n루프 PR·현재 head·실패 근거 확인"]
   CiFeedback -->|"일반 실패, 연속 3회 미만"| Rejection
   CiFeedback -->|"연속 3회 도달"| Human
+  CiFeedback -->|"일시적 실패만, 첫 시도"| CiRerun["같은 Actions run 1회 재실행\n(runner 소유자 로그인)"]
+  CiRerun -->|"재실행 완료 이벤트"| CiFeedback
+  CiFeedback -->|"ACTION_REQUIRED · run 확인 불가 · 재실행 거부"| Human
   Rejection --> Dispatcher
   Worker -->|"loop:failed / loop:blocked"| Human
 ```
