@@ -310,15 +310,22 @@ run_upload_without_fixture_check() {
 }
 
 run_transient_analysis_check() {
-  python3 -c 'import json, sys; print(json.dumps({
+  local request
+  request="$(python3 -c 'import json, sys; print(json.dumps({
     "resumeText": sys.argv[1],
     "jdText": "Experience building and operating Spring Boot REST APIs with automated validation and deployment tests."
-  }))' "${VALID_RESUME_TEXT}" |
+  }))' "${VALID_RESUME_TEXT}")"
+  printf '%s' "${request}" |
     curl -fsS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis" \
       -H 'Content-Type: application/json' --data-binary @- >/tmp/jdsnack-analysis.json
   assert_contains /tmp/jdsnack-analysis.json '"matchingScore":' "transient analysis must return the JD match result"
-  assert_contains /tmp/jdsnack-analysis.json '"edits":' "transient analysis must return the sentence edit result"
+  assert_not_contains /tmp/jdsnack-analysis.json '"sentence":' "transient analysis must defer the sentence edits"
   assert_not_contains /tmp/jdsnack-analysis.json '"atsScore":' "transient analysis must not run ATS"
+
+  printf '%s' "${request}" |
+    curl -fsS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis/sentence" \
+      -H 'Content-Type: application/json' --data-binary @- >/tmp/jdsnack-sentence.json
+  assert_contains /tmp/jdsnack-sentence.json '"edits":' "sentence endpoint must return the sentence edit result"
 
   local status
   status="$(curl -sS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis-histories" \

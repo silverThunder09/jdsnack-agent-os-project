@@ -2,6 +2,7 @@ package com.jdsnack.analysis;
 
 import com.jdsnack.auth.GoogleAuthService;
 import com.jdsnack.common.ApiResponse;
+import com.jdsnack.sentence.SentencePreviewResponse;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,5 +43,13 @@ public class AnalysisController {
             @RequestPart(value = "resumeFile", required = false) MultipartFile file
     ) {
         return ApiResponse.success(analysisService.checkResumeFile(file));
+    }
+
+    @PostMapping(value = "/api/analysis/sentence", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ApiResponse<SentencePreviewResponse> previewSentence(
+            @SessionAttribute(GoogleAuthService.SESSION_USER_ID) String userId,
+            @RequestBody(required = false) SentenceAnalysisRequest request
+    ) {
+        return ApiResponse.success(analysisService.previewSentence(userId, request));
     }
 }

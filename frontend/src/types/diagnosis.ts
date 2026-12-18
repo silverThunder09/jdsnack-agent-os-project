@@ -344,5 +344,11 @@ interface AnalysisTask<T> {
 export interface AnalysisResult {
   resumeText: string
   match: AnalysisTask<MatchPreviewResult>
-  sentence: AnalysisTask<SentencePreviewResult>
+}
+
+/** 분석이 끝난 뒤 '문장 첨삭'을 열 때 같은 입력으로 요청한다. */
+export interface SentenceAnalysisInput {
+  resumeText: string
+  jdText: string
+  jdUrl?: string
 }

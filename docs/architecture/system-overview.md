@@ -14,11 +14,11 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 - 백엔드 컨테이너가 REST API를 제공
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
 - Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
-- 새 분석은 요청 중에 JD 적합도와 문장 첨삭을 각각 한 번 실행하고 작업별 결과와 오류를 반환한다. DB에는 계정 식별자와 일일 사용량을 기록한다.
+- 새 분석은 요청 중에 JD 적합도만 실행하고, 문장 첨삭은 사용자가 그 화면을 열 때 `/api/analysis/sentence`로 따로 실행한다. 같은 분석의 연속 요청은 일일 한도를 다시 쓰지 않는다. DB에는 계정 식별자와 일일 사용량을 기록한다.
 - 독립 ATS 미리보기는 서버의 결정론적 서비스에서 계산한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
-- AI 에이전트(피클 등)는 사용자별 연결 키(`X-Agent-Key`)로 `/api/agent-inbox/postings`에 공고를 보내고, 로그인 사용자는 추천함에서 확인·가져오기·삭제합니다. 인입 링크는 저장만 하고 서버가 열지 않는다
+- AI 에이전트(피클 등)는 사용자별 연결 키(`X-Agent-Key`)로 `/api/agent-inbox/postings`에 공고를 보내고, 로그인 사용자는 추천함에서 목록(30건씩 나눠 읽기)·상세·가져오기·여러 건 정리를 합니다. 인입 링크는 저장만 하고 서버가 열지 않는다
 
 ## Dependency & data flow
 
@@ -29,7 +29,9 @@ flowchart LR
   Backend --> Auth["Google OAuth / session"]
   Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status, READY text length"]
   Backend -->|"/api/analysis"| Bundle["Validate input and reserve ANALYSIS quota"]
-  Bundle --> Analysis["JD match + sentence editing"]
+  Bundle --> Analysis["JD match"]
+  Backend -->|"/api/analysis/sentence"| Sentence["Validate input · reuse ANALYSIS quota for the same analysis"]
+  Sentence --> Analysis
   Backend --> Preview["Independent preview APIs"]
   Preview --> Gemini
   Agent["AI 에이전트 (피클 등)"] -->|"X-Agent-Key: /api/agent-inbox/postings"| AgentInbox["연결 키 검증 → 사용자 추천함 저장"]
@@ -133,5 +135,5 @@ flowchart LR
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
-- 에이전트가 보낸 공고는 사용자별 추천함에만 저장합니다. 키 원문은 발급 시 한 번만 보여 주고 해시만 저장하며, 인입 링크를 서버가 열지 않습니다. [추천함 API 계약](agent-inbox-api-spec.md) · [추천함 UI 계약](agent-inbox-ui-spec.md)
+- 에이전트가 보낸 공고는 사용자별 추천함에만 저장합니다. 공고는 근무지·경력·고용형태와 주요업무·자격요건·우대사항·기술스택을 항목별 칸에, 마감일을 `deadline_date`(DATE)에 함께 저장해 목록에서 마감 순서·마감 지난 정리를 할 수 있습니다. 키 원문은 발급 시 한 번만 보여 주고 해시만 저장하며, 인입 링크를 서버가 열지 않습니다. [추천함 API 계약](agent-inbox-api-spec.md) · [추천함 UI 계약](agent-inbox-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨웁니다. 디스패처는 활성 Spec별 준비 티켓을 평가하고 슬롯과 예상 변경 경로가 허용하는 범위에서 항목을 배정합니다. Codex 실행은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.

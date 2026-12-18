@@ -8,6 +8,8 @@ import com.jdsnack.aicost.AiCallLogRecorder;
 import com.jdsnack.aicost.AiCallTracker;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
+import com.jdsnack.gemini.GeminiGenerationConfig;
+import com.jdsnack.gemini.ThinkingLevel;
 import com.jdsnack.interview.InterviewPreviewRequest.AnalysisContext;
 import com.jdsnack.interview.InterviewPreviewResponse.Evidence;
 import com.jdsnack.interview.InterviewPreviewResponse.EvidenceType;
@@ -48,6 +50,7 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
     private final String apiKey;
     private final String model;
     private final Duration requestTimeout;
+    private final ThinkingLevel thinkingLevel;
 
     private AiCallLogRecorder callLogRecorder = AiCallLogRecorder.disabled();
 
@@ -57,7 +60,8 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             @Value("${GEMINI_API_KEY:}") String apiKey,
             @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
             @Value("${jdsnack.gemini.connect-timeout-seconds:10}") long connectTimeoutSeconds,
-            @Value("${jdsnack.gemini.interview-request-timeout-seconds:60}") long requestTimeoutSeconds
+            @Value("${jdsnack.gemini.interview-request-timeout-seconds:60}") long requestTimeoutSeconds,
+            @Value("${jdsnack.gemini.thinking-level.interview:}") String thinkingLevel
     ) {
         this(
                 objectMapper,
@@ -66,7 +70,8 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
                         .build(),
                 apiKey,
                 model,
-                Duration.ofSeconds(requestTimeoutSeconds)
+                Duration.ofSeconds(requestTimeoutSeconds),
+                ThinkingLevel.from(thinkingLevel)
         );
     }
 
@@ -77,11 +82,36 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
             String model,
             Duration requestTimeout
     ) {
+        this(objectMapper, httpClient, apiKey, model, requestTimeout, null);
+    }
+
+    /** 시간 설정만 바꿔 만들 때. 추론 수준은 설정에서만 정하므로 여기서는 보내지 않는다. */
+    public GeminiInterviewPreviewProvider(ObjectMapper objectMapper, String apiKey, String model,
+                                          long connectTimeoutSeconds, long requestTimeoutSeconds) {
+        this(
+                objectMapper,
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(connectTimeoutSeconds)).build(),
+                apiKey,
+                model,
+                Duration.ofSeconds(requestTimeoutSeconds),
+                null
+        );
+    }
+
+    GeminiInterviewPreviewProvider(
+            ObjectMapper objectMapper,
+            HttpClient httpClient,
+            String apiKey,
+            String model,
+            Duration requestTimeout,
+            ThinkingLevel thinkingLevel
+    ) {
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model.trim();
         this.requestTimeout = requestTimeout;
+        this.thinkingLevel = thinkingLevel;
     }
 
     @Override
@@ -143,6 +173,10 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
         return requestTimeout;
     }
 
+    ThinkingLevel thinkingLevel() {
+        return thinkingLevel;
+    }
+
     @Autowired(required = false)
     void setCallLogRecorder(AiCallLogRecorder callLogRecorder) {
         this.callLogRecorder = callLogRecorder == null ? AiCallLogRecorder.disabled() : callLogRecorder;
@@ -157,10 +191,11 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
                 + encodedKey);
     }
 
-    private String requestBody(String prompt) throws JsonProcessingException {
-        return objectMapper.writeValueAsString(new GeminiRequest(List.of(
-                new Content(List.of(new Part(prompt)))
-        )));
+    String requestBody(String prompt) throws JsonProcessingException {
+        return objectMapper.writeValueAsString(new GeminiRequest(
+                List.of(new Content(List.of(new Part(prompt)))),
+                GeminiGenerationConfig.forModel(model, thinkingLevel)
+        ));
     }
 
     String prompt(InterviewPreviewRequest request) throws JsonProcessingException {
@@ -388,7 +423,8 @@ public class GeminiInterviewPreviewProvider implements InterviewPreviewProvider 
         T parse(String responseBody) throws IOException;
     }
 
-    private record GeminiRequest(List<Content> contents) {
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private record GeminiRequest(List<Content> contents, GeminiGenerationConfig generationConfig) {
     }
 
     private record Content(List<Part> parts) {

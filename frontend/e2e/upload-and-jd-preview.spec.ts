@@ -106,11 +106,21 @@ async function mockFixtureFlow(
             missingKeywords,
             ...match,
           } },
-          sentence: { result: { edits: sentenceFixture?.edits ?? [{
+        },
+      },
+    })
+  })
+
+  await page.route('**/api/analysis/sentence', async (route) => {
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          edits: sentenceFixture?.edits ?? [{
             original: 'Spring Boot 기반 API를 개발했습니다.',
             improved: 'Spring Boot REST API를 설계하고 테스트 자동화로 안정성을 높였습니다.',
             reason: 'JD 핵심 역량과 성과를 구체적으로 연결했습니다.',
-          }] } },
+          }],
         },
       },
     })
@@ -379,6 +389,10 @@ for (const missingKeywords of [['Kubernetes'], []]) {
       await expect(result.getByRole('heading', { name: '우대사항' })).toHaveCount(0)
     }
 
+    const popup = await openSentenceWindow(page)
+    const popupClosed = popup.waitForEvent('close')
+    await popup.getByRole('button', { name: '창 닫기' }).click()
+    await popupClosed
     const downloadEvent = page.waitForEvent('download')
     await result.getByRole('button', { name: '내보내기' }).click()
     const download = await downloadEvent
@@ -670,12 +684,13 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
   await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   const result = page.getByRole('region', { name: '분석 결과' })
-  await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
+  await expect(result.getByRole('heading', { name: '분석을 완료하지 못했습니다' })).toBeVisible()
   const popup = await openSentenceWindow(page)
   await expect(popup.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
   const closed = popup.waitForEvent('close')
   await popup.getByRole('button', { name: '창 닫기' }).click()
   await closed
+  await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
   const sentence = result.getByRole('region', { name: '문장 첨삭' })
   const downloadEvent = page.waitForEvent('download')
   await result.getByRole('button', { name: '내보내기' }).click()
@@ -687,7 +702,6 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
   await expect(page.locator('body')).toHaveAttribute('data-print-requested', 'true')
   await page.emulateMedia({ media: 'print' })
   await expect(sentence.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
-  await expect(result.getByRole('alert')).toHaveCount(0)
 })
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 375, height: 667 }]) {

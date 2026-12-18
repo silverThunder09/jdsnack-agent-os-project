@@ -7,6 +7,8 @@ import com.jdsnack.aicost.AiCallLogRecorder;
 import com.jdsnack.aicost.AiCallTracker;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.GeminiApiException;
+import com.jdsnack.gemini.GeminiGenerationConfig;
+import com.jdsnack.gemini.ThinkingLevel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -31,6 +33,7 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
     private final ObjectMapper objectMapper;
     private final String apiKey;
     private final String model;
+    private final ThinkingLevel thinkingLevel;
 
     private AiCallLogRecorder callLogRecorder = AiCallLogRecorder.disabled();
 
@@ -38,13 +41,15 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
     public GeminiSentencePreviewProvider(
             ObjectMapper objectMapper,
             @Value("${GEMINI_API_KEY:}") String apiKey,
-            @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model
+            @Value("${GEMINI_MODEL:" + DEFAULT_MODEL + "}") String model,
+            @Value("${jdsnack.gemini.thinking-level.sentence:}") String thinkingLevel
     ) {
         this(
                 objectMapper,
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build(),
                 apiKey,
-                model
+                model,
+                ThinkingLevel.from(thinkingLevel)
         );
     }
 
@@ -54,10 +59,21 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
             String apiKey,
             String model
     ) {
+        this(objectMapper, httpClient, apiKey, model, null);
+    }
+
+    GeminiSentencePreviewProvider(
+            ObjectMapper objectMapper,
+            HttpClient httpClient,
+            String apiKey,
+            String model,
+            ThinkingLevel thinkingLevel
+    ) {
         this.objectMapper = objectMapper;
         this.httpClient = httpClient;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model == null || model.isBlank() ? DEFAULT_MODEL : model.trim();
+        this.thinkingLevel = thinkingLevel;
     }
 
     @Override
@@ -109,11 +125,14 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
                 + URLEncoder.encode(apiKey, StandardCharsets.UTF_8));
     }
 
-    private String requestBody(SentencePreviewRequest request) throws IOException {
-        return objectMapper.writeValueAsString(new GeminiRequest(List.of(
-                new Content(List.of(new Part(prompt(request))))
-        )));
+    String requestBody(SentencePreviewRequest request) throws IOException {
+        return objectMapper.writeValueAsString(new GeminiRequest(
+                List.of(new Content(List.of(new Part(prompt(request))))),
+                GeminiGenerationConfig.forModel(model, thinkingLevel)
+        ));
     }
+
+    ThinkingLevel thinkingLevel() { return thinkingLevel; }
 
     String prompt(SentencePreviewRequest request) {
         return """
@@ -201,7 +220,8 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
         return value == null || value.isBlank() ? "(none)" : value;
     }
 
-    private record GeminiRequest(List<Content> contents) {
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private record GeminiRequest(List<Content> contents, GeminiGenerationConfig generationConfig) {
     }
 
     private record Content(List<Part> parts) {

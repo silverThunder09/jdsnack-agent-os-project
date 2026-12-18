@@ -11,14 +11,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * AI 에이전트 추천함 API.
  *
- * <p>목록·가져오기·삭제·키 관리는 로그인 세션이 필요하고, 공고 인입만 에이전트 연결 키
+ * <p>목록·상세·가져오기·삭제·여러 건 처리·키 관리는 로그인 세션이 필요하고, 공고 인입만 에이전트 연결 키
  * ({@value #AGENT_KEY_HEADER})로 인증한다. 인입 키는 사용자 한 명에게 귀속되므로 다른 사용자의
  * 추천함에 쓸 수 없다.
  */
@@ -48,10 +47,19 @@ public class AgentInboxController {
     }
 
     @GetMapping("/api/agent-inbox/postings")
-    public ApiResponse<List<AgentJobPostingResponse>> list(HttpSession session) {
-        return ApiResponse.success(postingService.list(userId(session)).stream()
-                .map(AgentJobPostingResponse::from)
-                .toList());
+    public ApiResponse<AgentPostingPage> list(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "q", required = false) String q,
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) String limit,
+            HttpSession session
+    ) {
+        return ApiResponse.success(postingService.list(userId(session), status, q, cursor, limit));
+    }
+
+    @GetMapping("/api/agent-inbox/postings/{postingId}")
+    public ApiResponse<AgentJobPostingResponse> detail(@PathVariable String postingId, HttpSession session) {
+        return ApiResponse.success(AgentJobPostingResponse.from(postingService.detail(userId(session), postingId)));
     }
 
     @PostMapping("/api/agent-inbox/postings/{postingId}/import")
@@ -62,6 +70,27 @@ public class AgentInboxController {
         return ApiResponse.success(AgentJobPostingResponse.from(
                 postingService.markImported(userId(session), postingId)
         ));
+    }
+
+    @PostMapping("/api/agent-inbox/postings/bulk-import")
+    public ApiResponse<AgentPostingBulkResult> importPostings(
+            @RequestBody(required = false) AgentPostingBulkRequest request,
+            HttpSession session
+    ) {
+        return ApiResponse.success(postingService.markImportedAll(userId(session), request));
+    }
+
+    @PostMapping("/api/agent-inbox/postings/bulk-delete")
+    public ApiResponse<AgentPostingBulkResult> deletePostings(
+            @RequestBody(required = false) AgentPostingBulkRequest request,
+            HttpSession session
+    ) {
+        return ApiResponse.success(postingService.deleteAll(userId(session), request));
+    }
+
+    @PostMapping("/api/agent-inbox/postings/purge-expired")
+    public ApiResponse<AgentPostingBulkResult> purgeExpired(HttpSession session) {
+        return ApiResponse.success(postingService.deleteExpired(userId(session)));
     }
 
     @DeleteMapping("/api/agent-inbox/postings/{postingId}")

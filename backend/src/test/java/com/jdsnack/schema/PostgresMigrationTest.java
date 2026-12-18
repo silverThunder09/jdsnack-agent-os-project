@@ -17,6 +17,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -129,15 +130,15 @@ class PostgresMigrationTest {
         assertThat(agentInboxKeyRepository.findActiveByUserId(userId)).isEmpty();
 
         String sourceUrl = "https://example.com/jobs/" + userId;
-        AgentJobPosting created = agentJobPostingRepository.insert(userId, new AgentJobPostingDraft(
+        AgentJobPosting created = agentJobPostingRepository.insert(userId, draft(
                 "테스트 에이전트", "백엔드 신입 채용", "JDSnack", sourceUrl, "2026-12-31", "설명"
         ));
         assertThat(created.status()).isEqualTo(AgentJobPostingStatus.NEW);
         assertThat(created.createdAt()).isAfter(before);
         assertThat(created.importedAt()).isNull();
 
-        AgentJobPosting refreshed = agentJobPostingRepository.refresh(created, new AgentJobPostingDraft(
-                null, "백엔드 신입 채용(수정)", null, sourceUrl, null, null
+        AgentJobPosting refreshed = agentJobPostingRepository.update(created, draft(
+                "테스트 에이전트", "백엔드 신입 채용(수정)", "JDSnack", sourceUrl, "2026-12-31", "설명"
         ));
         assertThat(refreshed.title()).isEqualTo("백엔드 신입 채용(수정)");
         assertThat(refreshed.agentName()).isEqualTo("테스트 에이전트");
@@ -155,7 +156,18 @@ class PostgresMigrationTest {
                 String.class
         );
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "10.1");
+    }
+
+    /** 저장 계층에 넘기는 값. 상세 항목과 마감일 해석은 서비스가 채우지만, 바인딩 경로만 확인하려고 여기서 만든다. */
+    private static AgentJobPostingDraft draft(
+            String agentName, String title, String companyName, String sourceUrl, String deadline, String description
+    ) {
+        return new AgentJobPostingDraft(
+                agentName, title, companyName, sourceUrl, deadline,
+                deadline == null ? null : LocalDate.parse(deadline),
+                null, null, null, List.of(), List.of(), List.of(), List.of(), description
+        );
     }
 
     private void assertSeedRows() {

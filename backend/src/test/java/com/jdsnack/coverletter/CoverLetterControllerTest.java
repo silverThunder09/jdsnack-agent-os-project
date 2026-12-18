@@ -164,7 +164,7 @@ class CoverLetterControllerTest {
             mockMvc.perform(post("/api/analysis").session(session).contentType(MediaType.APPLICATION_JSON).content(analysis))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.match.result.matchingScore").isNumber())
-                    .andExpect(jsonPath("$.data.sentence.result.edits").isArray());
+                    .andExpect(jsonPath("$.data.sentence").doesNotHaveJsonPath());
         }
         for (String path : new String[]{"/api/analysis", PATH}) {
             mockMvc.perform(post(path).session(session).contentType(MediaType.APPLICATION_JSON)
@@ -177,7 +177,6 @@ class CoverLetterControllerTest {
                     .andExpect(jsonPath("$.error.metadata.remaining").value(0));
         }
         verify(matchService, times(analysisRequests)).preview(any());
-        verify(sentenceService, times(analysisRequests)).preview(any());
         verify(fixtureProvider, times(coverLetterRequests)).select(any(), any());
         assertThat(usedCount()).isEqualTo(5);
     }
