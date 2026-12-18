@@ -3,6 +3,9 @@ set -euo pipefail
 # The loop worker runs this inside WSL, where the real powershell.exe is on
 # PATH; keep publish validation on the fixture build tools.
 export JDSNACK_BUILD_TOOLS=native
+# 워커는 항목을 실행할 때 슬롯별 상태·임시 폴더를 환경으로 넘긴다(#469).
+# 그대로 물려받으면 픽스처 엔진이 실제 워커 상태 폴더에 기록해 검사가 조용히 실패한다.
+unset JDSNACK_LOOP_STATE_DIR JDSNACK_WORKTREE_TMPDIR
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
