@@ -71,6 +71,8 @@ test ! -f "$TEST_ROOT/.agent-os/runtime/autonomous-loop-state.json"
 test ! -d "$TEST_ROOT/.agent-os/runtime/.autonomous-loop.lock"
 
 # A malformed state remains a failure rather than becoming an idle success.
+# 대기 실행이 runtime 폴더를 만들지 않는 환경(워커 WSL)에서도 상태 파일을 쓸 수 있게 한다.
+mkdir -p "$TEST_ROOT/.agent-os/runtime"
 printf 'invalid json\n' > "$TEST_ROOT/.agent-os/runtime/autonomous-loop-state.json"
 set +e
 invalid_output="$(SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=fixture \
