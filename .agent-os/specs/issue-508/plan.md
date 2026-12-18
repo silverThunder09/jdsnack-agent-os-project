@@ -6,7 +6,8 @@
 
 ### T1. 현재 head의 일반 CI 실패를 반려 이슈로 전달
 
-- 상태: `ready`
+- 상태: `completed`
+- 결과: `pr-feedback-detector.yml`이 `workflow_run` 완료 시 감지 결과 `ci_failed`를 `file-review-rejection.sh --ci-event`로 넘겨 루프 PR의 현재 head 필수 CI 실패를 기존 `리뷰 반려` 이슈로 생성·갱신하고(실패 근거·민감값 제거 로그 20줄·브랜치 잠금·head 기록 중복 방지·연속 3회 `needs-human`·CI 통과 시 `--ci-pass` 초기화), 감지기는 check 분류와 `ci.required_passed`를 출력합니다. 검증용 `file-review-rejection-test.sh`, `pr-feedback-detector-test.sh`, `pr-feedback-workflow-test.sh`, `loop-dispatcher-test.sh`, `loop-worker-test.sh`에 TC-01~TC-04 사례를 추가했으나 이 폴백 세션은 셸 실행 권한이 거부되어 로컬 실행을 하지 못했고 PR CI의 `Workflow CI`에서 확인합니다.
 - 의존성은 없습니다.
 - paths: [.github/workflows/pr-feedback-detector.yml, scripts/pr-feedback-detector.sh, scripts/pr-feedback-detector-test.sh, scripts/pr-feedback-workflow-test.sh, scripts/file-review-rejection.sh, scripts/file-review-rejection-test.sh, scripts/loop-dispatcher-test.sh, scripts/loop-worker-test.sh, .agent-os/operations/pr-feedback-detector.md, docs/architecture/system-overview.md, .agent-os/specs/issue-508/acceptance-criteria.md, .agent-os/specs/issue-508/plan.md, .agent-os/specs/issue-508/traceability.md]
 - 필수 CI 실패 감지부터 신뢰된 반려 이슈 게시, 기존 디스패처와 워커의 동일 브랜치 수정 배정까지 연결합니다. 실패 근거, 중복 방지와 연속 실패 상한을 함께 적용합니다. 일시적 실패만 있는 경우는 T2까지 자동 게시를 보류합니다.
@@ -14,7 +15,7 @@
 
 ### T2. 일시적 실패 재실행과 운영 시간 확인
 
-- 상태: `pending`
+- 상태: `ready`
 - 의존성은 T1입니다.
 - paths: [.github/workflows/pr-feedback-detector.yml, scripts/pr-feedback-detector.sh, scripts/pr-feedback-detector-test.sh, scripts/pr-feedback-workflow-test.sh, .agent-os/operations/pr-feedback-detector.md, docs/architecture/system-overview.md, .agent-os/specs/issue-508/acceptance-criteria.md, .agent-os/specs/issue-508/plan.md, .agent-os/specs/issue-508/traceability.md]
 - 일시적인 실패는 1회 재실행하고 결과에 따라 종료하거나 기존 반려 경로로 넘깁니다. 실제 PR에서 실패와 반려 사이 시간을 기록할 수 있도록 GitHub의 실행·이슈 링크를 남깁니다.

@@ -57,6 +57,58 @@ run_detector ci_status_matrix
 assert_eq 10 "$exit_code" "CI status matrix exit code"
 assert_eq 6 "$(printf '%s' "$output" | jq '.failed_checks | length')" "CI status matrix failed checks"
 
+# issue-508 TC-01/TC-05 input: each failed required check carries its category.
+assert_eq '["failure","failure","transient","transient","action_required","transient"]' \
+    "$(printf '%s' "$output" | jq -c '[.failed_checks[].category]')" "CI status matrix categories"
+assert_eq 7 "$(printf '%s' "$output" | jq -r .ci.pr_number)" "CI summary PR number"
+assert_eq false "$(printf '%s' "$output" | jq -r .ci.required_passed)" "failed CI is not a pass"
+
+# issue-508 TC-04: the review check is not CI and a required CI pass is reported
+# so the CI rejection streak can reset. pr view is replaced, the rest is the fixture.
+pr_view_wrapper="$(mktemp "${TMPDIR:-/tmp}/jdsnack-detector-gh.XXXXXX")"
+cat > "$pr_view_wrapper" <<SH
+#!/usr/bin/env bash
+if [ "\$1" = pr ] && [ "\$2" = view ]; then
+    printf '%s\n' "\$FAKE_PR_VIEW"
+    exit 0
+fi
+exec "$FIXTURE_GH" "\$@"
+SH
+chmod +x "$pr_view_wrapper"
+run_pr_view() {
+    set +e
+    output="$(
+        GH_BIN="$pr_view_wrapper" \
+        GH_REPO=fixture/repo \
+        PR_FEEDBACK_FIXTURE_SCENARIO=ci_failure \
+        PR_FEEDBACK_REQUIRED_CHECKS=backend,review \
+        FAKE_PR_VIEW="$1" \
+        bash "$DETECTOR" --branch codex/example
+    )"
+    exit_code=$?
+    set -e
+}
+pr_view_with() {
+    printf '{"number":7,"title":"T2","url":"https://example.test/pr/7","state":"OPEN","headRefName":"codex/example","baseRefName":"main","headRefOid":"abc123","reviewDecision":"","additions":10,"deletions":2,"changedFiles":2,"statusCheckRollup":%s}' "$1"
+}
+
+run_pr_view "$(pr_view_with '[{"name":"backend","conclusion":"SUCCESS"},{"name":"review","conclusion":"FAILURE","detailsUrl":"https://example.test/check/review"}]')"
+assert_eq 10 "$exit_code" "review-only failure exit code"
+assert_eq review "$(printf '%s' "$output" | jq -r '.failed_checks[0].category')" "review check category"
+assert_eq true "$(printf '%s' "$output" | jq -r .ci.required_passed)" "CI passed while only review failed"
+assert_eq abc123 "$(printf '%s' "$output" | jq -r .ci.head_sha)" "CI summary head"
+
+run_pr_view "$(pr_view_with '[{"name":"backend","conclusion":"SUCCESS"}]')"
+assert_eq 0 "$exit_code" "passing CI exit code"
+assert_eq true "$(printf '%s' "$output" | jq -r .ci.required_passed)" "no-action output reports the CI pass"
+
+run_pr_view "$(pr_view_with '[{"name":"backend","conclusion":null,"status":"IN_PROGRESS"}]')"
+assert_eq false "$(printf '%s' "$output" | jq -r .ci.required_passed)" "pending CI is not a pass"
+
+run_pr_view "$(pr_view_with '[]')"
+assert_eq false "$(printf '%s' "$output" | jq -r .ci.required_passed)" "missing CI is not a pass"
+rm -f "$pr_view_wrapper"
+
 run_detector ci_optional
 assert_eq 0 "$exit_code" "optional check exit code"
 assert_eq no_action "$(printf '%s' "$output" | jq -r .status)" "optional check status"

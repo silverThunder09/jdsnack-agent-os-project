@@ -13,6 +13,10 @@ DIFF_LIMIT="${PR_DIFF_LIMIT:-$DEFAULT_DIFF_LIMIT}"
 DIFF_LIMIT_SOURCE="environment"
 ALERT_SCRIPT="${NEEDS_HUMAN_ALERT_SCRIPT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/notify-needs-human.sh}"
 ALERT_URL=""
+# Required checks published by the model review. They are review results, not
+# CI, so the CI rejection path ignores them and they never reset the CI streak.
+REVIEW_CHECK_NAMES="${JDSNACK_REVIEW_CHECK_NAMES:-review}"
+CI_STATE="null"
 
 usage() {
     cat <<'USAGE'
@@ -31,7 +35,8 @@ emit_no_action() {
     "$JQ_BIN" -n \
         --arg branch "$BRANCH" \
         --arg repo "$REPO" \
-        '{status: "no_action", branch: $branch, repository: $repo, event_key: null}'
+        --argjson ci "$CI_STATE" \
+        '{status: "no_action", branch: $branch, repository: $repo, event_key: null, ci: $ci}'
     exit 0
 }
 
@@ -84,6 +89,7 @@ emit_actionable() {
         --argjson failed_checks "$failed_checks" \
         --argjson pr "$pr_ref" \
         --argjson issue "$issue_ref" \
+        --argjson ci "$CI_STATE" \
         '{
           status: $status,
           branch: $branch,
@@ -94,7 +100,8 @@ emit_actionable() {
           prompt: $prompt,
           failed_checks: $failed_checks,
           pr: $pr,
-          issue: $issue
+          issue: $issue,
+          ci: $ci
         }'
     exit "$ACTIONABLE_EXIT"
 }
@@ -273,11 +280,35 @@ EOF
     fi
 fi
 
-failed_checks="$($JQ_BIN -c --argjson required "$required_checks" 'if . == null then [] else [.statusCheckRollup[]? | . as $check | select(
+review_checks="$(printf '%s' "$REVIEW_CHECK_NAMES" | tr ',' '\n' | "$JQ_BIN" -Rsc 'split("\n") | map(select(length > 0))')"
+
+# category: failure (FAILURE/ERROR), transient (runner/cancel/timeout),
+# action_required (needs a person), or review (model review check, not CI).
+failed_checks="$($JQ_BIN -c --argjson required "$required_checks" --argjson review "$review_checks" 'if . == null then [] else [.statusCheckRollup[]? | . as $check | select(
     (($required | index($check.name)) != null or ($required | index($check.workflowName)) != null or ($required | index($check.context)) != null)
     and (((.conclusion // .state // "") | ascii_upcase)
       | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"))
-  ) | {name: (.name // .context), context, conclusion: (.conclusion // .state), detailsUrl}] end' <<EOF
+  ) | ((.conclusion // .state // "") | ascii_upcase) as $result
+  | {name: (.name // .context), context, workflowName, conclusion: (.conclusion // .state), detailsUrl, completedAt,
+     category: (if (($review | index($check.name)) != null or ($review | index($check.context)) != null) then "review"
+                elif ($result | IN("FAILURE", "ERROR")) then "failure"
+                elif $result == "ACTION_REQUIRED" then "action_required"
+                else "transient" end)}] end' <<EOF
+$pr_payload
+EOF
+)"
+
+# Whether every required CI check (review excluded) passed on the current head.
+# A pass resets the consecutive CI rejection count (api-spec: 중복과 연속 실패).
+CI_STATE="$($JQ_BIN -c --argjson required "$required_checks" --argjson review "$review_checks" 'if . == null then null else
+  . as $pr
+  | ($required | map(select(. as $name | ($review | index($name)) == null))) as $ci_required
+  | {pr_number: .number, head_sha: .headRefOid,
+     required_passed: (($ci_required | length) > 0 and all($ci_required[]; . as $name
+       | [$pr.statusCheckRollup[] | select(.name == $name or .workflowName == $name or .context == $name)] as $matches
+       | ($matches | length) > 0
+         and all($matches[]; ((.conclusion // .state // "") | ascii_upcase) | IN("SUCCESS", "NEUTRAL", "SKIPPED"))))}
+  end' <<EOF
 $pr_payload
 EOF
 )"

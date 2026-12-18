@@ -86,6 +86,19 @@ marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
 [ "$(jq -r '.kind + " " + .key' <<<"$marker")" = 'repair repair:27' ] || fail 'repair marker kind and key'
 [ "$(jq -r '.decision.status + " " + .decision.branch' <<<"$marker")" = 'dispatch_repair codex/current-T1' ] || fail 'repair marker decision'
 
+# 2c. issue-508 TC-01: a required CI failure rejection filed by the runner owner
+#     uses the same title and is assigned as a repair of the PR branch.
+ci_body="$(printf '<!-- jdsnack-ci-rejection pr=497 head=%s -->\\nPR #497의 현재 head에서 필수 CI가 실패했습니다.\\n\\n- 반려 사유: 필수 CI 실패' "$(printf 'a%.0s' $(seq 40))")"
+set_state '{"branches":["codex/current-T1"],"issues":[
+  {"number":28,"title":"리뷰 반려: codex/current-T1","body":"'"$ci_body"'","labels":[],"state":"open","author":"silverThunder09"}
+]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'CI rejection repair exit code'
+jq -e '.issues[] | select(.number == 28) | .labels | index("loop:queued")' "$FAKE_GH_STATE" >/dev/null || fail 'CI rejection issue must be queued'
+marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
+[ "$(jq -r '.kind + " " + .decision.status + " " + .decision.branch' <<<"$marker")" = 'repair dispatch_repair codex/current-T1' ] \
+  || fail 'CI rejection must dispatch a repair of the same branch'
+# A needs-human CI stop is skipped like issue #26 in case 2b.
+
 # #496: The merged ticket is never reimplemented. The same recovery decision
 # applies whether GitHub deleted the ticket branch or kept it.
 merged_ticket='{"number":400,"state":"closed","merged_at":"2026-12-09T07:49:00Z",

@@ -101,6 +101,11 @@ flowchart LR
   RealUrl -->|pass| Approval["dependent approval job\nrecheck PR SHA + required checks"]
   Approval -->|squash auto-merge| MainPush
   Review -->|"fail / invalid result"| Human["needs-human alert"]
+  Review -->|"NEEDS_HUMAN / REQUEST_CHANGES"| Rejection["리뷰 반려: codex/* Issue\n(runner 소유자 로그인)"]
+  PrContract -->|"현재 head 필수 CI 실패"| CiFeedback["PR Feedback Detector\n루프 PR·현재 head·실패 근거 확인"]
+  CiFeedback -->|"일반 실패, 연속 3회 미만"| Rejection
+  CiFeedback -->|"연속 3회 도달"| Human
+  Rejection --> Dispatcher
   Worker -->|"loop:failed / loop:blocked"| Human
 ```
 
