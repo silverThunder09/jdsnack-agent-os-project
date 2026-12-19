@@ -292,6 +292,17 @@
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 507
+    },
+    {
+      "id": "issue-582",
+      "slug": "issue-582",
+      "title": "[Feature] 호스트 러너 과금 분 줄이기: 디스패처 self-hosted 이동·PR CI 작업 통합·main 중복 CI 제거",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/issue-582",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 582
     }
   ]
 }

@@ -5,6 +5,7 @@
 ## 현재 active Feature Spec
 
 - [리뷰어에게 현재 PR의 CI 테스트·E2E 실행 근거 전달](../specs/issue-507/requirements.md)
+- [GitHub-hosted 러너 과금 분 절감](../specs/issue-582/requirements.md)
 
 ## 최근 완료 Feature Spec
 
