@@ -94,7 +94,9 @@ flowchart LR
   SpecPR --> PrContract
   PrContract --> Reuse["직전 PASS에서 원본 리뷰까지 출처 추적\n각 base 갱신과 현재 CI 확인"]
   Reuse -->|조건 충족| Check["현재 head에 review check 게시"]
-  Reuse -->|전체 리뷰| Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
+  PrContract --> CiEvidence["현재 head CI 근거\n경로 선택 + Workflow CI JSON artifact"]
+  Reuse -->|전체 리뷰| CiEvidence
+  CiEvidence -->|"GitHub run/attempt/job/check/checkout 대조"| Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
   Reuse -->|base 충돌| Human
   Review -->|PASS| Check
   Check -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]

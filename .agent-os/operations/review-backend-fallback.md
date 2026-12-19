@@ -29,6 +29,12 @@
 - 추가 사람 승인 수는 이 저장소의 자동화 정책에서 0입니다. GitHub branch protection에 실제로 설정된 필수 승인 수가 0보다 크면 GitHub 보호 규칙은 그대로 존중합니다. 위험도 라벨만으로 사람 승인을 추가하지 않습니다.
 - review workflow는 `workflow_run`의 기본 브랜치 SHA에서 실행되므로, job 완료 뒤 GitHub Actions `checks:write` 토큰으로 이름이 `review`인 check run을 정확한 PR head SHA에 게시·갱신합니다. approval job은 check-run의 `head_sha`·`external_id`와 PR check 목록의 URL을 대조하고, 같은 workflow run의 `publish_review_check` job과 실제 공고 URL e2e `real_url_e2e` job이 성공한 경우에만 실행됩니다. 그 check와 필수 CI가 모두 통과해야 merge job이 계속됩니다.
 
+## CI 실행 근거
+
+- 기존 필수 게이트 확인 후 trusted `scripts/ci-test-evidence.py`가 GitHub API에서 PR Router의 현재 head/merge ref check 및 최신 run attempt job을 확인합니다. 근거 조회 전용 job 토큰은 `gh api` 자식 프로세스에 전달하고 모델 호출 전에 환경에서 제거합니다. merge checkout은 서버가 제공한 PR merge commit과 두 부모 SHA를 대조합니다. artifact의 이름·run·생성 시각·job·step·checkout·PR 식별자를 확인하고 같은 시도가 유지되는지 재확인합니다.
+- PR이 만든 스위트 요약은 고정 명령·스위트 식별자와 결과만 전달합니다. 임의 로그·환경값·알 수 없는 필드는 버리고, 알려지지 않은 check 이름은 출처 링크로 확인합니다. 상세 결과는 UTF-8 16 KiB 이내이며 생략 수를 명시합니다. 조회 실패나 모호한 상세 근거는 확인 불가로 표시합니다. 필수 게이트와 PR 이동 확인은 기존 중단 조건을 따릅니다.
+- Codex와 Claude는 동일 시나리오의 CI 실행이 확인되면 로컬 실행 기록 누락만으로 감점하지 않습니다. `tests` 설명의 `CI used:` 뒤 확인된 스위트 식별자 또는 `CI unused:` / `CI unavailable:` 사유를 남깁니다. 보고서의 `evidence`는 실제 인용과 제공된 근거의 미사용·확인 불가를 구분하고, 재사용은 original review head/run과 현재 필수 체크 확인을 표시합니다.
+
 ## 중단 조건
 
 - Codex 리뷰 실행 실패, Codex 구조화 결과 누락/오류, `NEEDS_HUMAN`, 비-PASS 판정, 4점 미만

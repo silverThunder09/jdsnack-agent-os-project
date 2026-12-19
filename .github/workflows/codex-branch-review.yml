@@ -48,6 +48,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      actions: read
+      checks: read
     env:
       # 리뷰 중 `./gradlew test`가 러너 호스트의 운영 Neon 주소를 상속해
       # PostgresMigrationTest를 켜지 않도록 빈 값으로 덮는다(#556).
@@ -201,6 +203,7 @@ jobs:
         env:
           CLAUDE_BIN: claude
           CODEX_BIN: codex
+          JDSNACK_CI_EVIDENCE_TOKEN: ${{ github.token }}
         run: |
           $fallback = Join-Path $env:GITHUB_WORKSPACE 'scripts/review-backend-fallback.ps1'
           if (-not (Test-Path -LiteralPath $fallback -PathType Leaf)) {

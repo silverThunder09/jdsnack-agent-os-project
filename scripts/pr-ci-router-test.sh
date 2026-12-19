@@ -46,7 +46,13 @@ assert_contains "$ROUTER" 'name: Run compose smoke test'
 assert_contains "$ROUTER" 'name: Validate Agent OS docs'
 assert_contains "$ROUTER" 'name: Workflow CI'
 assert_contains "$ROUTER" 'run: bash scripts/docs-harness.sh'
-assert_contains "$ROUTER" 'run: bash scripts/workflow-ci-test.sh'
+assert_contains "$ROUTER" 'bash scripts/workflow-ci-test.sh || result=$?'
+assert_contains "$ROUTER" 'exit "$result"'
+assert_contains "$ROUTER" 'ci-evidence-workflow-${{ github.run_attempt }}'
+assert_contains "$ROUTER" 'ci-evidence-detect-${{ github.run_attempt }}'
+assert_contains "$ROUTER" "- 'scripts/ci-test-evidence*.py'"
+assert_contains "$ROUTER" "- 'scripts/review-backend-fallback-contract-test.ps1'"
+assert_contains "$ROUTER" "- 'scripts/workflow-ci-test.sh'"
 assert_not_contains "$ROUTER" 'uses: ./.github/workflows/'
 
 container_filter="$(sed -n '/^            container:/,/^            docs:/p' "$ROUTER")"

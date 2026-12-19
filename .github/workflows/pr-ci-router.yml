@@ -59,6 +59,11 @@ jobs:
               - 'scripts/real-url-e2e-test.sh'
               - 'scripts/real-url-e2e-cases.json'
               - 'scripts/review-backend-fallback.ps1'
+              - 'scripts/review-backend-fallback-contract-test.ps1'
+              - 'scripts/reuse-pr-review*.ps1'
+              - 'scripts/ci-test-evidence*.py'
+              - 'scripts/workflow-ci-test.sh'
+              - 'scripts/pr-ci-router-test.sh'
               - 'scripts/trusted-hooks/**'
               - 'scripts/install-git-hooks.sh'
               - 'scripts/install-git-hooks-test.sh'
@@ -71,6 +76,24 @@ jobs:
               - 'scripts/publish-codex-branch*.sh'
               - 'scripts/file-review-rejection*.sh'
               - 'scripts/test-fixtures/fake-gh/**'
+
+      - name: Save path selection
+        continue-on-error: true
+        env:
+          SELECT_BACKEND: ${{ steps.filter.outputs.backend }}
+          SELECT_FRONTEND: ${{ steps.filter.outputs.frontend }}
+          SELECT_CONTAINER: ${{ steps.filter.outputs.container }}
+          SELECT_DOCS: ${{ steps.filter.outputs.docs }}
+          SELECT_WORKFLOW: ${{ steps.filter.outputs.workflow }}
+        run: python3 scripts/ci-test-evidence.py init "$RUNNER_TEMP/ci-evidence.json" 'Detect changed CI areas'
+
+      - name: Publish path selection
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-detect-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
 
   pr_contract:
     name: Validate PR contract
@@ -285,7 +308,26 @@ jobs:
           # Contract tests compare PR base/head using a three-dot Git diff.
           fetch-depth: 0
       - name: Validate workflow contracts
-        run: bash scripts/workflow-ci-test.sh
+        run: |
+          export JDSNACK_CI_EVIDENCE_FILE="$RUNNER_TEMP/ci-evidence.json"
+          if ! python3 scripts/ci-test-evidence.py init "$JDSNACK_CI_EVIDENCE_FILE" 'Workflow CI'; then
+            unset JDSNACK_CI_EVIDENCE_FILE
+          fi
+          result=0
+          bash scripts/workflow-ci-test.sh || result=$?
+          if [ -n "${JDSNACK_CI_EVIDENCE_FILE:-}" ]; then
+            python3 scripts/ci-test-evidence.py finish "$JDSNACK_CI_EVIDENCE_FILE" "$result" || echo 'CI evidence unavailable'
+          fi
+          exit "$result"
+
+      - name: Publish Workflow CI evidence
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-workflow-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
 
   gate:
     name: PR CI Gate

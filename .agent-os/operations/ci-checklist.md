@@ -18,6 +18,8 @@
 - 보호 브랜치 required check는 Router의 선택 결과를 반영하는 `PR CI Gate`로 전환해야 하며, workflow-level path filter만 먼저 적용해 required check를 누락시키지 않습니다.
 - 모든 PR은 `Validate PR contract` job에서 Conventional Commits 제목·커밋 summary, PR 본문 필수 섹션, 기능/CI·운영 범위를 검증합니다. Router는 변경 경로에 해당하는 기능 CI를 병렬로 선택 실행하며, 계약 또는 선택된 CI가 실패한 PR은 `PR CI Gate`에서 실패합니다.
 
+PR Router는 경로 선택(`ci-evidence-detect-{attempt}`)과 Workflow CI 스위트(`ci-evidence-workflow-{attempt}`) 요약을 JSON artifact로 게시합니다. 각 스위트는 실제 하위 명령의 종료 결과를 기록하며 수집·게시 실패가 원래 테스트 결과를 변경하지 않습니다. 동일 run의 최신 시도와 GitHub job/check/step을 대조한 근거만 리뷰 입력에 채택합니다. 경로 선택이 확인된 skip과 사유 미확인 skip을 구별합니다.
+
 ## 권장 트리거
 
 - PR 생성 또는 갱신

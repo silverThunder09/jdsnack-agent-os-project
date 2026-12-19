@@ -209,6 +209,7 @@ function Assert-Case {
         $check.output.summary -notlike "*$($outputs.message)*PASS $($fixture.record.score)/5*" -or
         $outputs.message -notlike "*$($oldHead.Substring(0, 7))*" -or
         $fixture.comments[0].body -notlike "*original review head SHA: $oldHead*$($outputs.message)*" -or
+        $fixture.comments[0].body -notlike "*evidence: reused model review at head $oldHead*current-head required checks verified separately*no new model CI citations*" -or
         $provenance.kind -ne 'reused' -or $provenance.headSha -ne $fixture.pr.head.sha -or
         $provenance.baseSha -ne $fixture.pr.base.sha -or $provenance.prNumber -ne 42 -or
         $provenance.previousRunId -cne $PreviousRunId -or $provenance.previousRunAttempt -cne $PreviousAttempt) {

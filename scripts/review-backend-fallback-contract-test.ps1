@@ -50,6 +50,14 @@ if ($ciEvidenceMarkerCount -ne 2 -or $ciEvidenceInterpolationCount -ne 2) {
     throw 'Both review prompts must include the verified GitHub CI evidence.'
 }
 
+if ([regex]::Matches($fallbackSource, 'do not deduct points solely because that local execution is missing').Count -ne 2) {
+    throw 'TC-04: Both prompts must accept confirmed CI execution of the same scenario.'
+}
+if ($fallbackSource.IndexOf('Remove-Item Env:JDSNACK_CI_EVIDENCE_TOKEN') -lt 0 -or
+    $fallbackSource.IndexOf('Remove-Item Env:JDSNACK_CI_EVIDENCE_TOKEN') -gt $fallbackSource.IndexOf('$claudePrompt =')) {
+    throw 'TC-05: evidence token must be removed before model invocation.'
+}
+
 $rubricPrompt = '<rubric>: PASS: ...'
 $scorePrompt = 'score rationale: <reported score>/5: ...'
 $rubricPromptCount = [regex]::Matches($fallbackSource, [regex]::Escape($rubricPrompt)).Count
@@ -89,6 +97,7 @@ $reviewFunctionNames = @(
     'Get-PaginatedJsonItems'
     'Get-RequiredCheckFailure'
     'Assert-CurrentReviewTarget'
+    'Get-ReviewCiCitation'
     'Get-VerifiedReviewCiEvidence'
 )
 foreach ($functionName in $reviewFunctionNames) {
@@ -111,6 +120,9 @@ foreach ($functionName in $reviewFunctionNames) {
     $currentPullRequest = @{ state = 'OPEN'; baseRefOid = $BaseSha; headRefOid = $HeadSha }
     $requests = [System.Collections.Generic.List[string]]::new()
 
+    function Get-ReviewCiDetail {
+        return 'CI-2-1: Workflow CI | bash scripts/workflow-ci-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
+    }
     function Resolve-ToolPath { return 'Invoke-FixtureGitHub' }
     function Invoke-FixtureGitHub {
         $global:LASTEXITCODE = 0
@@ -142,10 +154,17 @@ foreach ($functionName in $reviewFunctionNames) {
         $evidence = Get-VerifiedReviewCiEvidence
         if ($evidence -notmatch $BaseSha -or $evidence -notmatch $HeadSha -or
             $evidence -notmatch 'Validate PR contract and PR CI Gate passed' -or
+            $evidence -notmatch 'Loop worker tests passed' -or
             ($requests -join ',') -cne 'refs,required,gates,refs') {
             throw 'Verified evidence was not scoped to the current PR and its passing CI checks.'
         }
 
+        # TC-04: cite only a supplied suite identifier, never fabricate a link.
+        $used = Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-2-1' -Evidence $evidence
+        if ($used -notmatch 'CI used' -or $used -notmatch 'actions/runs/10/job/2') { throw 'CI citation missing.' }
+        if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-9-9' -Evidence $evidence) -notmatch 'unverifiable') { throw 'Invented CI citation accepted.' }
+        if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI unused: scenario mismatch' -Evidence $evidence) -notmatch 'no verified suite cited') { throw 'Unused evidence missing.' }
+        if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI unavailable: missing summary' -Evidence '') -notmatch 'unavailable') { throw 'Unknown evidence missing.' }
         $requests.Clear()
         $lastPullRequest = $currentPullRequest.Clone()
         $lastPullRequest.headRefOid = 'c' * 40
