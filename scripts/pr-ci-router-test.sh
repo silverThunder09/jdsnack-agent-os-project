@@ -74,6 +74,30 @@ assert_contains "$ROUTER" "- 'scripts/review-backend-fallback-contract-test.ps1'
 assert_contains "$ROUTER" "- 'scripts/workflow-ci-test.sh'"
 assert_not_contains "$ROUTER" 'uses: ./.github/workflows/'
 
+# TC-06/TC-07: report uploads cannot change the original product checks.
+# The optional fixture browser job must finish before PR CI Gate, without
+# adding a required result or running on the trusted review host.
+ruby -ryaml -e '
+  jobs = YAML.load_file(ARGV.fetch(0)).fetch("jobs")
+  browser = jobs.fetch("browser_evidence")
+  abort "Browser evidence must be selected for frontend changes" unless browser["if"] == "${{ needs.detect.outputs.frontend == '\''true'\'' }}"
+  abort "Browser job must be optional on hosted runner" unless browser["runs-on"] == "ubuntu-latest" && browser["continue-on-error"] == true
+  gate = jobs.fetch("gate")
+  abort "Gate must wait for browser evidence without requiring success" unless gate.fetch("needs").include?("browser_evidence") &&
+    !gate.fetch("steps").first.fetch("if").include?("browser_evidence")
+  %w[backend postgres_schema frontend browser_evidence].each do |job|
+    steps = jobs.fetch(job).fetch("steps")
+    save, publish = steps.last(2)
+    abort "Missing normalized report in #{job}" unless save["name"] == "Save test report summary" &&
+      save["run"].include?("scripts/ci-test-evidence.py report") && publish["name"] == "Publish test report summary" &&
+      [save, publish].all? { |step| step["continue-on-error"] == true && step["if"] == "${{ !cancelled() }}" } &&
+      publish.dig("with", "name") == "ci-evidence-#{job}-${{ github.run_attempt }}" &&
+      publish.dig("with", "path") == "${{ runner.temp }}/ci-evidence.json"
+  end
+' "$ROUTER"
+assert_contains "$ROUTER" 'run: npm run test:e2e -- --reporter=json'
+assert_contains "$ROUTER" 'run: npx playwright install --with-deps chromium'
+
 container_filter="$(sed -n '/^            container:/,/^            docs:/p' "$ROUTER")"
 case "$container_filter" in
     *"- 'backend/**'"*) ;;

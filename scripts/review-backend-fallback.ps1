@@ -537,14 +537,18 @@ function Get-ReviewCiDetail {
     $python = Resolve-ToolPath 'python'
     if ([string]::IsNullOrWhiteSpace($python)) { $python = Resolve-ToolPath 'python3' }
     if ([string]::IsNullOrWhiteSpace($python)) { return 'CI detailed evidence unavailable.' }
+    $previousEncoding = [Console]::OutputEncoding
     try {
-        $detail = & $python (Join-Path $Workspace 'scripts/ci-test-evidence.py') collect $Repository $PullRequestNumber $BaseSha $HeadSha 2>$null | Out-String
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $detail = & $python -X utf8 (Join-Path $Workspace 'scripts/ci-test-evidence.py') collect $Repository $PullRequestNumber $BaseSha $HeadSha 2>$null | Out-String
         if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($detail) -or [Text.Encoding]::UTF8.GetByteCount($detail.Trim()) -gt 16384) {
             return 'CI detailed evidence unavailable.'
         }
         return $detail.Trim()
     } catch {
         return 'CI detailed evidence unavailable.'
+    } finally {
+        [Console]::OutputEncoding = $previousEncoding
     }
 }
 
@@ -588,7 +592,7 @@ The workflow verified these results from GitHub before starting the review.
 - Head SHA: $HeadSha
 - Validate PR contract and PR CI Gate passed.
 - Required CI checks satisfied repository policy, including allowed path-filtered skips.
-Use these results as CI evidence for the reviewed head. Evaluate the diff and test coverage independently. The approval job verifies the merge gates again after review.
+Use these results as CI evidence for the reviewed head. Evaluate the diff and test coverage independently. Tool-reported counts and scenario results are supplemental data associated with the verified command citation, not independent attestations of individual assertions. Playwright fixture route mocks do not establish real URL or Gemini execution. The approval job verifies the merge gates again after review.
 $detail
 "@
 }

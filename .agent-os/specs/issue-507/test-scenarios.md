@@ -15,4 +15,8 @@ GitHub API·artifact 조회를 대역으로 재현합니다. 리뷰 경로는 [�
 
 ## 운영 검증
 
+TC-06~TC-08은 `python -B scripts/ci-test-evidence-test.py`에서 Gradle XML·Vitest JSON·Playwright JSON 정규화, 선택 job/step 출처, artifact 결손·위조·불일치, 브라우저 제목 카탈로그 및 운영 관찰 입력을 대역 검증합니다. Router 계약 테스트는 보고 step의 실패 격리, 브라우저의 frontend 선택과 gate 완료 의존성 및 기존 실패 조건 유지 여부를 확인합니다. PowerShell 리뷰 계약 테스트는 명령 출처 인용과 도구 보고값·실환경 실행의 구분을 확인합니다.
+
 Issue #507이 제공한 2026-12-14 사례(4건 중 CI 근거 전달로 직접 해결하려는 사례 #497 1건)를 기준으로 삼습니다. Feature 전체가 main에 반영된 뒤 모델 리뷰를 실제 실행한 서로 다른 루프 PR 3건 이상에서 최종 리뷰 원본, head와 run 링크, score/decision, 실행 근거 부족만의 중단 여부를 수집합니다. 이전 리뷰 재사용, 중복 이벤트는 새 표본으로 세지 않습니다. #488·#492처럼 실URL 근거가 아직 사전 CI 범위 밖인 사례와 다른 결함 동반 사례는 별도로 기록합니다. 기준과 관찰 표본의 건수·비율, 차이를 [추적성](traceability.md)의 운영 기록에 보고하며 작은 표본에서는 관측값으로 해석합니다.
+
+운영자는 관찰 일자와 원본 리뷰를 확인하여 PR별 최종 모델 리뷰를 JSON 배열의 `pr_number`, `head_sha`, `run_id`, `run_attempt`, `decision`, `score`, `reused` 및 `reason`에 기록합니다. `reason`은 `evidence_only`(3/5 NEEDS_HUMAN에 실행 근거 부족만 존재), `other_findings`, `real_url_outside_scope`, `pass`, `other` 중 하나입니다. `python3 scripts/ci-test-evidence.py measure <owner/repo> <관찰.json>`으로 종합합니다. 동일 원본 중복 및 재사용을 제외하고 같은 PR의 상충하는 최종 리뷰를 거부하며, 3건 미만에는 `waiting`과 확보 표본을 표시합니다. 분자·분모, 출처, 기준 대비 퍼센트포인트 차이를 확인하여 관찰 날짜와 함께 추적성에 남깁니다.
