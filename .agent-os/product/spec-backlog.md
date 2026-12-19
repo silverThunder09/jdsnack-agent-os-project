@@ -4,10 +4,11 @@
 
 ## 현재 active Feature Spec
 
-- [루프 PR의 필수 CI 실패를 같은 브랜치에서 자동 수정](../specs/issue-508/requirements.md)
+- [리뷰어에게 현재 PR의 CI 테스트·E2E 실행 근거 전달](../specs/issue-507/requirements.md)
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **루프 PR의 필수 CI 실패를 같은 브랜치에서 자동 수정**은 [Spec](../archive/specs/issue-508/requirements.md)에 보관합니다(Issue #508).
 - 완료된 **update-branch 후 이전 PR 리뷰 재사용**은 [Spec](../archive/specs/issue-471/requirements.md)에 보관합니다(Issue #471).
 - 완료된 **디스패처의 Feature 티켓 병렬 배정**은 [Spec](../archive/specs/2026-12-15-issue-470/requirements.md)에 보관합니다(Issue #470).
 - 완료된 **자율 루프 워커의 병렬 실행 슬롯**은 [Spec](../archive/specs/2026-12-14-issue-469/requirements.md)에 보관합니다(Issue #469).

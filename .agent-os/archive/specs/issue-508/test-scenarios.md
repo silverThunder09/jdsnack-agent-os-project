@@ -1,6 +1,6 @@
 # 테스트 시나리오
 
-GitHub 응답 대역으로 실행, 실패 job, 이슈 작성자 및 페이지가 나뉜 이슈·댓글을 구성합니다. [감지기 테스트](../../../scripts/pr-feedback-detector-test.sh), [피드백 워크플로 테스트](../../../scripts/pr-feedback-workflow-test.sh), [반려 이슈 테스트](../../../scripts/file-review-rejection-test.sh)와 [워커 회귀](../../../scripts/loop-worker-test.sh)가 기존 진입점입니다.
+GitHub 응답 대역으로 실행, 실패 job, 이슈 작성자 및 페이지가 나뉜 이슈·댓글을 구성합니다. [감지기 테스트](../../../../scripts/pr-feedback-detector-test.sh), [피드백 워크플로 테스트](../../../../scripts/pr-feedback-workflow-test.sh), [반려 이슈 테스트](../../../../scripts/file-review-rejection-test.sh)와 [워커 회귀](../../../../scripts/loop-worker-test.sh)가 기존 진입점입니다.
 
 | ID | 실행 | 기대 결과 |
 |---|---|---|

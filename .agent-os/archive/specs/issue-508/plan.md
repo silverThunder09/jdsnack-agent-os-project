@@ -2,7 +2,7 @@
 
 - 구현 상태: `completed`
 
-마지막 수정일은 2026-12-18입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하고 검증 결과는 [추적성](traceability.md)에 남깁니다.
+마지막 수정일은 2026-12-18입니다. [완료 정의](../../../standards/definition-of-done.md)를 적용하고 검증 결과는 [추적성](traceability.md)에 남깁니다.
 
 ### T1. 현재 head의 일반 CI 실패를 반려 이슈로 전달
 
