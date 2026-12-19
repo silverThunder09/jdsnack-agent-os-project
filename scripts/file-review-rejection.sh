@@ -93,11 +93,19 @@ ci_lock_trace() {
 }
 
 ci_lock_owner() {
-  # Prints the PID recorded in the lock, or nothing while it is being written.
+  # Prints the PID recorded in the lock file, or nothing while it is being written.
   local owner=""
-  { IFS= read -r owner < "$ci_lock_dir/owner"; } 2>/dev/null || true
+  { IFS= read -r owner < "$ci_lock_file"; } 2>/dev/null || true
   [[ "$owner" =~ ^[0-9]+$ ]] && printf '%s\n' "$owner"
   return 0
+}
+
+ci_lock_try() {
+  # Creates the lock file with the owner PID in one step. Bash opens a
+  # noclobber redirection with O_CREAT|O_EXCL itself, so exactly one process
+  # can create the file. An external mkdir's exit status is not relied on:
+  # concurrent mkdir calls were both reported as successful on hosted runners.
+  ( set -C; printf '%s\n' "$$" > "$ci_lock_file" ) 2>/dev/null
 }
 
 ci_lock_release() {
@@ -108,17 +116,16 @@ ci_lock_release() {
   [ "${BASHPID:-$$}" = "$$" ] || return 0
   [ "$(ci_lock_owner)" = "$$" ] || { ci_lock_trace "release skipped: owner changed"; return 0; }
   # Traced before removal so the timeline never shows the next owner first.
-  ci_lock_trace "released $ci_lock_dir"
+  ci_lock_trace "released $ci_lock_file"
   ci_lock_held=false
-  rm -f "$ci_lock_dir/owner"
-  rmdir "$ci_lock_dir" 2>/dev/null || true
+  rm -f "$ci_lock_file"
   return 0
 }
 
 ci_lock_stale() {
-  # A lock is stale only when its owner process is gone. A lock whose owner was
-  # never written (crash between mkdir and write) is stale after 10 minutes.
-  # The directory mtime alone never makes a lock with a live owner stale.
+  # A lock is stale only when its owner process is gone. A lock file whose owner
+  # was never written (crash between create and write) is stale after 10 minutes.
+  # The file mtime alone never makes a lock with a live owner stale.
   local owner
   owner="$(ci_lock_owner)"
   if [ -n "$owner" ]; then
@@ -126,35 +133,34 @@ ci_lock_stale() {
     [ -d "/proc/$owner" ] && return 1
     return 0
   fi
-  [ -n "$(find "$ci_lock_dir" -maxdepth 0 -mmin +10 2>/dev/null)" ]
+  [ -n "$(find "$ci_lock_file" -maxdepth 0 -mmin +10 2>/dev/null)" ]
 }
 
 ci_lock() {
   # Serializes filing for one branch on this host. The review workflow and the
   # feedback detector run on the same self-hosted runner host.
   local waited=0 stale_owner
-  ci_lock_dir="$CI_LOCK_ROOT/jdsnack-ci-rejection-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_').lock"
-  until mkdir "$ci_lock_dir" 2>/dev/null; do
+  ci_lock_file="$CI_LOCK_ROOT/jdsnack-ci-rejection-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_').lock"
+  until ci_lock_try; do
+    [ -f "$ci_lock_file" ] || [ ! -e "$ci_lock_file" ] \
+      || ci_fail "branch lock path is not a regular file: $ci_lock_file"
     if ci_lock_stale; then
       stale_owner="$(ci_lock_owner)"
       # Re-check just before removal so a lock another waiter has just taken
       # over is not removed.
       if ci_lock_stale && [ "$(ci_lock_owner)" = "$stale_owner" ]; then
-        ci_lock_trace "stale removed owner=${stale_owner:-none} $ci_lock_dir"
-        rm -f "$ci_lock_dir/owner"
-        rmdir "$ci_lock_dir" 2>/dev/null || true
+        ci_lock_trace "stale removed owner=${stale_owner:-none} $ci_lock_file"
+        rm -f "$ci_lock_file"
         continue
       fi
     fi
-    [ "$waited" -lt "$CI_LOCK_WAIT_SECONDS" ] || ci_fail "branch lock busy: $ci_lock_dir (owner $(ci_lock_owner))"
+    [ "$waited" -lt "$CI_LOCK_WAIT_SECONDS" ] || ci_fail "branch lock busy: $ci_lock_file (owner $(ci_lock_owner))"
     sleep 1
     waited=$((waited + 1))
   done
-  printf '%s\n' "$$" > "$ci_lock_dir/owner.$$" && mv -f "$ci_lock_dir/owner.$$" "$ci_lock_dir/owner" \
-    || { rm -f "$ci_lock_dir/owner.$$"; rmdir "$ci_lock_dir" 2>/dev/null || true; ci_fail "branch lock owner could not be written: $ci_lock_dir"; }
   ci_lock_held=true
   trap ci_lock_release EXIT
-  ci_lock_trace "acquired $ci_lock_dir after ${waited}s"
+  ci_lock_trace "acquired $ci_lock_file after ${waited}s"
 }
 
 ci_load_pr() {

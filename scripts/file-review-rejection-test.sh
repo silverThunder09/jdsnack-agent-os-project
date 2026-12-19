@@ -397,8 +397,14 @@ LOCK_LOG="$TEST_ROOT/lock.log"
 LOCK_PATH="$TEST_ROOT/jdsnack-ci-rejection-codex_issue-508-T1.lock"
 : > "$LOCK_LOG"
 lock_report() { printf '%s\nlock timeline:\n%s' "$(cat "$TEST_ROOT"/concurrent-* 2>/dev/null)" "$(cat "$LOCK_LOG")"; }
-CI_EVENT_READY=1 JDSNACK_CI_REJECTION_LOCK_LOG="$LOCK_LOG" file_ci "$SHA_A" > "$TEST_ROOT/concurrent-1" &
-CI_EVENT_READY=1 JDSNACK_CI_REJECTION_LOCK_LOG="$LOCK_LOG" file_ci "$SHA_A" > "$TEST_ROOT/concurrent-2" &
+# Hosted runners reported success to both concurrent mkdir calls. A mkdir that
+# always succeeds must not let both processes take the lock.
+MKDIR_STUB_DIR="$TEST_ROOT/mkdir-always-succeeds"
+mkdir -p "$MKDIR_STUB_DIR"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$MKDIR_STUB_DIR/mkdir"
+chmod +x "$MKDIR_STUB_DIR/mkdir"
+PATH="$MKDIR_STUB_DIR:$PATH" CI_EVENT_READY=1 JDSNACK_CI_REJECTION_LOCK_LOG="$LOCK_LOG" file_ci "$SHA_A" > "$TEST_ROOT/concurrent-1" &
+PATH="$MKDIR_STUB_DIR:$PATH" CI_EVENT_READY=1 JDSNACK_CI_REJECTION_LOCK_LOG="$LOCK_LOG" file_ci "$SHA_A" > "$TEST_ROOT/concurrent-2" &
 wait
 [ "$(rejection_issues)" = 1 ] || fail "concurrent events must create one issue: $(lock_report)"
 [ "$(cat "$TEST_ROOT"/concurrent-* | jq -r .status | sort | tr '\n' ' ')" = 'created duplicate ' ] \
@@ -415,12 +421,11 @@ second_pid="$(awk 'NR == 3 {print $2}' <<<"$lock_order")"
 ! grep -q 'stale removed' "$LOCK_LOG" || fail "a live lock must not be removed as stale: $(lock_report)"
 [ ! -e "$LOCK_PATH" ] || fail "branch lock must be released after filing: $(lock_report)"
 
-# TC-03. A lock whose owner is alive is never stale, however old the directory is.
+# TC-03. A lock whose owner is alive is never stale, however old the lock file is.
 ci_state "$base"
 sleep 60 &
 live_owner=$!
-mkdir "$LOCK_PATH"
-printf '%s\n' "$live_owner" > "$LOCK_PATH/owner"
+printf '%s\n' "$live_owner" > "$LOCK_PATH"
 touch -t 202001010000 "$LOCK_PATH"
 if out="$(JDSNACK_CI_REJECTION_LOCK_WAIT=1 file_ci "$SHA_A" 2>"$TEST_ROOT/lock-busy.err")"; then
   kill "$live_owner" 2>/dev/null || true
@@ -430,7 +435,7 @@ kill "$live_owner" 2>/dev/null || true
 wait "$live_owner" 2>/dev/null || true
 grep -q 'branch lock busy' "$TEST_ROOT/lock-busy.err" || fail "busy lock must be reported: $(cat "$TEST_ROOT/lock-busy.err")"
 [ "$(rejection_issues)" = 0 ] || fail 'a live lock must block filing'
-[ "$(cat "$LOCK_PATH/owner")" = "$live_owner" ] || fail 'a live lock must be left in place'
+[ "$(cat "$LOCK_PATH")" = "$live_owner" ] || fail 'a live lock must be left in place'
 
 # TC-03. A lock whose owner process is gone is stale and is taken over.
 out="$(file_ci "$SHA_A")"
