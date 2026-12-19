@@ -267,13 +267,15 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Run fixture browser tests
         env:
-          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright.json
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/playwright.json
         run: npm run test:e2e -- --reporter=json
       - name: Save test report summary
         if: ${{ !cancelled() }}
         continue-on-error: true
         working-directory: .
-        run: python3 -I scripts/ci-test-evidence.py report "$RUNNER_TEMP/ci-evidence.json" 'Playwright fixture browser evidence' playwright "$RUNNER_TEMP/playwright.json"
+        run: |
+          test -s "$RUNNER_TEMP/playwright.json"
+          python3 -I scripts/ci-test-evidence.py report "$RUNNER_TEMP/ci-evidence.json" 'Playwright fixture browser evidence' playwright "$RUNNER_TEMP/playwright.json"
       - name: Publish test report summary
         if: ${{ !cancelled() }}
         continue-on-error: true

@@ -85,6 +85,14 @@ ruby -ryaml -e '
   gate = jobs.fetch("gate")
   abort "Gate must wait for browser evidence without requiring success" unless gate.fetch("needs").include?("browser_evidence") &&
     !gate.fetch("steps").first.fetch("if").include?("browser_evidence")
+  # AC-07 / TC-07: the JSON reporter must write to the file consumed by the summary step.
+  run = browser.fetch("steps").find { |step| step["name"] == "Run fixture browser tests" }
+  save = browser.fetch("steps").find { |step| step["name"] == "Save test report summary" }
+  abort "Playwright JSON reporter output path must match summary input" unless
+    run.fetch("env") == { "PLAYWRIGHT_JSON_OUTPUT_NAME" => "${{ runner.temp }}/playwright.json" } &&
+    save.fetch("run").include?(%q[playwright "$RUNNER_TEMP/playwright.json"])
+  abort "Missing Playwright report must fail the summary step" unless
+    save.fetch("run").lines.first.strip == %q[test -s "$RUNNER_TEMP/playwright.json"]
   %w[backend postgres_schema frontend browser_evidence].each do |job|
     steps = jobs.fetch(job).fetch("steps")
     save, publish = steps.last(2)

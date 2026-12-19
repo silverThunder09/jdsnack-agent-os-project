@@ -28,7 +28,7 @@ Playwright는 trusted 수집기의 파일·시나리오 제목 카탈로그와 �
 
 결과 상태는 `success`, `failure`, `skipped`, `cancelled`, `unknown`으로 구분합니다. 실행 중인 job은 완료되지 않은 상태로 표시합니다. 집계는 Gradle/Vitest/Playwright 등 실제 구조화 리포트에서 얻고, Workflow CI 셸 스위트는 GitHub가 기록한 독립 job과 실행 step의 결론을 사용합니다. 명령 또는 결과를 확인할 수 없으면 null 또는 `unknown`을 사용합니다. GitHub job 성공 자체로 모든 시나리오가 실행됐다고 추정하지 않습니다. 경로 생략은 [PR CI Router](../../../.github/workflows/pr-ci-router.yml)의 실제 선택 결과를 근거로 표시합니다.
 
-Playwright는 기존 [브라우저 테스트](../../../frontend/e2e/)를 비밀값 없는 GitHub-hosted PR CI 경로에서 실행합니다. `Playwright fixture browser evidence` job은 frontend 경로가 선택됐을 때 `npm ci`, `npx playwright install --with-deps chromium`, `npm run test:e2e -- --reporter=json`을 실행합니다. PR CI Gate의 의존성에 포함해 리뷰 전 완료를 기다리며 job의 `continue-on-error: true`와 기존 gate 실패 조건으로 필수 check 정책을 유지합니다. 실패·생략도 리뷰 입력에 표시합니다. 실환경 `real_url_e2e`는 [기존 실행 순서](../../operations/review-backend-fallback.md#점수와-병합)를 따릅니다.
+Playwright는 기존 [브라우저 테스트](../../../frontend/e2e/)를 비밀값 없는 GitHub-hosted PR CI 경로에서 실행합니다. `Playwright fixture browser evidence` job은 frontend 경로가 선택됐을 때 `npm ci`, `npx playwright install --with-deps chromium`, `npm run test:e2e -- --reporter=json`을 실행합니다. JSON reporter는 `PLAYWRIGHT_JSON_OUTPUT_NAME`으로 지정한 `${{ runner.temp }}/playwright.json`에 결과를 기록합니다. `Save test report summary`는 `$RUNNER_TEMP/playwright.json`이 존재하고 비어 있지 않은지 확인한 뒤 같은 파일을 정규화하며, 누락·빈 파일이면 해당 step을 실패 처리합니다. PR CI Gate의 의존성에 포함해 리뷰 전 완료를 기다리며 job의 `continue-on-error: true`와 기존 gate 실패 조건으로 필수 check 정책을 유지합니다. 실패·생략도 리뷰 입력에 표시합니다. 실환경 `real_url_e2e`는 [기존 실행 순서](../../operations/review-backend-fallback.md#점수와-병합)를 따릅니다.
 
 ## 리뷰 입력과 게이트
 

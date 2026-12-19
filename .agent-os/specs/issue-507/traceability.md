@@ -40,6 +40,10 @@
 - `cd backend; .\gradlew.bat test --quiet`는 기존 Gradle 캐시 잠금 파일 권한 오류(종료 코드 1), 권한 상승 요청 실패. 기존 배포본과 임시 Gradle 홈·읽기 전용 의존성 캐시로 `gradle.bat test --quiet --offline` 재시도했으나 Spring Boot 3.5.7 플러그인 해석 실패(종료 코드 1). 임시 홈의 `gradle.bat --stop`으로 데몬 1개 종료(종료 코드 0). 임시 캐시 삭제 승인이 실패하여 두 폴더를 gitignore 대상 `frontend/node_modules` 아래로 이동했습니다.
 - Router/기록기 신뢰 경계는 기본 브랜치에 반영된 뒤 동일 정의를 사용하는 PR에서 상세 근거를 제공하도록 유지합니다. 실제 hosted CI, 전체 셸 검증과 운영 관찰은 게시·머지 후 확인이 필요합니다.
 
+- 리뷰 반려 Issue #592 수정. AC-07/TC-07의 reporter 출력 환경변수를 `PLAYWRIGHT_JSON_OUTPUT_NAME`으로 교정하고 요약 step의 파일 존재·비어 있지 않음 검사를 추가했습니다. Router Ruby 계약은 수정 전 출력 경로 불일치로 실패(종료 코드 1), 수정 후 두 검사 블록 모두 통과(종료 코드 0). `python -B scripts/ci-test-evidence-test.py` 16개 통과(종료 코드 0).
+- 실제 Playwright에서 `npm run test:e2e -- --list --reporter=json home-and-shell.spec.ts:46`을 같은 출력 환경변수로 실행하여 2,464바이트 JSON 파일 생성과 수집기의 카탈로그 ID 13, skipped 1개 정규화를 확인했습니다(종료 코드 0). 단일 브라우저 실행은 `spawn EPERM`(종료 코드 1)으로 차단되고 권한 상승 요청도 실패했습니다. 목록 결과는 실제 브라우저 통과 근거와 구별합니다. Git Bash Router·Spec 문서 하네스도 Win32 error 5와 권한 상승 요청 실패로 실행하지 못했습니다. 실제 hosted CI에서의 브라우저 실행 확인이 필요합니다.
+- `python -B scripts/check-ai-readiness.py`, 활성 Spec 필수 문서·추적성 ID/행 형식의 Python 검사, `git diff --check`는 통과했습니다(종료 코드 0). 임시 npm 캐시는 삭제 권한 요청 실패로 `frontend/node_modules/.issue-592-npm-cache`에 이동하고 gitignore 적용을 확인했습니다.
+
 ## 운영 검증 기록
 
 - 기준은 Issue #507의 2026-12-14 사례 4건 중 #497 1건입니다.
