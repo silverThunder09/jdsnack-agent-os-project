@@ -23,7 +23,8 @@
 - `../.github/workflows/pr-ci-router.yml`: PR 변경 경로에 맞는 CI만 선택적으로 실행합니다.
 - `pr-ci-router-test.sh`: 백엔드 저장소 변경 시 실제 PostgreSQL 프로파일의 Flyway migration 검증이 PR CI Gate에 연결됐는지 확인합니다.
 - `docs-harness.sh`: 문서 계약과 자동화 회귀 검사를 실행합니다.
-- `workflow-ci-test.sh`: GitHub Actions YAML과 PR Router·Feedback Detector 계약을 검사합니다.
+- `workflow-ci-test.sh`: GitHub Actions YAML과 PR Router·Feedback Detector 계약을 검사합니다. CI는 `--contracts-only`로 정적 검사를 실행하고 하위 스위트는 각각 격리된 matrix job에서 실행합니다. 로컬 기본 실행은 전체 하위 스위트를 포함합니다.
+- `ci-test-evidence.py`: PR Router의 경로 선택 요약을 게시하고 trusted 리뷰 경로에서 GitHub API로 현재 PR·run attempt·job·check·merge checkout과 trusted Router blob을 대조해 독립 스위트 실행 결과만 수집합니다. `python3 scripts/ci-test-evidence-test.py`로 출처·실패·크기 제한 fixture를 검증합니다.
 - `pr-feedback-workflow-test.sh`: repair 잡의 동시성 그룹 키와 `cancel-in-progress` 계약을 고정합니다.
 - `autonomous_spec_loop.py`: Spec 완료·승격·티켓 디스패치 결정을 결정론적으로 계산합니다.
 - `loop-dispatcher.sh`: Actions에서 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고.

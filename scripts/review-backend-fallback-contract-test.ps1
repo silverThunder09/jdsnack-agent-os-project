@@ -50,6 +50,14 @@ if ($ciEvidenceMarkerCount -ne 2 -or $ciEvidenceInterpolationCount -ne 2) {
     throw 'Both review prompts must include the verified GitHub CI evidence.'
 }
 
+if ([regex]::Matches($fallbackSource, 'do not deduct points solely because that local execution is missing').Count -ne 2) {
+    throw 'TC-04: Both prompts must accept confirmed CI execution of the same scenario.'
+}
+if ($fallbackSource.IndexOf('Remove-Item Env:JDSNACK_CI_EVIDENCE_TOKEN') -lt 0 -or
+    $fallbackSource.IndexOf('Remove-Item Env:JDSNACK_CI_EVIDENCE_TOKEN') -gt $fallbackSource.IndexOf('$claudePrompt =')) {
+    throw 'TC-05: evidence token must be removed before model invocation.'
+}
+
 $rubricPrompt = '<rubric>: PASS: ...'
 $scorePrompt = 'score rationale: <reported score>/5: ...'
 $rubricPromptCount = [regex]::Matches($fallbackSource, [regex]::Escape($rubricPrompt)).Count
@@ -89,7 +97,9 @@ $reviewFunctionNames = @(
     'Get-PaginatedJsonItems'
     'Get-RequiredCheckFailure'
     'Assert-CurrentReviewTarget'
+    'Get-ReviewCiCitation'
     'Get-VerifiedReviewCiEvidence'
+    'Write-ReviewReport'
 )
 foreach ($functionName in $reviewFunctionNames) {
     $dependencyAst = $ast.Find({
@@ -111,6 +121,9 @@ foreach ($functionName in $reviewFunctionNames) {
     $currentPullRequest = @{ state = 'OPEN'; baseRefOid = $BaseSha; headRefOid = $HeadSha }
     $requests = [System.Collections.Generic.List[string]]::new()
 
+    function Get-ReviewCiDetail {
+        return 'CI-2-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
+    }
     function Resolve-ToolPath { return 'Invoke-FixtureGitHub' }
     function Invoke-FixtureGitHub {
         $global:LASTEXITCODE = 0
@@ -142,10 +155,29 @@ foreach ($functionName in $reviewFunctionNames) {
         $evidence = Get-VerifiedReviewCiEvidence
         if ($evidence -notmatch $BaseSha -or $evidence -notmatch $HeadSha -or
             $evidence -notmatch 'Validate PR contract and PR CI Gate passed' -or
+            $evidence -notmatch 'Loop worker tests passed' -or
             ($requests -join ',') -cne 'refs,required,gates,refs') {
             throw 'Verified evidence was not scoped to the current PR and its passing CI checks.'
         }
 
+        # TC-04: cite only a supplied suite identifier, never fabricate a link.
+        $used = Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-2-1' -Evidence $evidence
+        if ($used -notmatch 'CI used' -or $used -notmatch 'actions/runs/10/job/2') { throw 'CI citation missing.' }
+        if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-9-9' -Evidence $evidence) -notmatch 'unverifiable') { throw 'Invented CI citation accepted.' }
+        if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI unused: scenario mismatch' -Evidence $evidence) -notmatch 'no verified suite cited') { throw 'Unused evidence missing.' }
+        if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI unavailable: missing summary' -Evidence '') -notmatch 'unavailable') { throw 'Unknown evidence missing.' }
+        $structuredSummary = [pscustomobject]@{ tests = 'CI used: CI-2-1'; correctness = 'CI used: CI-9-9' }
+        $structuredCitation = Get-ReviewCiCitation -Summary $structuredSummary -Evidence $evidence
+        if ($structuredCitation -notmatch 'CI used \(reviewer citation\): CI-2-1' -or $structuredCitation -notmatch 'actions/runs/10/job/2') {
+            throw 'Structured tests field did not preserve the verified CI citation.'
+        }
+        $structuredSummary.tests = 'CI used: CI-9-9'
+        if ((Get-ReviewCiCitation -Summary $structuredSummary -Evidence $evidence) -notmatch 'unverifiable') { throw 'Invented structured CI citation accepted.' }
+        $structuredSummary.tests = 'CI unused: scenario mismatch'
+        $structuredSummary.correctness = 'CI used: CI-2-1'
+        if ((Get-ReviewCiCitation -Summary $structuredSummary -Evidence $evidence) -notmatch 'no verified suite cited') { throw 'Non-tests fields must not determine CI citation.' }
+        $structuredSummary.tests = 'CI unavailable: missing summary'
+        if ((Get-ReviewCiCitation -Summary $structuredSummary -Evidence '') -notmatch 'unavailable') { throw 'Structured unavailable evidence missing.' }
         $requests.Clear()
         $lastPullRequest = $currentPullRequest.Clone()
         $lastPullRequest.headRefOid = 'c' * 40
@@ -560,7 +592,7 @@ $validCodexReviewJson = @'
   "review_summary": {
     "correctness": "요청된 변경이 올바른 동작을 유지합니다.",
     "contract": "기존 계약과 출력 조건을 지킵니다.",
-    "tests": "관련 회귀 검증이 동작을 확인합니다.",
+    "tests": "관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1",
     "security": "신뢰된 입력과 읽기 전용 경계를 유지합니다.",
     "maintainability": "변경 책임이 작고 명확하게 분리되어 있습니다.",
     "score_rationale": "네 점은 변경 범위와 검증 근거를 함께 반영합니다.",
@@ -569,7 +601,7 @@ $validCodexReviewJson = @'
 }
 '@
 $normalizedCodexReview = ConvertFrom-CodexReviewJson -Json $validCodexReviewJson
-$codexJsonResult = Get-StructuredReviewResult -Text $normalizedCodexReview -ReviewerBackend 'codex' -FallbackReason 'none'
+$codexJsonResult = Get-StructuredReviewResult -Text $normalizedCodexReview.Text -Summary $normalizedCodexReview.ReviewSummary -ReviewerBackend 'codex' -FallbackReason 'none'
 if (-not $codexJsonResult.DecisionMatch.Success -or
     -not $codexJsonResult.ScoreMatch.Success -or
     -not $codexJsonResult.RiskMatch.Success -or
@@ -607,7 +639,7 @@ if (-not $shortConclusionJsonRejected) {
 }
 $passWithP1Json = $validCodexReviewJson.Replace('"findings": []', '"findings": [{"severity": "P1", "text": "보안 검증을 우회합니다."}]')
 $passWithP1Text = ConvertFrom-CodexReviewJson -Json $passWithP1Json
-$passWithP1Result = Get-StructuredReviewResult -Text $passWithP1Text -ReviewerBackend 'codex' -FallbackReason 'none'
+$passWithP1Result = Get-StructuredReviewResult -Text $passWithP1Text.Text -Summary $passWithP1Text.ReviewSummary -ReviewerBackend 'codex' -FallbackReason 'none'
 if ($passWithP1Result.FindingsContractValid) {
     throw 'A PASS Codex result containing a P1 finding was accepted.'
 }
@@ -788,6 +820,7 @@ $global:LASTEXITCODE = 0
         '- conclusion: 변경은 검토 기준을 충족합니다.'
     )
     $reviewResult.ReviewSummary = $reviewSummaryLines[0] + "`r`n" + $reviewSummaryLines[1] + "`n" + $reviewSummaryLines[2] + "`r" + $reviewSummaryLines[3] + "`n" + $reviewSummaryLines[4] + "`r`n" + $reviewSummaryLines[5] + "`n" + $reviewSummaryLines[6]
+    $reviewResult | Add-Member -NotePropertyName ReviewSummaryText -NotePropertyValue $reviewResult.ReviewSummary
 
     $matchingMarker = "<!-- jdsnack-review-result head:$headSha -->`n## JDSnack 리뷰 PASS"
     @(
@@ -826,6 +859,27 @@ $global:LASTEXITCODE = 0
     }
     if ($createCommands | Where-Object { $_ -match '\|-X\|PATCH\|' }) {
         throw 'A comment from another author or an older head was overwritten.'
+    }
+
+    # TC-04: exercise parsed backend results through the report and the mocked PASS publication.
+    $verifiedCiEvidence = 'CI-2-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
+    $claudeCitationReview = $validReview.Replace($validSummary[2], '- tests: PASS: 관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1')
+    $claudeCitationResult = Get-StructuredReviewResult -Text $claudeCitationReview -ReviewerBackend 'claude' -FallbackReason 'none'
+    if ($codexJsonResult.ReviewSummary.tests -notmatch 'CI used: CI-2-1' -or -not $claudeCitationResult.ReviewSummaryContractValid) {
+        throw 'Parsed backend results did not preserve the citation fixture.'
+    }
+    $expectedCitation = 'CI used (reviewer citation): CI-2-1 Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success https://github.com/fixture/repo/actions/runs/10/job/2'
+    foreach ($citationResult in @($codexJsonResult, $claudeCitationResult)) {
+        $reportPath = Join-Path $passCommentTempRoot 'review-report.md'
+        Write-ReviewReport -Result $citationResult -ReviewInputs $reviewInputs -ReportPath $reportPath -BaseSha 'base-sha' -HeadSha $headSha
+        Publish-PassComment -Result $citationResult -ReviewInputs $reviewInputs -BaseSha 'base-sha' -HeadSha $headSha
+        foreach ($outputPath in @($reportPath, $publishedCommentPath)) {
+            $output = Get-Content -LiteralPath $outputPath -Raw -Encoding UTF8
+            $evidenceLine = @($output -split '\r?\n' | Where-Object { $_ -clike '- evidence:*' })
+            if ($evidenceLine.Count -ne 1 -or -not $evidenceLine[0].EndsWith($expectedCitation) -or $output -notmatch 'tests: PASS: .+CI used: CI-2-1') {
+                throw "TC-04: $($citationResult.ReviewerBackend) citation or summary missing from $outputPath."
+            }
+        }
     }
 } finally {
     Remove-Item -LiteralPath $passCommentTempRoot -Recurse -Force -ErrorAction SilentlyContinue

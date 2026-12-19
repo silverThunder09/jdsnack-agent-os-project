@@ -46,7 +46,32 @@ assert_contains "$ROUTER" 'name: Run compose smoke test'
 assert_contains "$ROUTER" 'name: Validate Agent OS docs'
 assert_contains "$ROUTER" 'name: Workflow CI'
 assert_contains "$ROUTER" 'run: bash scripts/docs-harness.sh'
-assert_contains "$ROUTER" 'run: bash scripts/workflow-ci-test.sh'
+# TC-02/TC-05: only a dedicated, directly executed GitHub suite job can
+# attest a suite result; the aggregate check must still fail on suite failure.
+assert_contains "$ROUTER" 'run: bash scripts/workflow-ci-test.sh --contracts-only'
+assert_contains "$ROUTER" 'needs: [detect, workflow_suites]'
+assert_contains "$ROUTER" "if: \${{ always() && needs.detect.outputs.workflow == 'true' }}"
+assert_contains "$ROUTER" 'name: Require successful workflow suites'
+assert_contains "$ROUTER" "if: \${{ needs.workflow_suites.result != 'success' }}"
+assert_not_contains "$ROUTER" 'ci-evidence-workflow-'
+ruby -ryaml -e '
+  jobs = YAML.load_file(ARGV.fetch(0)).fetch("jobs")
+  suites = jobs.fetch("workflow_suites")
+  abort "Suites must run on isolated hosted runners" unless suites["runs-on"] == "ubuntu-latest"
+  abort "Matrix must preserve all suite results" unless suites.dig("strategy", "fail-fast") == false
+  steps = suites.fetch("steps")
+  abort "Suite execution must be a direct GitHub step" unless steps.size == 2 &&
+    steps[0]["uses"] == "actions/checkout@v4" && steps[1] == {
+      "name" => "Run workflow suite", "run" => "${{ matrix.command }}"
+    }
+  aggregate = jobs.fetch("workflow")
+  abort "Workflow CI must require successful suites" unless aggregate.fetch("steps").last["run"] == "exit 1" &&
+    aggregate.fetch("needs").include?("workflow_suites") && jobs.fetch("gate").fetch("needs").include?("workflow")
+' "$ROUTER"
+assert_contains "$ROUTER" 'ci-evidence-detect-${{ github.run_attempt }}'
+assert_contains "$ROUTER" "- 'scripts/ci-test-evidence*.py'"
+assert_contains "$ROUTER" "- 'scripts/review-backend-fallback-contract-test.ps1'"
+assert_contains "$ROUTER" "- 'scripts/workflow-ci-test.sh'"
 assert_not_contains "$ROUTER" 'uses: ./.github/workflows/'
 
 container_filter="$(sed -n '/^            container:/,/^            docs:/p' "$ROUTER")"

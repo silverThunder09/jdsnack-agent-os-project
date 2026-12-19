@@ -286,6 +286,7 @@ try {
 - reviewed head SHA: $HeadSha
 - original review head SHA: $($record.headSha)
 - original review run: $($record.runId)
+- evidence: reused model review at head $($record.headSha), source https://github.com/$Repository/actions/runs/$($record.runId); current-head required checks verified separately; no new model CI citations
 
 ## Summary
 
