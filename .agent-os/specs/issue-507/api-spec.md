@@ -10,7 +10,7 @@
 
 PR CI Router의 Workflow CI 하위 스위트는 각각 독립된 GitHub-hosted matrix job에서 고정 명령을 직접 실행합니다. `Workflow CI`는 정적 계약 검사(`bash scripts/workflow-ci-test.sh --contracts-only`) 및 모든 선택 스위트 성공을 요구하며 기존 PR CI Gate의 의존성을 유지합니다. 로컬에서 인자 없이 실행하면 기존 전체 계약 검증과 하위 스위트가 실행됩니다. 리뷰 수집기는 trusted checkout의 Router 파일과 현재 base/head/검증된 merge commit의 GitHub 파일 blob SHA가 일치하며, 동일 run·최신 시도의 check/job 및 Checkout·Run workflow suite step의 결론이 확인된 경우에만 스위트 실행 결과를 정규화합니다. PR이 생성한 테스트 artifact는 실행 증거로 채택할 수 없습니다. 도입 PR 또는 Router 변경 PR에서는 상세 근거를 확인 불가로 표시하며 실제 GitHub check/job 상태는 계속 전달합니다.
 
-경로 선택은 `ci-evidence-detect-{attempt}` JSON artifact에 게시합니다. Router와 경로 기록기 모두 trusted checkout 및 base/head/merge의 blob SHA가 일치할 때만 해당 artifact를 검증합니다. T2에서 추가할 구조화 요약도 독립 실행 근거와 연결해야 합니다.
+경로 선택은 `ci-evidence-detect-{attempt}` JSON artifact에 게시합니다. Router와 경로 기록기 모두 trusted checkout 및 base/head/merge의 blob SHA가 일치할 때만 해당 artifact를 검증합니다. 검증된 `workflow=true`인 run에서만 실행 근거가 누락된 Workflow CI 하위 스위트 수를 집계합니다. `workflow=false`이면 출처 링크와 함께 경로 생략을 표시하고, 경로 선택을 검증할 수 없으면 확인 불가로 표시합니다. T2에서 추가할 구조화 요약도 독립 실행 근거와 연결해야 합니다.
 
 | 필드 | 의미 |
 |---|---|

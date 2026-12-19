@@ -119,6 +119,63 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn('loop-worker-test | failure', output)
         self.assertNotIn('Loop worker tests passed', output)
 
+    def test_tc01_tc02_missing_suites_only_when_workflow_selected(self):
+        for selected in (True, False, None):
+            with self.subTest(workflow=selected):
+                fixture = Fixture()
+                fixture.jobs.pop()
+                fixture.checks.pop()
+                if selected is not True:
+                    fixture.jobs[1]['conclusion'] = fixture.checks[1]['conclusion'] = 'skipped'
+                    fixture.jobs[1]['steps'] = []
+                if selected is None:
+                    del fixture.summaries['detect']['selected']['workflow']
+                else:
+                    fixture.summaries['detect']['selected']['workflow'] = selected
+                output = fixture.collect()
+                self.assertNotIn('Loop worker tests passed', output)
+                if selected is True:
+                    self.assertIn(f'{len(ci.SUITE_JOBS)} catalogued suites without verified execution', output)
+                else:
+                    self.assertNotIn('without verified execution', output)
+                if selected is False:
+                    self.assertIn('Workflow CI: completed/skipped; path filter false', output)
+                    self.assertIn(f'Workflow CI suites: not selected by path filter; {LINK}/actions/runs/10/job/1', output)
+                    self.assertNotIn('Workflow CI suite evidence unavailable.', output)
+                else:
+                    self.assertNotIn('Workflow CI suites: not selected by path filter', output)
+                    self.assertIn('Workflow CI suite evidence unavailable.', output)
+                if selected is None:
+                    self.assertIn('Workflow CI: completed/skipped; skip reason unknown', output)
+                    self.assertIn('Workflow CI path selection unknown', output)
+
+        fixture = Fixture()
+        fixture.jobs.pop()
+        fixture.checks.pop()
+        fixture.jobs[1]['conclusion'] = fixture.checks[1]['conclusion'] = 'skipped'
+        fixture.jobs[1]['steps'] = []
+        fixture.summaries['detect']['selected']['workflow'] = False
+        fixture.summaries['detect']['head_sha'] = BASE
+        output = fixture.collect()
+        self.assertIn('Workflow CI: completed/skipped; skip reason unknown', output)
+        self.assertIn('Workflow CI path selection unknown', output)
+        self.assertNotIn('without verified execution', output)
+        self.assertNotIn('Workflow CI suites: not selected by path filter', output)
+        self.assertIn('Workflow CI suite evidence unavailable.', output)
+
+    def test_tc01_skipped_suite_with_verified_path_selection(self):
+        fixture = Fixture()
+        fixture.summaries['detect']['selected']['workflow'] = False
+        for index in (1, -1):
+            fixture.jobs[index]['conclusion'] = fixture.checks[index]['conclusion'] = 'skipped'
+            fixture.jobs[index]['steps'] = []
+        output = fixture.collect()
+        self.assertIn('Workflow CI suite (loop-worker-test): completed/skipped; path filter false', output)
+        self.assertNotIn('Workflow CI suite loop-worker-test: detailed results unknown', output)
+        self.assertNotIn('without verified execution', output)
+        self.assertNotIn('Workflow CI suite evidence unavailable.', output)
+        self.assertNotIn('CI-8-1:', output)
+
     def test_tc03_reject_identity_mismatches(self):
         # Path-selection artifacts still have the original identity checks.
         for key, value in [('head_sha', BASE), ('base_sha', HEAD), ('pr_number', 498), ('repository', 'other/repo'),

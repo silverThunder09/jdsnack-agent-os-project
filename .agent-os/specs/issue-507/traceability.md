@@ -26,6 +26,9 @@
 - Issue #581 검증. PowerShell 리뷰·승인·재사용 계약 테스트, Ruby 전체 workflow YAML 파싱 및 Router matrix/gate 구조 검사, `python -B scripts/check-ai-readiness.py`, `python -B scripts/autonomous_spec_loop.py validate` 통과(종료 코드 0). `bash scripts/pr-ci-router-test.sh`와 `bash scripts/workflow-ci-test.sh --contracts-only`는 Git Bash Win32 error 5로 실행 전 차단(종료 코드 1), `bash scripts/docs-harness.sh --specs-only`도 같은 권한 오류로 실행 전 차단(종료 코드 -1073741502). 실제 matrix 실행과 셸 검증은 게시 후 CI 확인이 필요합니다.
 - 새 스위트 근거는 trusted Router가 main에 반영된 뒤 동일한 실행 정의를 사용하는 PR에서 확인할 수 있습니다. 도입 PR 및 Router 변경 PR의 상세 결과는 확인 불가로 표시합니다. 동일 #497 타입 fixture와 고정 diff·검토 기준·모델 설정으로 #581 수정 전후 전체 프롬프트 크기를 다시 측정했습니다. Codex 6,074 → 6,477바이트(+403), Claude 6,185 → 6,588바이트(+403), 상세 근거 2,512 → 2,812바이트(+300)이며 16 KiB 제한 fixture도 통과했습니다.
 
+- 리뷰 반려 Issue #585 수정. TC-01/TC-02에서 검증된 `workflow=true`의 누락 스위트 집계, `false`의 경로 생략, 경로 선택 누락·출처 불일치의 확인 불가를 검증했습니다. `python -B scripts/ci-test-evidence-test.py` 9개 통과(종료 코드 0). 기존 스위트 실행 및 출처 검증 회귀를 포함합니다.
+- Issue #585 문서 검증. `python -B scripts/check-ai-readiness.py` 및 Python으로 동일한 활성 Spec 문서 존재·REQ/AC/TC ID 일치·추적성 행 형식 검사 통과(종료 코드 0). `bash scripts/docs-harness.sh --specs-only`는 Git Bash Win32 error 5(종료 코드 1)로 실행 전 차단되었으며 권한 상승 요청도 실패했습니다. 게시 후 CI에서 셸 하네스 실행 확인이 필요합니다.
+
 ## 운영 검증 기록
 
 - 기준은 Issue #507의 2026-12-14 사례 4건 중 #497 1건입니다.

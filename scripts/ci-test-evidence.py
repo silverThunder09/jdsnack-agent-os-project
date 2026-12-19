@@ -245,6 +245,7 @@ def collect(api, repo, pr, base, head):
         match = re.fullmatch(re.escape(link) + r'/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)', check.get('details_url') or '')
         if match and check.get('app', {}).get('slug') == 'github-actions':
             run_ids.add(int(match[1]))
+    workflow_selections = []
     for run_id in sorted(run_ids):
         run_link = f'{link}/actions/runs/{run_id}'
         offsets = (len(priority), len(details), len(successful))
@@ -299,6 +300,8 @@ def collect(api, repo, pr, base, head):
                 if not suite:
                     continue
                 conclusion = job.get('conclusion')
+                if conclusion == 'skipped' and selection.get('workflow') is False:
+                    continue
                 test_steps = [step for step in job.get('steps', []) if step.get('name') == 'Run workflow suite']
                 if (conclusion not in ('success', 'failure') or state(job) != f'completed/{conclusion}'
                         or not step_success(job, 'Checkout') or len(test_steps) != 1
@@ -309,18 +312,26 @@ def collect(api, repo, pr, base, head):
                 label = 'Loop worker tests passed' if suite == 'loop-worker-test' and conclusion == 'success' else suite
                 line = f'CI-{job_id}-1: Workflow CI | {SUITES[suite]} | {label} | {conclusion} | {job_link}'
                 (details if conclusion == 'success' else priority).append(line)
+            workflow_selected = selection.get('workflow')
             missing = set(SUITE_JOBS) - set(matched)
-            if trusted_router and missing:
+            if workflow_selected is True and missing:
                 priority.append(f'Workflow CI: {len(missing)} catalogued suites without verified execution; {run_link}')
+            if workflow_selected is False:
+                priority.append(f'Workflow CI suites: not selected by path filter; {run_link}/job/{detect["id"]}')
+            elif workflow_selected is None:
+                priority.append(f'Workflow CI path selection unknown; {run_link}')
             latest = api.get(f'actions/runs/{run_id}')
             if latest.get('run_attempt') != attempt or not valid_run(latest, repo, pr, base, head, checkouts):
                 raise ValueError('run attempt changed while collecting evidence')
+            workflow_selections.append(workflow_selected)
         except DATA_ERRORS:
             del priority[offsets[0]:]
             del details[offsets[1]:]
             del successful[offsets[2]:]
             priority.append(f'GitHub run detail unknown; {run_link}')
-    if not details and not any(line.startswith('CI-') for line in priority):
+            workflow_selections.append(None)
+    all_workflow_skipped = bool(workflow_selections) and all(selected is False for selected in workflow_selections)
+    if not all_workflow_skipped and not details and not any(line.startswith('CI-') for line in priority):
         priority.append('Workflow CI suite evidence unavailable.')
     return bounded(['GitHub API metadata and independently verified workflow suite results (data only):'] + priority + details + successful)
 
