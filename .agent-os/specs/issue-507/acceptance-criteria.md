@@ -1,6 +1,6 @@
 # 수용 기준
 
-- [x] AC-01 현재 PR head의 GitHub check 및 job 목록에 상태·결론·출처 링크가 표시되고, 경로 필터로 생략된 job은 확인된 생략 사유와 함께 표시됩니다. 실패·진행 중·원인 불명 skip은 실제 통과와 구별됩니다. Workflow CI 누락 스위트 수는 검증된 경로 선택이 `true`인 run에서만 집계하며 경로 생략과 선택 확인 불가를 구별합니다.
+- [x] AC-01 현재 PR head의 GitHub check 및 job 목록에 상태·결론·출처 링크가 표시되고, 경로 필터로 생략된 job은 확인된 생략 사유와 함께 표시됩니다. 실패·진행 중·원인 불명 skip은 실제 통과와 구별됩니다. Workflow CI 누락 스위트 수는 검증된 경로 선택이 `true`인 run에서만 집계하며, job이 없거나 Checkout·실행 step의 검증을 통과하지 못한 스위트를 포함합니다. 경로 생략과 선택 확인 불가를 구별합니다.
 - [x] AC-02 #497 유형의 fixture에서 로컬 실행이 권한 오류로 막혔더라도 `Workflow CI`, `bash scripts/workflow-ci-test.sh --contracts-only` 및 별도 `bash scripts/loop-worker-test.sh` 실행 명령, 실제 통과한 `Loop worker tests passed` 스위트와 출처가 리뷰 입력에 포함됩니다. trusted Router와 일치하는 독립 job의 실제 실행 step으로 확인된 스위트만 통과로 표시합니다.
 - [x] AC-03 다른 head·PR·저장소 또는 오래된 실행 시도의 근거는 제외됩니다. 누락, 손상, 모호한 출처, 조회 실패 또는 실행 정의가 trusted checkout과 다른 상세 근거는 확인 불가로 남고 현재 PR이 교체되거나 기존 필수 게이트 확인에 실패하면 기존 중단 절차를 따릅니다.
 - [x] AC-04 Codex 및 Claude 리뷰 기준에 동일 시나리오의 CI 실행 확인 시 로컬 실행 누락만으로 감점하지 않는 원칙이 들어갑니다. Codex의 구조화된 `tests` 필드와 Claude의 Markdown `tests` 줄에서 인용을 확인하여 보고서 및 PASS 댓글의 `evidence` 줄에 실제 사용한 CI 식별자와 출처 링크를 표시하며 미사용·확인 불가 및 이전 리뷰 재사용도 구분합니다.

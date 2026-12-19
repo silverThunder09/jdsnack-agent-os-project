@@ -163,6 +163,35 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn('Workflow CI suites: not selected by path filter', output)
         self.assertIn('Workflow CI suite evidence unavailable.', output)
 
+    def test_tc01_tc02_missing_suites_with_unverified_steps(self):
+        fixture = Fixture()
+        for job_id, (name, suite) in enumerate(ci.SUITE_JOBS.items(), start=9):
+            if suite != 'loop-worker-test':
+                # A verified failure is still evidence of execution.
+                conclusion = 'failure' if suite == 'loop-dispatcher-test' else 'success'
+                fixture.add_job(name, job_id, conclusion, ['Checkout', 'Run workflow suite'])
+                fixture.jobs[-1]['steps'][1]['conclusion'] = conclusion
+        output = fixture.collect()
+        self.assertIn('loop-dispatcher-test | failure', output)
+        self.assertNotIn('without verified execution', output)
+
+        for step_index in (0, 1):
+            for problem in ('skipped', 'missing', 'duplicate'):
+                with self.subTest(step=step_index, problem=problem):
+                    incomplete = copy.deepcopy(fixture)
+                    steps = next(job['steps'] for job in incomplete.jobs
+                                 if job['name'] == 'Workflow CI suite (loop-worker-test)')
+                    if problem == 'skipped':
+                        steps[step_index]['conclusion'] = 'skipped'
+                    elif problem == 'missing':
+                        steps.pop(step_index)
+                    else:
+                        steps.append(dict(steps[step_index]))
+                    output = incomplete.collect()
+                    self.assertIn('Workflow CI: 1 catalogued suites without verified execution', output)
+                    self.assertIn('Workflow CI suite loop-worker-test: detailed results unknown', output)
+                    self.assertNotIn('CI-8-1:', output)
+
     def test_tc01_skipped_suite_with_verified_path_selection(self):
         fixture = Fixture()
         fixture.summaries['detect']['selected']['workflow'] = False

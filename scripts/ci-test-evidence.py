@@ -276,6 +276,7 @@ def collect(api, repo, pr, base, head):
                     selection = {key: data['selected'][key] for key in set(JOB_FILTERS.values()) if type(data['selected'].get(key)) is bool}
                 except DATA_ERRORS:
                     pass
+            verified_suite_jobs = set()
             for job in jobs:
                 name = job_name(job)
                 job_id = number(job['id'])
@@ -309,11 +310,12 @@ def collect(api, repo, pr, base, head):
                     priority.append(f'Workflow CI suite {suite}: detailed results unknown; {job_link}')
                     continue
                 # Only the isolated job's GitHub step result can attest suite execution.
+                verified_suite_jobs.add(name)
                 label = 'Loop worker tests passed' if suite == 'loop-worker-test' and conclusion == 'success' else suite
                 line = f'CI-{job_id}-1: Workflow CI | {SUITES[suite]} | {label} | {conclusion} | {job_link}'
                 (details if conclusion == 'success' else priority).append(line)
             workflow_selected = selection.get('workflow')
-            missing = set(SUITE_JOBS) - set(matched)
+            missing = set(SUITE_JOBS) - verified_suite_jobs
             if workflow_selected is True and missing:
                 priority.append(f'Workflow CI: {len(missing)} catalogued suites without verified execution; {run_link}')
             if workflow_selected is False:

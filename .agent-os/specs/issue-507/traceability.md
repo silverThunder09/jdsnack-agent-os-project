@@ -28,6 +28,8 @@
 
 - 리뷰 반려 Issue #585 수정. TC-01/TC-02에서 검증된 `workflow=true`의 누락 스위트 집계, `false`의 경로 생략, 경로 선택 누락·출처 불일치의 확인 불가를 검증했습니다. `python -B scripts/ci-test-evidence-test.py` 9개 통과(종료 코드 0). 기존 스위트 실행 및 출처 검증 회귀를 포함합니다.
 - Issue #585 문서 검증. `python -B scripts/check-ai-readiness.py` 및 Python으로 동일한 활성 Spec 문서 존재·REQ/AC/TC ID 일치·추적성 행 형식 검사 통과(종료 코드 0). `bash scripts/docs-harness.sh --specs-only`는 Git Bash Win32 error 5(종료 코드 1)로 실행 전 차단되었으며 권한 상승 요청도 실패했습니다. 게시 후 CI에서 셸 하네스 실행 확인이 필요합니다.
+- 리뷰 반려 Issue #586 수정. TC-01/TC-02에서 모든 스위트 job이 매칭되어도 Checkout·실행 step이 생략·누락·중복된 스위트는 누락 수에 포함하고, 실행이 검증된 성공·실패 스위트는 제외하는지 확인했습니다. 신규 fixture는 수정 전 6개 조건에서 실패했고 수정 후 `python -B scripts/ci-test-evidence-test.py` 10개 테스트가 통과했습니다(종료 코드 0).
+- Issue #586 문서 검증. `python -B scripts/check-ai-readiness.py` 및 Python으로 활성 Spec 필수 문서·REQ/AC/TC ID 일치·추적성 행 형식 검사를 통과했습니다(종료 코드 0).
 
 ## 운영 검증 기록
 
