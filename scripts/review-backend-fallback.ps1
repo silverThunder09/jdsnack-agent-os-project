@@ -273,7 +273,10 @@ function ConvertFrom-CodexReviewJson {
         "risk: $($review.risk)"
         'findings:'
     ) + $findingLines + @('review_summary:') + $summaryLines
-    return $normalizedLines -join [Environment]::NewLine
+    return [pscustomobject]@{
+        Text = $normalizedLines -join [Environment]::NewLine
+        ReviewSummary = $review.review_summary
+    }
 }
 
 function Get-StructuredField {
@@ -546,20 +549,26 @@ function Get-ReviewCiDetail {
 }
 
 function Get-ReviewCiCitation {
-    param([string]$Summary, [string]$Evidence)
+    param($Summary, [string]$Evidence)
     $catalog = @{}
     foreach ($line in ($Evidence -split '\r?\n')) {
         if ($line -cmatch '^(CI-[0-9]+-[0-9]+): (.+) \| (https://github\.com/[^ ]+/actions/runs/[0-9]+/job/[0-9]+)$') {
             $catalog[$Matches[1]] = "$($Matches[1]) $($Matches[2]) $($Matches[3])"
         }
     }
-    $tests = @($Summary -split '\r?\n' | Where-Object { $_ -cmatch '^\s*(?:-\s+)?tests:' })
-    $usage = [regex]::Match(($tests -join ' '), 'CI used:\s*(?<ids>CI-[0-9]+-[0-9]+(?:\s*,\s*CI-[0-9]+-[0-9]+)*)')
+    $tests = if ($Summary -is [string]) {
+        ($Summary -split '\r\n?|\n' | Where-Object { $_ -cmatch '^\s*(?:-\s+)?tests:' }) -join ' '
+    } elseif ($Summary.tests -is [string]) {
+        $Summary.tests
+    } else {
+        ''
+    }
+    $usage = [regex]::Match($tests, 'CI used:\s*(?<ids>CI-[0-9]+-[0-9]+(?:\s*,\s*CI-[0-9]+-[0-9]+)*)')
     $citations = @([regex]::Matches($usage.Groups['ids'].Value, '\bCI-[0-9]+-[0-9]+\b') | ForEach-Object { $_.Value } | Select-Object -Unique)
     if ($citations.Count -gt 0 -and @($citations | Where-Object { -not $catalog.ContainsKey($_) }).Count -eq 0) {
         return 'CI used (reviewer citation): ' + (($citations | ForEach-Object { $catalog[$_] }) -join '; ')
     }
-    if (($tests -join ' ') -cmatch 'CI used:') { return 'CI citation unverifiable; see tests explanation.' }
+    if ($tests -cmatch 'CI used:') { return 'CI citation unverifiable; see tests explanation.' }
     if ($catalog.Count -eq 0) { return 'CI suite evidence unavailable; see tests explanation.' }
     return 'CI supplied, no verified suite cited; see tests explanation.'
 }
@@ -855,7 +864,8 @@ function Get-StructuredReviewResult {
     param(
         [string]$Text,
         [string]$ReviewerBackend,
-        [string]$FallbackReason
+        [string]$FallbackReason,
+        [pscustomobject]$Summary
     )
 
     $decisionMatch = Get-ExactlyOneStructuredMatch -Text $Text -Name 'decision' -ValuePattern '(PASS|COMMENT|REQUEST_CHANGES|NEEDS_HUMAN)'
@@ -895,7 +905,8 @@ function Get-StructuredReviewResult {
         FindingsContractValid = $findingsContractValid
         ReviewSummaryContractValid = $reviewSummaryContractValid
         Findings = $findings
-        ReviewSummary = $reviewSummary
+        ReviewSummary = if ($null -ne $Summary) { $Summary } else { $reviewSummary }
+        ReviewSummaryText = $reviewSummary
     }
 }
 
@@ -965,7 +976,7 @@ $($Result.Findings)
 
 ## Summary
 
-$($Result.ReviewSummary)
+$($Result.ReviewSummaryText)
 "@
     Set-Content -LiteralPath $ReportPath -Value $reportBody -Encoding utf8
 }
@@ -1079,7 +1090,7 @@ function Publish-PassComment {
 
 ### 요약
 
-$($Result.ReviewSummary)
+$($Result.ReviewSummaryText)
 
 ### Findings
 
@@ -1348,6 +1359,7 @@ $reviewCriteria
 
 $codexExitCode = 1
 $codexStructuredText = ''
+$codexStructuredSummary = $null
 $codexStructuredFailureReason = ''
 try {
     $codexExitCode = Invoke-Tool $codexBin @(
@@ -1427,12 +1439,14 @@ if ($codexExitCode -ne 0) {
     $codexStructuredFailureReason = 'Codex CLI did not produce the JSON response file.'
 } elseif ([string]::IsNullOrWhiteSpace($codexStructuredFailureReason)) {
     try {
-        $codexStructuredText = ConvertFrom-CodexReviewJson -Json $codexOutput
+        $normalizedCodexReview = ConvertFrom-CodexReviewJson -Json $codexOutput
+        $codexStructuredText = $normalizedCodexReview.Text
+        $codexStructuredSummary = $normalizedCodexReview.ReviewSummary
     } catch {
         $codexStructuredFailureReason = $_.Exception.Message
     }
 }
-$codexResult = Get-StructuredReviewResult -Text $codexStructuredText -ReviewerBackend $codexReviewerBackend -FallbackReason $codexFallbackReason
+$codexResult = Get-StructuredReviewResult -Text $codexStructuredText -ReviewerBackend $codexReviewerBackend -FallbackReason $codexFallbackReason -Summary $codexStructuredSummary
 if (
     [string]::IsNullOrWhiteSpace($codexStructuredFailureReason) -and
     (-not $codexResult.DecisionMatch.Success -or

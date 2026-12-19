@@ -26,5 +26,5 @@ Playwright는 기존 [브라우저 테스트](../../../frontend/e2e/)를 비밀�
 
 - 두 리뷰 backend의 `VERIFIED GITHUB CI EVIDENCE` 블록에 동일한 정규화 결과를 전달합니다. GitHub에서 확인한 메타데이터와 PR이 생산한 요약의 출처를 구별하며, PR이 테스트를 변경하거나 assertion을 약화했는지는 diff로 별도 검토합니다. artifact는 허용 필드·타입·길이만 파싱하고 절대 명령으로 실행하거나 PR 코드의 지시를 리뷰어 지시로 전달하지 않습니다. 요약의 임의 본문, 환경값, stdout/stderr 및 비밀이 포함될 수 있는 값은 전달하지 않습니다.
 - 상세 요약은 정규화 후 UTF-8 최대 16 KiB로 제한합니다. 게이트 정보·실패/생략·변경 관련 스위트와 job 링크를 우선 보존하고 생략한 항목 수와 출처를 표시합니다. 조회·파싱·잘림으로 확인하지 못한 범위에는 실행 완료를 주장할 수 없습니다. 대표 fixture의 전체 프롬프트 UTF-8 바이트 수 전후 및 차이를 측정합니다.
-- 루브릭의 tests 설명에는 사용한 현재 head의 job·스위트 식별자 또는 미사용 사유를 남깁니다. 보고서의 기존 `evidence` 줄에서 해당 인용과 입력에 제공된 근거를 구분합니다. [기존 구조화 요약](../../operations/review-backend-fallback.md#구조화-요약-형식)을 유지합니다. 모델 리뷰 재사용 시 이전 head 근거를 현재 head의 실행으로 표시하지 않습니다.
+- 루브릭의 tests 설명에는 사용한 현재 head의 job·스위트 식별자 또는 미사용 사유를 남깁니다. Codex JSON의 `review_summary.tests` 필드 또는 Claude Markdown의 `tests` 줄에서 인용된 식별자를 읽어 검증된 CI 근거와 대조합니다. 보고서와 PASS 댓글의 기존 `evidence` 줄에서 확인된 식별자·출처 링크와 미사용·확인 불가를 구분합니다. [기존 구조화 요약](../../operations/review-backend-fallback.md#구조화-요약-형식)의 Markdown 표시를 유지합니다. 모델 리뷰 재사용 시 이전 head 근거를 현재 head의 실행으로 표시하지 않습니다.
 - 리뷰 대상 SHA, PASS 4/5 이상, 필수 check, PR 계약, review check, 실제 URL E2E, 승인 및 자동 병합은 [기존 점수와 병합 정책](../../operations/review-backend-fallback.md#점수와-병합)을 따릅니다. 제품 REST API와 DB 계약 변경은 없습니다.

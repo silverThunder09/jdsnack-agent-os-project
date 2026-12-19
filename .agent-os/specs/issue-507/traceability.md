@@ -19,6 +19,8 @@
 - `bash scripts/pr-ci-router-test.sh`는 Git Bash의 `couldn't create signal pipe, Win32 error 5`와 WSL의 `E_ACCESSDENIED`로 실행 전 차단되었습니다. `bash scripts/workflow-ci-test.sh`, `bash scripts/docs-harness.sh`도 Git Bash 실행 권한 오류(종료 코드 -1073741502)로 차단되었습니다. `python -B scripts/check-ai-readiness.py` 및 `python -B scripts/autonomous_spec_loop.py validate`는 통과했습니다. 전체 셸 검증 및 실제 Actions 실행 링크는 PR 게시 후 확인해야 합니다.
 - #497 타입 fixture(같은 diff·검토 기준·모델 설정, 현재 head·base 및 Workflow CI 성공 스위트 1개)의 전체 프롬프트 UTF-8 크기. Codex 3,053 → 6,117바이트(+3,064), Claude 3,170 → 6,234바이트(+3,064). 상세 근거 2,512바이트이며 16 KiB 제한 fixture 통과.
 - T2는 다음 구현 준비 상태(`ready`)입니다.
+- 리뷰 반려 Issue #580 수정. TC-04에서 Codex JSON의 `review_summary.tests` 및 Claude Markdown 요약을 실제 파서로 처리하여 보고서와 PASS 댓글의 `evidence` 줄에 검증된 스위트 식별자·출처 링크가 기록되는지 확인했습니다. 미사용·확인 불가 및 위조 식별자 거부 회귀를 포함한 `powershell -NoProfile -File scripts/review-backend-fallback-contract-test.ps1` 통과(종료 코드 0).
+- Issue #580 문서 검증은 `python -B scripts/check-ai-readiness.py`와 PowerShell에서 활성 Spec 필수 문서·REQ/AC/TC ID 일치·추적성 행 형식 확인을 통과했습니다. `bash scripts/docs-harness.sh --specs-only`는 Git Bash의 Win32 error 5(종료 코드 -1073741502)로 실행 전 차단되어 CI 확인이 필요합니다.
 
 ## 운영 검증 기록
 
