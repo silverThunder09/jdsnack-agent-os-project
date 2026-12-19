@@ -2,15 +2,15 @@
 
 - 구현 상태: `pending`
 
-마지막 수정일은 2026-12-19입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하며 검증 결과는 [추적성](traceability.md)에 남깁니다. 단일 Feature 안에서 다음 수직 티켓을 순서대로 구현합니다.
+마지막 수정일은 2026-12-20입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하며 검증 결과는 [추적성](traceability.md)에 남깁니다. 단일 Feature 안에서 다음 수직 티켓을 순서대로 구현합니다.
 
 ### T1. Workflow CI 실행 근거를 현재 head 리뷰에 전달
 
 - 상태: `completed`
-- 결과: Workflow CI 스위트·경로 선택 artifact 수집, 현재 PR 및 최신 시도 출처 검증, 두 리뷰어의 근거 인용과 재사용 보고서를 구현했습니다. Python fixture 및 PowerShell 리뷰·승인·재사용 회귀, YAML 파싱을 통과했고 전체 셸 검증은 로컬 실행 권한 오류로 CI 확인이 필요합니다.
+- 결과: Workflow CI 독립 스위트 job·경로 선택 artifact 수집, trusted 실행 정의와 현재 PR 및 최신 시도 출처 검증, 두 리뷰어의 근거 인용과 재사용 보고서를 구현했습니다. Python fixture 및 PowerShell 리뷰·승인·재사용 회귀, YAML 파싱을 통과했고 전체 셸 검증은 로컬 실행 권한 오류로 CI 확인이 필요합니다.
 - 의존성은 없습니다.
-- paths: [.github/workflows/pr-ci-router.yml, .github/workflows/codex-branch-review.yml, scripts/workflow-ci-test.sh, scripts/ci-test-evidence.py, scripts/ci-test-evidence-test.py, scripts/review-backend-fallback.ps1, scripts/review-backend-fallback-contract-test.ps1, scripts/reuse-pr-review.ps1, scripts/reuse-pr-review-test.ps1, scripts/pr-ci-router-test.sh, scripts/codex-branch-review-workflow-test.sh, scripts/README.md, .agent-os/operations/ci-checklist.md, .agent-os/operations/review-backend-fallback.md, docs/architecture/system-overview.md, .agent-os/specs/issue-507/acceptance-criteria.md, .agent-os/specs/issue-507/plan.md, .agent-os/specs/issue-507/traceability.md]
-- 기존 Workflow CI에서 실행한 하위 스위트를 구조화해 게시하고 현재 PR의 check·job 검증 및 동일 시도 artifact 조회를 연결합니다. 두 backend의 루브릭과 입력, 보고서 `evidence` 줄까지 연결하여 #497 유형의 사례를 해결합니다. 출처 검증, 요약 크기 제한, 미검증 표시, 기존 리뷰 재사용 및 게이트 회귀를 함께 검증합니다.
+- paths: [.github/workflows/pr-ci-router.yml, .github/workflows/codex-branch-review.yml, scripts/workflow-ci-test.sh, scripts/ci-test-evidence.py, scripts/ci-test-evidence-test.py, scripts/review-backend-fallback.ps1, scripts/review-backend-fallback-contract-test.ps1, scripts/reuse-pr-review.ps1, scripts/reuse-pr-review-test.ps1, scripts/pr-ci-router-test.sh, scripts/codex-branch-review-workflow-test.sh, scripts/README.md, .agent-os/operations/ci-checklist.md, .agent-os/operations/review-backend-fallback.md, docs/architecture/system-overview.md, .agent-os/specs/issue-507/requirements.md, .agent-os/specs/issue-507/api-spec.md, .agent-os/specs/issue-507/test-scenarios.md, .agent-os/specs/issue-507/acceptance-criteria.md, .agent-os/specs/issue-507/plan.md, .agent-os/specs/issue-507/traceability.md]
+- Workflow CI의 각 하위 스위트를 격리 실행하고 GitHub job/step 결과를 구조화해 현재 PR의 check·job 검증 및 동일 시도 artifact 조회를 연결합니다. 두 backend의 루브릭과 입력, 보고서 `evidence` 줄까지 연결하여 #497 유형의 사례를 해결합니다. 출처 검증, 요약 크기 제한, 미검증 표시, 기존 리뷰 재사용 및 게이트 회귀를 함께 검증합니다.
 - AC-01~AC-05를 TC-01~TC-05로 확인하고 프롬프트 전후 크기를 PR에 기록합니다. 신규 수집·검증 스크립트 변경도 Router의 Workflow CI 선택 범위에 포함합니다. 리뷰 코드의 trusted main 반영 이후 적용되는 기존 실행 경계를 따릅니다.
 
 ### T2. 선택 CI job과 브라우저 시나리오 근거 확대 및 효과 측정 준비

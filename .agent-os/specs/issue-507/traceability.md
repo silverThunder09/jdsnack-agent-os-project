@@ -22,6 +22,10 @@
 - 리뷰 반려 Issue #580 수정. TC-04에서 Codex JSON의 `review_summary.tests` 및 Claude Markdown 요약을 실제 파서로 처리하여 보고서와 PASS 댓글의 `evidence` 줄에 검증된 스위트 식별자·출처 링크가 기록되는지 확인했습니다. 미사용·확인 불가 및 위조 식별자 거부 회귀를 포함한 `powershell -NoProfile -File scripts/review-backend-fallback-contract-test.ps1` 통과(종료 코드 0).
 - Issue #580 문서 검증은 `python -B scripts/check-ai-readiness.py`와 PowerShell에서 활성 Spec 필수 문서·REQ/AC/TC ID 일치·추적성 행 형식 확인을 통과했습니다. `bash scripts/docs-harness.sh --specs-only`는 Git Bash의 Win32 error 5(종료 코드 -1073741502)로 실행 전 차단되어 CI 확인이 필요합니다.
 
+- 리뷰 반려 Issue #581 수정. TC-02/TC-03/TC-05에서 PR 작성 성공 artifact만 있는 경우, 실행 step 실패·skip·중복, 이전 시도·다른 head/job, trusted Router blob 불일치 및 경로 기록기 변조를 검증했습니다. `python -B scripts/ci-test-evidence-test.py` 7개 통과(종료 코드 0). Workflow CI는 Ubuntu에서 기존 하위 스위트 22개를 격리 job으로 실행하고 집계 check가 전체 성공을 요구합니다. Windows 전용 cygpath 조건 스위트는 기존 로컬 실행 경로에 남습니다.
+- Issue #581 검증. PowerShell 리뷰·승인·재사용 계약 테스트, Ruby 전체 workflow YAML 파싱 및 Router matrix/gate 구조 검사, `python -B scripts/check-ai-readiness.py`, `python -B scripts/autonomous_spec_loop.py validate` 통과(종료 코드 0). `bash scripts/pr-ci-router-test.sh`와 `bash scripts/workflow-ci-test.sh --contracts-only`는 Git Bash Win32 error 5로 실행 전 차단(종료 코드 1), `bash scripts/docs-harness.sh --specs-only`도 같은 권한 오류로 실행 전 차단(종료 코드 -1073741502). 실제 matrix 실행과 셸 검증은 게시 후 CI 확인이 필요합니다.
+- 새 스위트 근거는 trusted Router가 main에 반영된 뒤 동일한 실행 정의를 사용하는 PR에서 확인할 수 있습니다. 도입 PR 및 Router 변경 PR의 상세 결과는 확인 불가로 표시합니다. 동일 #497 타입 fixture와 고정 diff·검토 기준·모델 설정으로 #581 수정 전후 전체 프롬프트 크기를 다시 측정했습니다. Codex 6,074 → 6,477바이트(+403), Claude 6,185 → 6,588바이트(+403), 상세 근거 2,512 → 2,812바이트(+300)이며 16 KiB 제한 fixture도 통과했습니다.
+
 ## 운영 검증 기록
 
 - 기준은 Issue #507의 2026-12-14 사례 4건 중 #497 1건입니다.

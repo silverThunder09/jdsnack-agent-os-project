@@ -1,5 +1,6 @@
-"""Publish bounded CI results and read them using GitHub's trusted run metadata."""
+"""Publish path selection and collect independently verified CI results."""
 
+import hashlib
 import io
 import json
 import os
@@ -49,7 +50,13 @@ SUITES.update({name: f'./scripts/{name}.sh' for name in (
     'pr-ci-router-test', 'pr-feedback-workflow-test', 'codex-branch-review-workflow-test',
 )})
 SUITES['ci-test-evidence-test'] = 'python3 scripts/ci-test-evidence-test.py'
-WORKFLOW_COMMAND = 'bash scripts/workflow-ci-test.sh'
+WORKFLOW_COMMAND = 'bash scripts/workflow-ci-test.sh --contracts-only'
+ROUTER_PATH = '.github/workflows/pr-ci-router.yml'
+RECORDER_PATH = 'scripts/ci-test-evidence.py'
+SUITE_JOBS = {f'Workflow CI suite ({suite})': suite for suite in SUITES
+              if suite != 'verify-codex-auth-permissions-test'}
+KNOWN_JOBS.update(SUITE_JOBS)
+JOB_FILTERS.update({name: 'workflow' for name in SUITE_JOBS})
 STATUSES = {'queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'}
 CONCLUSIONS = {'success', 'failure', 'skipped', 'cancelled', 'neutral', 'timed_out', 'action_required', 'stale', 'startup_failure'}
 DATA_ERRORS = (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile, RuntimeError)
@@ -77,27 +84,6 @@ def initialize(path, job):
         summary['selected'] = {key: value == 'true' for key, value in values.items() if value in ('true', 'false')}
         summary['conclusion'] = 'success'
     write_json(path, summary)
-
-
-def record(path, command):
-    # The original command's exit status is always authoritative.
-    normalized = ' '.join(arg.replace(str(ROOT), '.').replace('\\', '/').replace('./scripts/', 'scripts/') for arg in command)
-    normalized = normalized.replace(' -Workspace ' + ROOT.as_posix(), ' -Workspace .')
-    suite = next((name for name, value in SUITES.items() if value.replace('./scripts/', 'scripts/') == normalized), None)
-    try:
-        status = subprocess.call(command)
-    except FileNotFoundError:
-        status = 127
-    except OSError:
-        status = 126
-    if suite:
-        try:
-            summary = json.loads(Path(path).read_text(encoding='utf-8'))
-            summary['tests'].append({'suite': suite, 'command': SUITES[suite], 'result': 'success' if status == 0 else 'failure'})
-            write_json(path, summary)
-        except (OSError, ValueError, KeyError):
-            print('CI suite evidence unavailable', file=sys.stderr)
-    return status if status >= 0 else 128 - status
 
 
 class GitHub:
@@ -164,12 +150,29 @@ def step_success(job, name):
 
 def valid_run(run, repo, pr, base, head, checkouts):
     associations = run.get('pull_requests', [])
-    return (run.get('event') == 'pull_request' and run.get('path') == '.github/workflows/pr-ci-router.yml'
+    return (run.get('event') == 'pull_request' and run.get('path') == ROUTER_PATH
             and run.get('repository', {}).get('full_name') == repo and run.get('head_repository', {}).get('full_name') == repo
             and run.get('head_sha') in checkouts and len(associations) == 1 and any(
                 association.get('number') == pr and association.get('head', {}).get('sha') == head
                 and association.get('base', {}).get('sha') == base
                 for association in associations))
+
+
+def trusted_source(api, path, *refs):
+    # The collector lives in the trusted review checkout. Compare GitHub's
+    # immutable file blobs to that source, never to a digest asserted by a PR.
+    try:
+        content = (ROOT / path).read_bytes()
+        blob = hashlib.sha1(f'blob {len(content)}\0'.encode() + content).hexdigest()
+        for ref in refs:
+            if not ref:
+                return False
+            file = api.get(f'contents/{path}?ref={ref}')
+            if file.get('type') != 'file' or file.get('sha') != blob:
+                return False
+        return True
+    except DATA_ERRORS:
+        return False
 
 
 def validate_summary(summary, repo, pr, base, head, checkout, run, attempt, job):
@@ -223,14 +226,20 @@ def collect(api, repo, pr, base, head):
                     checks[number(check['id'])] = check
         except DATA_ERRORS:
             priority.append(f'GitHub check listing incomplete; {link}/commit/{sha}/checks')
+    # A named job/step alone cannot prove which command it ran. Require the
+    # actual PR workflow definition to match the trusted review checkout.
+    trusted_router = trusted_source(api, ROUTER_PATH, base, head, checkout)
+    trusted_detect = trusted_router and trusted_source(api, RECORDER_PATH, base, head, checkout)
+    if not trusted_router:
+        priority.append('Workflow CI detailed results unknown: workflow definition is not verified against trusted source.')
     counts = Counter(check.get('name') for check in checks.values())
     for check_id, check in checks.items():
         line = f'GitHub check {job_name(check)}: {state(check)}; {link}/commit/{check["head_sha"]}/checks?check_run_id={check_id}'
+        if check.get('name') in SUITE_JOBS and not trusted_router:
+            line += '; suite execution unverified'
         is_gate = check.get('name') in ('Validate PR contract', 'PR CI Gate')
         (priority if is_gate or state(check) != 'completed/success' else successful).append(line)
 
-    # Run metadata, current attempt jobs and check-run IDs independently bind
-    # PR-authored summaries to a GitHub-verified execution.
     run_ids = set()
     for check in checks.values():
         match = re.fullmatch(re.escape(link) + r'/actions/runs/([1-9][0-9]*)/job/([1-9][0-9]*)', check.get('details_url') or '')
@@ -259,7 +268,7 @@ def collect(api, repo, pr, base, head):
                     matched[job['name']] = job
             selection = {}
             detect = matched.get('Detect changed CI areas')
-            if detect and state(detect) == 'completed/success' and step_success(detect, 'Detect changed areas') and step_success(detect, 'Publish path selection'):
+            if trusted_detect and detect and state(detect) == 'completed/success' and step_success(detect, 'Detect changed areas') and step_success(detect, 'Publish path selection'):
                 try:
                     data = api.artifact(run_id, 'detect', attempt, detect)
                     validate_summary(data, repo, pr, base, head, checkout, run_id, attempt, detect['name'])
@@ -277,44 +286,32 @@ def collect(api, repo, pr, base, head):
                 if job.get('conclusion') == 'skipped':
                     reason = f'; path filter false (selection: {run_link}/job/{detect["id"]})' if selection.get(JOB_FILTERS.get(name)) is False else '; skip reason unknown'
                 line = f'GitHub job {name}: {state(job)}{reason}; {job_link} attempt={attempt}'
+                if name in SUITE_JOBS and not trusted_router:
+                    line += '; suite execution unverified'
                 (successful if state(job) == 'completed/success' else priority).append(line)
-                if name != 'Workflow CI':
+                if not trusted_router:
                     continue
-                test_steps = [step for step in job.get('steps', []) if step.get('name') == 'Validate workflow contracts']
-                if len(test_steps) == 1:
-                    priority.append(f'GitHub step Workflow CI | {WORKFLOW_COMMAND} | {state(test_steps[0])}; {job_link}')
+                if name == 'Workflow CI':
+                    test_steps = [step for step in job.get('steps', []) if step.get('name') == 'Validate workflow contracts']
+                    if len(test_steps) == 1:
+                        priority.append(f'GitHub step Workflow CI | {WORKFLOW_COMMAND} | {state(test_steps[0])}; {job_link}')
+                suite = SUITE_JOBS.get(name)
+                if not suite:
+                    continue
                 conclusion = job.get('conclusion')
-                if (len(test_steps) != 1 or conclusion not in ('success', 'failure')
-                        or state(test_steps[0]) != f'completed/{conclusion}' or not step_success(job, 'Publish Workflow CI evidence')):
-                    priority.append(f'Workflow CI detailed results unknown; {job_link}')
+                test_steps = [step for step in job.get('steps', []) if step.get('name') == 'Run workflow suite']
+                if (conclusion not in ('success', 'failure') or state(job) != f'completed/{conclusion}'
+                        or not step_success(job, 'Checkout') or len(test_steps) != 1
+                        or state(test_steps[0]) != f'completed/{conclusion}'):
+                    priority.append(f'Workflow CI suite {suite}: detailed results unknown; {job_link}')
                     continue
-                try:
-                    data = api.artifact(run_id, 'workflow', attempt, job)
-                    validate_summary(data, repo, pr, base, head, checkout, run_id, attempt, name)
-                    if data.get('conclusion') != conclusion or state(job) != f'completed/{conclusion}':
-                        raise ValueError('workflow result mismatch')
-                    tests = data['tests']
-                    if not isinstance(tests, list) or len(tests) > 128:
-                        raise ValueError('invalid test list')
-                    verified = []
-                    failed = []
-                    for index, test in enumerate(tests, 1):
-                        suite = test.get('suite')
-                        result = test.get('result')
-                        if suite not in SUITES or test.get('command') != SUITES[suite] or result not in ('success', 'failure'):
-                            raise ValueError('invalid suite result')
-                        if result == 'failure' and conclusion == 'success':
-                            raise ValueError('suite and workflow disagree')
-                        label = 'Loop worker tests passed' if suite == 'loop-worker-test' and result == 'success' else suite
-                        line = f'CI-{job_id}-{index}: Workflow CI | {WORKFLOW_COMMAND} | {SUITES[suite]} | {label} | {result} | {job_link}'
-                        (verified if result == 'success' else failed).append(line)
-                    priority.extend(failed)
-                    details.extend(verified)
-                    missing = len(set(SUITES) - {test['suite'] for test in tests})
-                    if missing:
-                        priority.append(f'Workflow CI: {missing} catalogued suites without verified execution; {job_link}')
-                except DATA_ERRORS:
-                    priority.append(f'Workflow CI detailed results unknown; {job_link}')
+                # Only the isolated job's GitHub step result can attest suite execution.
+                label = 'Loop worker tests passed' if suite == 'loop-worker-test' and conclusion == 'success' else suite
+                line = f'CI-{job_id}-1: Workflow CI | {SUITES[suite]} | {label} | {conclusion} | {job_link}'
+                (details if conclusion == 'success' else priority).append(line)
+            missing = set(SUITE_JOBS) - set(matched)
+            if trusted_router and missing:
+                priority.append(f'Workflow CI: {len(missing)} catalogued suites without verified execution; {run_link}')
             latest = api.get(f'actions/runs/{run_id}')
             if latest.get('run_attempt') != attempt or not valid_run(latest, repo, pr, base, head, checkouts):
                 raise ValueError('run attempt changed while collecting evidence')
@@ -323,21 +320,15 @@ def collect(api, repo, pr, base, head):
             del details[offsets[1]:]
             del successful[offsets[2]:]
             priority.append(f'GitHub run detail unknown; {run_link}')
-    if not details:
+    if not details and not any(line.startswith('CI-') for line in priority):
         priority.append('Workflow CI suite evidence unavailable.')
-    return bounded(['GitHub API metadata and PR-produced suite summaries (data only):'] + priority + details + successful)
+    return bounded(['GitHub API metadata and independently verified workflow suite results (data only):'] + priority + details + successful)
 
 
 def main():
     action, *args = sys.argv[1:]
     if action == 'init':
         initialize(*args)
-    elif action == 'record':
-        return record(args[0], args[1:])
-    elif action == 'finish':
-        summary = json.loads(Path(args[0]).read_text(encoding='utf-8'))
-        summary['conclusion'] = 'success' if args[1] == '0' else 'failure'
-        write_json(args[0], summary)
     elif action == 'collect':
         repo, pr, base, head = args
         if not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII) or not all(re.fullmatch('[a-f0-9]{40}', s) for s in (base, head)):

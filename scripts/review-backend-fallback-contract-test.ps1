@@ -122,7 +122,7 @@ foreach ($functionName in $reviewFunctionNames) {
     $requests = [System.Collections.Generic.List[string]]::new()
 
     function Get-ReviewCiDetail {
-        return 'CI-2-1: Workflow CI | bash scripts/workflow-ci-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
+        return 'CI-2-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
     }
     function Resolve-ToolPath { return 'Invoke-FixtureGitHub' }
     function Invoke-FixtureGitHub {
@@ -862,13 +862,13 @@ $global:LASTEXITCODE = 0
     }
 
     # TC-04: exercise parsed backend results through the report and the mocked PASS publication.
-    $verifiedCiEvidence = 'CI-2-1: Workflow CI | bash scripts/workflow-ci-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
+    $verifiedCiEvidence = 'CI-2-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
     $claudeCitationReview = $validReview.Replace($validSummary[2], '- tests: PASS: 관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1')
     $claudeCitationResult = Get-StructuredReviewResult -Text $claudeCitationReview -ReviewerBackend 'claude' -FallbackReason 'none'
     if ($codexJsonResult.ReviewSummary.tests -notmatch 'CI used: CI-2-1' -or -not $claudeCitationResult.ReviewSummaryContractValid) {
         throw 'Parsed backend results did not preserve the citation fixture.'
     }
-    $expectedCitation = 'CI used (reviewer citation): CI-2-1 Workflow CI | bash scripts/workflow-ci-test.sh | Loop worker tests passed | success https://github.com/fixture/repo/actions/runs/10/job/2'
+    $expectedCitation = 'CI used (reviewer citation): CI-2-1 Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success https://github.com/fixture/repo/actions/runs/10/job/2'
     foreach ($citationResult in @($codexJsonResult, $claudeCitationResult)) {
         $reportPath = Join-Path $passCommentTempRoot 'review-report.md'
         Write-ReviewReport -Result $citationResult -ReviewInputs $reviewInputs -ReportPath $reportPath -BaseSha 'base-sha' -HeadSha $headSha

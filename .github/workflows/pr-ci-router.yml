@@ -68,7 +68,7 @@ jobs:
               - 'scripts/install-git-hooks.sh'
               - 'scripts/install-git-hooks-test.sh'
               - 'scripts/approve-trusted-hook-bootstrap.sh'
-              # Loop runner scripts are tested only by workflow-ci-test.sh.
+              # Loop runner scripts are tested by the Workflow CI suite jobs.
               - 'scripts/autonomous-spec-loop*.sh'
               - 'scripts/loop-*.sh'
               - 'scripts/loop-worker-drain.py'
@@ -85,7 +85,7 @@ jobs:
           SELECT_CONTAINER: ${{ steps.filter.outputs.container }}
           SELECT_DOCS: ${{ steps.filter.outputs.docs }}
           SELECT_WORKFLOW: ${{ steps.filter.outputs.workflow }}
-        run: python3 scripts/ci-test-evidence.py init "$RUNNER_TEMP/ci-evidence.json" 'Detect changed CI areas'
+        run: python3 -I scripts/ci-test-evidence.py init "$RUNNER_TEMP/ci-evidence.json" 'Detect changed CI areas'
 
       - name: Publish path selection
         continue-on-error: true
@@ -296,10 +296,73 @@ jobs:
       - name: Run docs harness
         run: bash scripts/docs-harness.sh
 
-  workflow:
-    name: Workflow CI
+  workflow_suites:
+    name: Workflow CI suite (${{ matrix.suite }})
     needs: detect
     if: ${{ needs.detect.outputs.workflow == 'true' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: loop-dispatcher-test
+            command: bash scripts/loop-dispatcher-test.sh
+          - suite: loop-worker-test
+            command: bash scripts/loop-worker-test.sh
+          - suite: file-review-rejection-test
+            command: bash scripts/file-review-rejection-test.sh
+          - suite: pr-contract-test-test
+            command: bash scripts/pr-contract-test-test.sh
+          - suite: pr-review-gate-test
+            command: bash scripts/pr-review-gate-test.sh
+          - suite: pre-push-git-invocation-test
+            command: bash scripts/pre-push-git-invocation-test.sh
+          - suite: install-git-hooks-test
+            command: bash scripts/install-git-hooks-test.sh
+          - suite: pre-push-empty-diff-test
+            command: bash scripts/pre-push-empty-diff-test.sh
+          - suite: pre-push-ai-review-test
+            command: bash scripts/pre-push-ai-review-test.sh
+          - suite: backends-contract-test
+            command: bash scripts/backends-contract-test.sh
+          - suite: real-url-e2e-test
+            command: bash scripts/real-url-e2e-test.sh
+          - suite: install-loop-worker-test
+            command: pwsh -NoProfile -File scripts/install-loop-worker-test.ps1
+          - suite: review-risk-test
+            command: pwsh -NoProfile -File scripts/review-risk-test.ps1
+          - suite: secure-review-temp-acl-contract-test
+            command: pwsh -NoProfile -File scripts/secure-review-temp-acl-contract-test.ps1 -Workspace .
+          - suite: codex-review-outcome-parser-test
+            command: pwsh -NoProfile -File scripts/codex-review-outcome-parser-test.ps1 -Workspace .
+          - suite: verify-trusted-hook-bundle-acl-test
+            command: pwsh -NoProfile -File scripts/verify-trusted-hook-bundle-acl-test.ps1 -Workspace .
+          - suite: review-backend-fallback-contract-test
+            command: pwsh -NoProfile -File scripts/review-backend-fallback-contract-test.ps1 -Workspace .
+          - suite: complete-review-approval-contract-test
+            command: pwsh -NoProfile -File scripts/complete-review-approval-contract-test.ps1 -Workspace .
+          - suite: pr-ci-router-test
+            command: ./scripts/pr-ci-router-test.sh
+          - suite: pr-feedback-workflow-test
+            command: ./scripts/pr-feedback-workflow-test.sh
+          - suite: codex-branch-review-workflow-test
+            command: ./scripts/codex-branch-review-workflow-test.sh
+          - suite: ci-test-evidence-test
+            command: python3 scripts/ci-test-evidence-test.py
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Each suite has its own hosted runner and GitHub-recorded exit result.
+      - name: Run workflow suite
+        run: ${{ matrix.command }}
+
+  workflow:
+    name: Workflow CI
+    needs: [detect, workflow_suites]
+    if: ${{ always() && needs.detect.outputs.workflow == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -308,26 +371,10 @@ jobs:
           # Contract tests compare PR base/head using a three-dot Git diff.
           fetch-depth: 0
       - name: Validate workflow contracts
-        run: |
-          export JDSNACK_CI_EVIDENCE_FILE="$RUNNER_TEMP/ci-evidence.json"
-          if ! python3 scripts/ci-test-evidence.py init "$JDSNACK_CI_EVIDENCE_FILE" 'Workflow CI'; then
-            unset JDSNACK_CI_EVIDENCE_FILE
-          fi
-          result=0
-          bash scripts/workflow-ci-test.sh || result=$?
-          if [ -n "${JDSNACK_CI_EVIDENCE_FILE:-}" ]; then
-            python3 scripts/ci-test-evidence.py finish "$JDSNACK_CI_EVIDENCE_FILE" "$result" || echo 'CI evidence unavailable'
-          fi
-          exit "$result"
-
-      - name: Publish Workflow CI evidence
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-evidence-workflow-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ci-evidence.json
-          if-no-files-found: error
+        run: bash scripts/workflow-ci-test.sh --contracts-only
+      - name: Require successful workflow suites
+        if: ${{ needs.workflow_suites.result != 'success' }}
+        run: exit 1
 
   gate:
     name: PR CI Gate

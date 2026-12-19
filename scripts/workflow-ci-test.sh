@@ -3,10 +3,13 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+# CI runs suites as isolated jobs with independently recorded exit results.
+contracts_only=false
+if [ "${1:-}" = '--contracts-only' ]; then
+  contracts_only=true
+fi
 run_suite() {
-  if [ -n "${JDSNACK_CI_EVIDENCE_FILE:-}" ]; then
-    python3 "$ROOT_DIR/scripts/ci-test-evidence.py" record "$JDSNACK_CI_EVIDENCE_FILE" "$@"
-  else
+  if [ "$contracts_only" = false ]; then
     "$@"
   fi
 }

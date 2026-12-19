@@ -31,8 +31,8 @@
 
 ## CI 실행 근거
 
-- 기존 필수 게이트 확인 후 trusted `scripts/ci-test-evidence.py`가 GitHub API에서 PR Router의 현재 head/merge ref check 및 최신 run attempt job을 확인합니다. 근거 조회 전용 job 토큰은 `gh api` 자식 프로세스에 전달하고 모델 호출 전에 환경에서 제거합니다. merge checkout은 서버가 제공한 PR merge commit과 두 부모 SHA를 대조합니다. artifact의 이름·run·생성 시각·job·step·checkout·PR 식별자를 확인하고 같은 시도가 유지되는지 재확인합니다.
-- PR이 만든 스위트 요약은 고정 명령·스위트 식별자와 결과만 전달합니다. 임의 로그·환경값·알 수 없는 필드는 버리고, 알려지지 않은 check 이름은 출처 링크로 확인합니다. 상세 결과는 UTF-8 16 KiB 이내이며 생략 수를 명시합니다. 조회 실패나 모호한 상세 근거는 확인 불가로 표시합니다. 필수 게이트와 PR 이동 확인은 기존 중단 조건을 따릅니다.
+- 기존 필수 게이트 확인 후 trusted `scripts/ci-test-evidence.py`가 GitHub API에서 PR Router의 현재 head/merge ref check 및 최신 run attempt job을 확인합니다. 근거 조회 전용 job 토큰은 `gh api` 자식 프로세스에 전달하고 모델 호출 전에 환경에서 제거합니다. merge checkout은 서버가 제공한 PR merge commit과 두 부모 SHA를 대조합니다. trusted Router 파일과 base/head/merge의 GitHub blob SHA 일치를 확인하고, 독립 스위트 job의 Checkout 및 실행 step 결론을 해당 check/job과 대조합니다. 경로 선택 artifact는 기록기 blob 일치 및 이름·run·생성 시각·job·step·checkout·PR 식별자를 확인하고 같은 시도가 유지되는지 재확인합니다.
+- 스위트 요약은 trusted Router의 고정 명령·스위트 식별자와 GitHub가 기록한 독립 실행 결과만 전달합니다. PR 생성 스위트 artifact는 채택하지 않으며 Router의 신뢰 출처를 확인하지 못하면 상세 결과를 확인 불가로 표시합니다. 임의 로그·환경값·알 수 없는 필드는 버리고, 알려지지 않은 check 이름은 출처 링크로 확인합니다. 상세 결과는 UTF-8 16 KiB 이내이며 생략 수를 명시합니다. 조회 실패나 모호한 상세 근거는 확인 불가로 표시합니다. 필수 게이트와 PR 이동 확인은 기존 중단 조건을 따릅니다.
 - Codex와 Claude는 동일 시나리오의 CI 실행이 확인되면 로컬 실행 기록 누락만으로 감점하지 않습니다. `tests` 설명의 `CI used:` 뒤 확인된 스위트 식별자 또는 `CI unused:` / `CI unavailable:` 사유를 남깁니다. Codex는 검증된 JSON `review_summary.tests` 필드에서 직접 인용을 확인하고, Claude는 Markdown 요약의 `tests` 줄에서 확인합니다. 보고서와 PASS 댓글의 `evidence`는 실제 인용 식별자·출처 링크와 제공된 근거의 미사용·확인 불가를 구분하고, 재사용은 original review head/run과 현재 필수 체크 확인을 표시합니다.
 
 ## 중단 조건
