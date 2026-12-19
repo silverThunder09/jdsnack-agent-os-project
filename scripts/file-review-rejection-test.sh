@@ -393,12 +393,49 @@ out="$(file_ci "$SHA_A")"
 # TC-03. Concurrent events for the same head.
 ci_state "$base"
 ci_event "$SHA_A"
-CI_EVENT_READY=1 file_ci "$SHA_A" > "$TEST_ROOT/concurrent-1" &
-CI_EVENT_READY=1 file_ci "$SHA_A" > "$TEST_ROOT/concurrent-2" &
+LOCK_LOG="$TEST_ROOT/lock.log"
+LOCK_PATH="$TEST_ROOT/jdsnack-ci-rejection-codex_issue-508-T1.lock"
+: > "$LOCK_LOG"
+lock_report() { printf '%s\nlock timeline:\n%s' "$(cat "$TEST_ROOT"/concurrent-* 2>/dev/null)" "$(cat "$LOCK_LOG")"; }
+CI_EVENT_READY=1 JDSNACK_CI_REJECTION_LOCK_LOG="$LOCK_LOG" file_ci "$SHA_A" > "$TEST_ROOT/concurrent-1" &
+CI_EVENT_READY=1 JDSNACK_CI_REJECTION_LOCK_LOG="$LOCK_LOG" file_ci "$SHA_A" > "$TEST_ROOT/concurrent-2" &
 wait
-[ "$(rejection_issues)" = 1 ] || fail "concurrent events must create one issue: $(cat "$TEST_ROOT"/concurrent-*)"
+[ "$(rejection_issues)" = 1 ] || fail "concurrent events must create one issue: $(lock_report)"
 [ "$(cat "$TEST_ROOT"/concurrent-* | jq -r .status | sort | tr '\n' ' ')" = 'created duplicate ' ] \
-  || fail "concurrent statuses: $(cat "$TEST_ROOT"/concurrent-*)"
+  || fail "concurrent statuses: $(lock_report)"
+# The second process takes the lock only after the first released it, and
+# nothing else (a subshell's exit, a stale check) drops the live lock.
+lock_order="$(awk '$4 == "acquired" || $4 == "released" {print $4, $2}' "$LOCK_LOG")"
+first_pid="$(awk 'NR == 1 {print $2}' <<<"$lock_order")"
+second_pid="$(awk 'NR == 3 {print $2}' <<<"$lock_order")"
+[ "$(awk '{print $1}' <<<"$lock_order" | tr '\n' ' ')" = 'acquired released acquired released ' ] \
+  && [ "$(awk 'NR == 2 {print $2}' <<<"$lock_order")" = "$first_pid" ] \
+  && [ "$(awk 'NR == 4 {print $2}' <<<"$lock_order")" = "$second_pid" ] && [ "$first_pid" != "$second_pid" ] \
+  || fail "concurrent lock must be held by one process at a time: $(lock_report)"
+! grep -q 'stale removed' "$LOCK_LOG" || fail "a live lock must not be removed as stale: $(lock_report)"
+[ ! -e "$LOCK_PATH" ] || fail "branch lock must be released after filing: $(lock_report)"
+
+# TC-03. A lock whose owner is alive is never stale, however old the directory is.
+ci_state "$base"
+sleep 60 &
+live_owner=$!
+mkdir "$LOCK_PATH"
+printf '%s\n' "$live_owner" > "$LOCK_PATH/owner"
+touch -t 202001010000 "$LOCK_PATH"
+if out="$(JDSNACK_CI_REJECTION_LOCK_WAIT=1 file_ci "$SHA_A" 2>"$TEST_ROOT/lock-busy.err")"; then
+  kill "$live_owner" 2>/dev/null || true
+  fail "a live owner's lock must not be taken over: $out"
+fi
+kill "$live_owner" 2>/dev/null || true
+wait "$live_owner" 2>/dev/null || true
+grep -q 'branch lock busy' "$TEST_ROOT/lock-busy.err" || fail "busy lock must be reported: $(cat "$TEST_ROOT/lock-busy.err")"
+[ "$(rejection_issues)" = 0 ] || fail 'a live lock must block filing'
+[ "$(cat "$LOCK_PATH/owner")" = "$live_owner" ] || fail 'a live lock must be left in place'
+
+# TC-03. A lock whose owner process is gone is stale and is taken over.
+out="$(file_ci "$SHA_A")"
+[ "$(jq -r .status <<<"$out")" = created ] || fail "dead owner's lock must be taken over: $out"
+[ ! -e "$LOCK_PATH" ] || fail 'taken-over lock must be released after filing'
 
 # TC-03. The issue was posted but the response was lost: re-read, no second issue.
 ci_state "$(jq '.lose_posts = 1' <<<"$base")"
