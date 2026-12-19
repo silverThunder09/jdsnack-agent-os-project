@@ -21,7 +21,7 @@ related_issues: "#283, #286, #297, #298"
 
 ## Decision
 
-- **Actions(디스패처)**: `ubuntu-latest`, 짧은 timeout. 다음 작업만 정해 GitHub 이슈 하나를 `loop:queued` 작업 항목으로 만들고 끝납니다. 상태의 정본은 GitHub 이슈와 라벨입니다.
+- **Actions(디스패처)**: Windows `[self-hosted, jdsnack]`, 5분 timeout ([ADR-039](adr-039-ci-hosted-runner-minutes.md)에서 실행 위치를 변경). 다음 작업만 정해 GitHub 이슈를 `loop:queued` 작업 항목으로 만들고 끝납니다. 상태의 정본은 GitHub 이슈와 라벨입니다.
 - **개발자 PC 워커**: Windows 작업 스케줄러가 로그온 시 시작하는 상시 프로세스입니다. 대기 항목 하나를 `loop:running`으로 가져가 개발자 계정의 Codex로 실행하고, 진행 상황은 이슈 상태 댓글 하나를 주기적으로 갱신합니다. 시간 제한이 없고, 시작·주기마다 origin/main으로 자기 사본을 갱신합니다.
 - **리뷰·머지**: Actions가 맡습니다(`codex-branch-review.yml`).
 

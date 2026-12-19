@@ -21,8 +21,18 @@ JQ_BIN="${JQ_BIN:-jq}"
 
 loop_gh() {
   # gh.exe called from WSL can emit CRLF line endings.
-  "$GH_BIN" "$@" | tr -d '\r'
+  # Git Bash must also preserve API endpoints, JSON and issue bodies verbatim.
+  MSYS2_ARG_CONV_EXCL='*' "$GH_BIN" "$@" | tr -d '\r'
   return "${PIPESTATUS[0]}"
+}
+
+loop_jq() {
+  # Native jq.exe otherwise emits CRLF, breaking exact shell comparisons and
+  # trusted marker matching. Preserve jq filters and JSON arguments as data.
+  case "$OSTYPE" in
+    msys*) MSYS2_ARG_CONV_EXCL='*' "$JQ_BIN" -b "$@" ;;
+    *) "$JQ_BIN" "$@" ;;
+  esac
 }
 
 loop_repo() {
@@ -67,5 +77,5 @@ loop_item_payload() {
   encoded="$(printf '%s\n' "$texts" | grep -o "<!-- $LOOP_ITEM_MARKER:[A-Za-z0-9+/=]* -->" | tail -n 1 |
     sed -e "s/^<!-- $LOOP_ITEM_MARKER://" -e 's/ -->$//')" || true
   [ -n "$encoded" ] || return 1
-  printf '%s' "$encoded" | base64 -d 2>/dev/null | "$JQ_BIN" -ce . 2>/dev/null
+  printf '%s' "$encoded" | base64 -d 2>/dev/null | loop_jq -ce . 2>/dev/null
 }

@@ -15,6 +15,26 @@ export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" TEST_ROOT
 
 fail() { printf 'loop dispatcher test failed: %s\n' "$1" >&2; exit 1; }
 
+# Reuse the same queue fixtures with Windows native jq/Python under Git Bash.
+if [[ "$OSTYPE" == msys* ]]; then
+  export PYTHON_BIN="${PYTHON_BIN:-python}"
+  export PYTHONUTF8=1
+  export FAKE_GH_SCRIPT="$(cygpath -am "$FAKE_GH")"
+  export FAKE_GH_STATE="$(cygpath -am "$FAKE_GH_STATE")"
+  export FAKE_GH_LOG="$(cygpath -am "$FAKE_GH_LOG")"
+  export GH_BIN="$TEST_ROOT/fake-gh.sh"
+  cat > "$GH_BIN" <<'SH'
+#!/usr/bin/env bash
+exec "$PYTHON_BIN" "$FAKE_GH_SCRIPT" "$@"
+SH
+  chmod +x "$GH_BIN"
+  jq() { MSYS2_ARG_CONV_EXCL='*' command jq -b "$@"; }
+  # Native jq cannot interpret MSYS paths with argument conversion disabled.
+  TEST_ROOT="$(cygpath -am "$TEST_ROOT")"
+  export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary"
+  export GH_BIN="$TEST_ROOT/fake-gh.sh"
+fi
+
 make_repo() {
   rm -rf "$TEST_ROOT/repo"
   mkdir -p "$TEST_ROOT/repo/.agent-os/standards" "$TEST_ROOT/repo/.agent-os/product" "$TEST_ROOT/repo/.agent-os/specs/current"
@@ -40,7 +60,8 @@ export -f sleep
 
 dispatch() {
   local code=0
-  bash "$ROOT_DIR/scripts/loop-dispatcher.sh" --repo "$TEST_ROOT/repo" --event push --event-key "push:1" "$@" \
+  local event="${DISPATCH_EVENT:-push}"
+  bash "$ROOT_DIR/scripts/loop-dispatcher.sh" --repo "$TEST_ROOT/repo" --event "$event" --event-key "$event:1" "$@" \
     > "$TEST_ROOT/out" 2> "$TEST_ROOT/err" || code=$?
   printf '%s\n' "$code"
 }
@@ -55,6 +76,36 @@ set_state '{"issues":[{"number":10,"title":"[Loop] x","body":"","labels":["loop:
 [ "$(dispatch --apply)" = 0 ] || fail 'active item exit code'
 grep -q '"reason":"work_item_active"' "$TEST_ROOT/out" || fail 'active item must stop dispatch'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'active item must not create issues'
+
+# TC-01: Windows jq output must compare exactly even for non-ASCII marker data.
+(
+  . "$ROOT_DIR/scripts/loop-common.sh"
+  [[ "$(loop_jq -nr --arg value '큐 등록: /codex' '$value')" == '큐 등록: /codex' ]] || fail 'jq output must preserve UTF-8 and LF'
+  payload='{"title":"큐 등록: /codex","paths":["scripts/loop-dispatcher.sh"]}'
+  marker="$(loop_encode_marker "$payload")"
+  [[ "$(printf '%s' "$marker" | decode_marker)" == "$payload" ]] || fail 'trusted marker base64 round trip'
+)
+
+# Missing tools fail before any API call or queue mutation.
+set_state '{"issues":[]}'
+for missing in JQ_BIN PYTHON_BIN GH_BIN; do
+  code=0
+  env "$missing=missing-dispatcher-fixture-tool" bash "$ROOT_DIR/scripts/loop-dispatcher.sh" --apply > "$TEST_ROOT/out" 2> "$TEST_ROOT/err" || code=$?
+  [ "$code" = 20 ] || fail "missing $missing exit code"
+  jq -e --arg reason "$(printf '%s' "${missing%_BIN}" | tr '[:upper:]' '[:lower:]')_unavailable" \
+    '.status == "needs_human" and .reason == $reason' "$TEST_ROOT/out" >/dev/null || fail "missing $missing reason"
+  [ ! -s "$FAKE_GH_LOG" ] || fail 'missing tool must not call GitHub'
+done
+
+# The author gate is checked at the workflow boundary in workflow-ci-test.sh.
+# Every admitted event uses the same queue and marker contract.
+for event in workflow_dispatch issues issue_comment; do
+  set_state '{"issues":[{"number":20,"title":"[Bug] crash","labels":["codex-auto"],"author":"silverThunder09"}]}'
+  [ "$(DISPATCH_EVENT="$event" dispatch --apply)" = 0 ] || fail "$event queue exit code"
+  marker="$(jq -r '.comments[0].body' "$FAKE_GH_STATE" | decode_marker)"
+  jq -e --arg key "$event:1" '.event_key == $key and .kind == "issue"' <<<"$marker" >/dev/null || fail "$event trusted marker"
+  grep -Fq 'https://github.com/fixture/repo/issues/20' "$GITHUB_STEP_SUMMARY" || fail "$event issue link"
+done
 
 # 2. A trusted bug issue is queued first, on the issue itself.
 set_state '{"issues":[

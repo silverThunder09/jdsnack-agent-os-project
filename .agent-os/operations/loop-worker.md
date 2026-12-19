@@ -4,7 +4,7 @@
 
 | 부분 | 실행 위치 | 하는 일 |
 |---|---|---|
-| 디스패처 | GitHub Actions `ubuntu-latest`, 5분 제한 ([autonomous-loop.yml](../../.github/workflows/autonomous-loop.yml) → [loop-dispatcher.sh](../../scripts/loop-dispatcher.sh)) | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
+| 디스패처 | Windows `jdsnack-windows-jeg` (`[self-hosted, jdsnack]`), Git Bash, 5분 제한 ([autonomous-loop.yml](../../.github/workflows/autonomous-loop.yml) → [loop-dispatcher.sh](../../scripts/loop-dispatcher.sh)) | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
 | 워커 | 형 PC, Windows 작업 스케줄러 → WSL ([loop-worker.sh](../../scripts/loop-worker.sh)) | 빈 슬롯마다 `loop:queued` 항목 하나를 가져가 형 계정의 `gh`·Codex 로그인으로 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh) `--decision-file`을 실행합니다. 기본 용량은 1슬롯입니다. |
 | 리뷰·머지 | 기존 Actions | 변경 없음 ([PR 자동화 루프](pr-automation-loop.md)) |
 
@@ -14,6 +14,13 @@
 - 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
 - 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패에는 `needs-human`도 붙습니다(한도 중단은 자동 재개라 붙지 않음).
 - 디스패처는 열린 `loop:queued`·`loop:running` 이슈를 번호 기준으로 합쳐 슬롯 정원을 적용합니다. 열린 `loop:blocked`는 신규 배정을 중단합니다. Actions 저장소 변수 `JDSNACK_LOOP_SLOTS`의 기본값은 1입니다.
+
+## Windows 디스패처 운영 검증
+
+- 러너 서비스 계정에서 Python 3, `gh.exe`, `jq.exe`를 실행할 수 있도록 PATH를 구성합니다. jq는 기존 Chocolatey 경로도 탐색합니다. workflow는 PowerShell에서 실행 파일을 찾고 `GITHUB_ENV`에 경로를 전달한 뒤 명시적 Git Bash에서 버전, jq LF 출력, GNU date와 base64, Spec 큐 파싱을 먼저 검사합니다. 실패 시 summary의 `needs_human`과 실패 step을 확인하고 러너 환경을 복구합니다.
+- main checkout으로 큐를 판단하며 Actions 토큰으로 이슈를 기록합니다. `loop_jq`는 Windows에서 `-b`로 LF를 유지하고, `gh`와 jq에 전달하는 API 인자 및 Python의 JSON·제목은 MSYS 자동 경로 변환을 막습니다. Python의 실제 파일 경로만 `cygpath`로 변환하고 UTF-8로 실행합니다.
+- main 반영 후 정상 이벤트의 [Actions 실행 목록](https://github.com/silverThunder09/jdsnack-agent-os-project/actions/workflows/autonomous-loop.yml)에서 성공 run과 summary의 `Work item issue` 링크를 확인합니다. `gh api repos/silverThunder09/jdsnack-agent-os-project/actions/runs/<run-id>`와 같은 경로의 `/jobs` 응답에서 run 생성 시각과 job `started_at`, `completed_at`, `runner_name`, `conclusion`을 기록합니다. 원 이벤트 시각을 확인할 수 있으면 이벤트→job 시작, 그렇지 않으면 run 생성→job 시작을 대리 값으로 계산합니다. 실행 시간은 job 시작→종료입니다.
+- 리뷰·실제 URL E2E·피드백 감지기와 같은 러너를 공유합니다. 해당 job들의 시작·종료 시각과 겹치는 대기 구간을 확인해 유휴/경쟁 상태를 구별하고 [검증 기록](../specs/issue-582/traceability.md)에 run 및 이슈 링크와 수치를 남깁니다. 경쟁에 따른 지연이 관측되면 전용 경량 러너 인스턴스 및 별도 라벨을 검토합니다. 러너 등록 및 라벨 변경은 별도 운영 작업으로 시행합니다.
 
 ## 디스패처 결정 순서
 

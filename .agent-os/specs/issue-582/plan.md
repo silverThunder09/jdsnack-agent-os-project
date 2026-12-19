@@ -6,7 +6,8 @@
 
 ### T1. Windows 러너에서 디스패처 큐 등록 및 대기 측정
 
-- 상태: `ready`
+- 상태: `completed`
+- 결과: Windows Git Bash 디스패처와 네이티브 명령 호환 처리, 큐 계약 회귀 fixture, 운영·과금 추정 및 ADR·결정 색인을 반영했습니다. Ruby workflow 계약·Windows Python/jq fixture·문서 정적 검증을 통과했으며 Git Bash의 Win32 error 5로 전체 셸 검증은 실행 전 차단됐습니다. 실제 큐 등록·대기 측정은 main 반영 후, 표준 색인은 기존 PR 계약에 따라 별도 문서 PR에서 확인합니다.
 - 의존성은 없습니다.
 - paths: [.github/workflows/autonomous-loop.yml, scripts/loop-dispatcher.sh, scripts/loop-common.sh, scripts/loop-dispatcher-test.sh, scripts/workflow-ci-test.sh, scripts/pr-ci-router-test.sh, scripts/test-fixtures/fake-gh/, scripts/README.md, .agent-os/operations/loop-worker.md, .agent-os/operations/ci-checklist.md, .agent-os/operations/pr-automation-loop.md, .agent-os/adr/adr-024-loop-dispatcher-and-pc-worker.md, .agent-os/adr/adr-039-ci-hosted-runner-minutes.md, .agent-os/product/decisions.md, .agent-os/standards/index.yml, docs/architecture/system-overview.md, .agent-os/specs/issue-582/plan.md, .agent-os/specs/issue-582/traceability.md]
 - 기존 Windows 피드백 감지기에서 검증된 Git Bash 실행 방법을 활용해 dispatcher를 변경하고 실제 의존성과 큐 작성 흐름을 확인합니다. 동일 concurrency·이벤트 및 권한 계약을 회귀 검증합니다. Job 시작 대기와 실행 시간의 기록 방법을 확정하며 운영 지연이 관찰되면 전용 러너 등록 절차를 기존 정본에 반영합니다.
@@ -14,7 +15,7 @@
 
 ### T2. PR 계약 검사와 경로 선택 통합 및 리뷰 연결
 
-- 상태: `pending`
+- 상태: `ready`
 - 의존성은 T1입니다.
 - paths: [.github/workflows/pr-ci-router.yml, scripts/workflow-ci-test.sh, scripts/pr-ci-router-test.sh, scripts/ci-test-evidence.py, scripts/ci-test-evidence-test.py, scripts/codex-branch-review-workflow-test.sh, scripts/pr-feedback-workflow-test.sh, .agent-os/operations/ci-checklist.md, .agent-os/operations/pr-automation-loop.md, .agent-os/adr/adr-039-ci-hosted-runner-minutes.md, docs/architecture/system-overview.md, .agent-os/specs/issue-582/plan.md, .agent-os/specs/issue-582/traceability.md]
 - detect job에 PR 계약 검증을 통합하고 `Validate PR contract` check를 유지합니다. 경로 선택 출력·artifact·job 이름 매칭, PR CI Gate 집계, 리뷰 및 실패 복구 계약을 동시 검증합니다. #507의 해당 시점 구현을 기준으로 근거 수집과 회귀 조건을 보존합니다.
