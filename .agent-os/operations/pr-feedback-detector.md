@@ -52,7 +52,7 @@ CI 실패는 base 브랜치 보호 규칙의 required status check와 일치하�
 
 ## 필수 CI 실패 반려
 
-[issue-508 Spec](../specs/issue-508/api-spec.md)의 T1 경로입니다. `workflow_run` 완료 이벤트에서 감지 결과가 `ci_failed`이면 워크플로가 `scripts/file-review-rejection.sh --ci-event`를 runner 소유자 `gh` 로그인으로 실행합니다. 리뷰 반려와 같은 작성자이므로 디스패처가 신뢰하고, 이슈 생성 이벤트가 디스패처를 깨웁니다.
+[issue-508 Spec](../archive/specs/issue-508/api-spec.md)의 T1 경로입니다. `workflow_run` 완료 이벤트에서 감지 결과가 `ci_failed`이면 워크플로가 `scripts/file-review-rejection.sh --ci-event`를 runner 소유자 `gh` 로그인으로 실행합니다. 리뷰 반려와 같은 작성자이므로 디스패처가 신뢰하고, 이슈 생성 이벤트가 디스패처를 깨웁니다.
 
 - 대상: 이 저장소에서 실행된 CI, 열린 같은 저장소 PR, `codex/*` 브랜치, `claude-fallback` 라벨 없음, 이벤트·실행·PR의 head SHA 일치, 실행의 PR 번호 일치입니다. 루프 배정은 신뢰된 작성자가 남긴 워커 상태 댓글(`- PR: <PR URL>`)이 있는 작업 항목의 디스패처 marker가 같은 브랜치를 가리킬 때만 인정합니다. 브랜치 이름·PR 본문·일반 댓글은 근거가 아닙니다.
 - 일반 실패(`failure`)가 하나도 없으면 게시하지 않고 `deferred`로 끝납니다. 일시적 실패는 아래 재실행 경로가 먼저 처리합니다.
@@ -63,7 +63,7 @@ CI 실패는 base 브랜치 보호 규칙의 required status check와 일치하�
 
 ## 일시적 실패 재실행과 운영 시간
 
-[issue-508 Spec](../specs/issue-508/api-spec.md#일시적-실패)의 T2 경로입니다. 워크플로는 이 저장소에서 실행된 `workflow_run` 완료 이벤트에만 `--rerun-transient`를 넘깁니다. 이 옵션이 없으면 감지기는 GitHub를 읽기만 합니다.
+[issue-508 Spec](../archive/specs/issue-508/api-spec.md#일시적-실패)의 T2 경로입니다. 워크플로는 이 저장소에서 실행된 `workflow_run` 완료 이벤트에만 `--rerun-transient`를 넘깁니다. 이 옵션이 없으면 감지기는 GitHub를 읽기만 합니다.
 
 - 재실행 전에 열린 같은 저장소 PR, 같은 브랜치, `claude-fallback` 라벨 없음, 루프 배정(반려 경로와 같은 워커 상태 댓글·디스패처 marker 근거)을 확인합니다. 대상이 아니면 `rerun.action=skipped`와 사유만 남기고 재실행하지 않습니다.
 - 현재 head에 일반 실패가 하나라도 있으면 재실행 없이 바로 `ci_failed`로 넘깁니다. 일반 실패 없이 `ACTION_REQUIRED`가 있으면 `ci_action_required`로 `needs_human`을 반환합니다.

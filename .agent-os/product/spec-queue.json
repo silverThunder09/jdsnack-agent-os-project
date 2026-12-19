@@ -276,11 +276,22 @@
       "slug": "issue-508",
       "title": "[Feature] 루프 PR의 CI가 실패하면 반려 issue를 자동으로 열어 같은 브랜치에서 고치게 하기",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/issue-508",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/issue-508",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 508
+    },
+    {
+      "id": "issue-507",
+      "slug": "issue-507",
+      "title": "[Feature] 리뷰어에게 CI에서 통과한 테스트·e2e 근거를 넘겨 실행 근거 없음 반려 줄이기",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/issue-507",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 507
     }
   ]
 }

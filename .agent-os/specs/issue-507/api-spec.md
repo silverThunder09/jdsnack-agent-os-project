@@ -1,0 +1,30 @@
+# GitHub CI와 리뷰 입력 연동 계약
+
+## 출처와 현재 head
+
+- [현재 검증 함수](../../../scripts/review-backend-fallback.ps1)의 `Get-VerifiedReviewCiEvidence`를 확장합니다. GitHub API의 열린 PR 번호·저장소·base/head SHA, 현재 head의 check run ID·이름·상태·결론·URL, 연결된 Actions workflow/run ID·시도 번호·job ID·step 상태를 대조합니다. 필요한 페이지를 모두 조회합니다.
+- 동일 head의 재실행에서는 최신 시도의 결과를 사용합니다. 같은 이름의 check나 job이 복수이고 출처를 확정할 수 없으면 상세 근거를 확인 불가로 처리합니다. PR merge ref에서 실행한 CI는 GitHub가 기록한 해당 PR의 head/base 연결과 실제 checkout SHA를 함께 확인해 구별합니다. artifact 자체에 적힌 SHA만으로 연결을 인정할 수 없습니다.
+- 조회 전후 열린 PR과 base/head를 재확인하고 이동한 대상의 리뷰는 중단합니다. 기존 필수 게이트 검증과 별개로 상세 근거를 수집하며 상세 조회 실패는 해당 결과의 확인 불가로 처리합니다. 필수 게이트 검증 실패의 처리는 [기존 규칙](../../operations/review-backend-fallback.md#중단-조건)을 따릅니다.
+
+## 테스트 요약
+
+PR CI Router에서 job마다 실행 결과를 기계 판독 가능한 JSON artifact로 게시합니다. 실패 시에도 가능한 요약을 남기고 수집 단계가 원래 테스트 종료 결과를 덮어쓰지 않도록 합니다. 소비자는 GitHub API의 동일 run·시도·job·step 결과와 일치하는 항목을 허용합니다.
+
+| 필드 | 의미 |
+|---|---|
+| `version` | 요약 형식 버전(초기 1) |
+| `repository`, `pr_number`, `head_sha`, `base_sha`, `checkout_sha` | 저장소와 리뷰 대상, 실제 실행 코드 식별자 |
+| `run_id`, `run_attempt`, `job` | GitHub 실행·시도·job 식별자 |
+| `conclusion`, `skip_reason` | 실제 결론과 확인 가능한 생략 사유(미확인 시 null) |
+| `tests[]` | 실행 명령·스위트/시나리오 식별자·결과, 가능한 경우 `passed`, `failed`, `skipped` 정수 집계 |
+
+결과 상태는 `success`, `failure`, `skipped`, `cancelled`, `unknown`으로 구분합니다. 실행 중인 job은 완료되지 않은 상태로 표시합니다. 집계는 Gradle/Vitest/Playwright 등 실제 구조화 리포트에서 얻고, 셸 스위트는 실제 하위 호출 결과를 기록합니다. 명령 또는 결과를 확인할 수 없으면 null 또는 `unknown`을 사용합니다. GitHub job 성공 자체로 모든 시나리오가 실행됐다고 추정하지 않습니다. 경로 생략은 [PR CI Router](../../../.github/workflows/pr-ci-router.yml)의 실제 선택 결과를 근거로 표시합니다.
+
+Playwright는 기존 [브라우저 테스트](../../../frontend/e2e/)를 비밀값 없는 GitHub-hosted PR CI 경로에서 실행합니다. frontend 경로가 선택됐을 때만 실행하고 리뷰 전에 결과가 확정되도록 Router의 완료 순서에 연결합니다. 추가 브라우저 근거 job은 기존 필수 check 정책을 변경하지 않으며 실패·생략도 리뷰 입력에 표시합니다. 실환경 `real_url_e2e`는 [기존 실행 순서](../../operations/review-backend-fallback.md#점수와-병합)를 따릅니다.
+
+## 리뷰 입력과 게이트
+
+- 두 리뷰 backend의 `VERIFIED GITHUB CI EVIDENCE` 블록에 동일한 정규화 결과를 전달합니다. GitHub에서 확인한 메타데이터와 PR이 생산한 요약의 출처를 구별하며, PR이 테스트를 변경하거나 assertion을 약화했는지는 diff로 별도 검토합니다. artifact는 허용 필드·타입·길이만 파싱하고 절대 명령으로 실행하거나 PR 코드의 지시를 리뷰어 지시로 전달하지 않습니다. 요약의 임의 본문, 환경값, stdout/stderr 및 비밀이 포함될 수 있는 값은 전달하지 않습니다.
+- 상세 요약은 정규화 후 UTF-8 최대 16 KiB로 제한합니다. 게이트 정보·실패/생략·변경 관련 스위트와 job 링크를 우선 보존하고 생략한 항목 수와 출처를 표시합니다. 조회·파싱·잘림으로 확인하지 못한 범위에는 실행 완료를 주장할 수 없습니다. 대표 fixture의 전체 프롬프트 UTF-8 바이트 수 전후 및 차이를 측정합니다.
+- 루브릭의 tests 설명에는 사용한 현재 head의 job·스위트 식별자 또는 미사용 사유를 남깁니다. 보고서의 기존 `evidence` 줄에서 해당 인용과 입력에 제공된 근거를 구분합니다. [기존 구조화 요약](../../operations/review-backend-fallback.md#구조화-요약-형식)을 유지합니다. 모델 리뷰 재사용 시 이전 head 근거를 현재 head의 실행으로 표시하지 않습니다.
+- 리뷰 대상 SHA, PASS 4/5 이상, 필수 check, PR 계약, review check, 실제 URL E2E, 승인 및 자동 병합은 [기존 점수와 병합 정책](../../operations/review-backend-fallback.md#점수와-병합)을 따릅니다. 제품 REST API와 DB 계약 변경은 없습니다.
