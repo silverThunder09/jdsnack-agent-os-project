@@ -18,6 +18,7 @@ MAX_REPAIRS="${JDSNACK_MAX_REVIEW_REPAIRS:-3}"
 MAX_CI_REPAIRS="${JDSNACK_MAX_CI_REPAIRS:-3}"
 CI_LOCK_ROOT="${JDSNACK_CI_REJECTION_LOCK_DIR:-${TMPDIR:-/tmp}}"
 CI_LOCK_WAIT_SECONDS="${JDSNACK_CI_REJECTION_LOCK_WAIT:-120}"
+CI_LOCK_LOG="${JDSNACK_CI_REJECTION_LOCK_LOG:-}"
 CI_LOG_LINE_LIMIT=20
 CI_MARKER_REJECTION="jdsnack-ci-rejection"
 CI_MARKER_PASS="jdsnack-ci-pass"
@@ -84,26 +85,82 @@ ci_fail() {
   exit 1
 }
 
-ci_lock_release() {
-  [ -n "${ci_lock_dir:-}" ] && rmdir "$ci_lock_dir" 2>/dev/null
+ci_lock_trace() {
+  # Optional lock timeline (JDSNACK_CI_REJECTION_LOCK_LOG) so a test failure
+  # shows when each process acquired, released or removed a stale lock.
+  [ -n "${CI_LOCK_LOG:-}" ] || return 0
+  printf '%s pid=%s bashpid=%s %s\n' "$(date -u +%H:%M:%S)" "$$" "${BASHPID:-$$}" "$1" >> "$CI_LOCK_LOG" 2>/dev/null || true
+}
+
+ci_lock_owner() {
+  # Prints the PID recorded in the lock file, or nothing while it is being written.
+  local owner=""
+  { IFS= read -r owner < "$ci_lock_file"; } 2>/dev/null || true
+  [[ "$owner" =~ ^[0-9]+$ ]] && printf '%s\n' "$owner"
   return 0
+}
+
+ci_lock_try() {
+  # Creates the lock file with the owner PID in one step. Bash opens a
+  # noclobber redirection with O_CREAT|O_EXCL itself, so exactly one process
+  # can create the file. An external mkdir's exit status is not relied on:
+  # concurrent mkdir calls were both reported as successful on hosted runners.
+  ( set -C; printf '%s\n' "$$" > "$ci_lock_file" ) 2>/dev/null
+}
+
+ci_lock_release() {
+  # Only the process that took the lock releases it. Bash can run the EXIT trap
+  # in a forked subshell (command substitution, pipeline) whose own exit must
+  # not drop the branch lock while the parent is still filing.
+  [ "${ci_lock_held:-false}" = true ] || return 0
+  [ "${BASHPID:-$$}" = "$$" ] || return 0
+  [ "$(ci_lock_owner)" = "$$" ] || { ci_lock_trace "release skipped: owner changed"; return 0; }
+  # Traced before removal so the timeline never shows the next owner first.
+  ci_lock_trace "released $ci_lock_file"
+  ci_lock_held=false
+  rm -f "$ci_lock_file"
+  return 0
+}
+
+ci_lock_stale() {
+  # A lock is stale only when its owner process is gone. A lock file whose owner
+  # was never written (crash between create and write) is stale after 10 minutes.
+  # The file mtime alone never makes a lock with a live owner stale.
+  local owner
+  owner="$(ci_lock_owner)"
+  if [ -n "$owner" ]; then
+    kill -0 "$owner" 2>/dev/null && return 1
+    [ -d "/proc/$owner" ] && return 1
+    return 0
+  fi
+  [ -n "$(find "$ci_lock_file" -maxdepth 0 -mmin +10 2>/dev/null)" ]
 }
 
 ci_lock() {
   # Serializes filing for one branch on this host. The review workflow and the
   # feedback detector run on the same self-hosted runner host.
-  local waited=0
-  ci_lock_dir="$CI_LOCK_ROOT/jdsnack-ci-rejection-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_').lock"
-  until mkdir "$ci_lock_dir" 2>/dev/null; do
-    if [ -n "$(find "$ci_lock_dir" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
-      rmdir "$ci_lock_dir" 2>/dev/null || true
-      continue
+  local waited=0 stale_owner
+  ci_lock_file="$CI_LOCK_ROOT/jdsnack-ci-rejection-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_').lock"
+  until ci_lock_try; do
+    [ -f "$ci_lock_file" ] || [ ! -e "$ci_lock_file" ] \
+      || ci_fail "branch lock path is not a regular file: $ci_lock_file"
+    if ci_lock_stale; then
+      stale_owner="$(ci_lock_owner)"
+      # Re-check just before removal so a lock another waiter has just taken
+      # over is not removed.
+      if ci_lock_stale && [ "$(ci_lock_owner)" = "$stale_owner" ]; then
+        ci_lock_trace "stale removed owner=${stale_owner:-none} $ci_lock_file"
+        rm -f "$ci_lock_file"
+        continue
+      fi
     fi
-    [ "$waited" -lt "$CI_LOCK_WAIT_SECONDS" ] || ci_fail "branch lock busy: $ci_lock_dir"
+    [ "$waited" -lt "$CI_LOCK_WAIT_SECONDS" ] || ci_fail "branch lock busy: $ci_lock_file (owner $(ci_lock_owner))"
     sleep 1
     waited=$((waited + 1))
   done
+  ci_lock_held=true
   trap ci_lock_release EXIT
+  ci_lock_trace "acquired $ci_lock_file after ${waited}s"
 }
 
 ci_load_pr() {

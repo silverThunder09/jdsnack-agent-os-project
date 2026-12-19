@@ -21,6 +21,9 @@ on:
 
 permissions:
   contents: write
+  # The detector reads Actions run attempts (issue-508 T2). The rerun itself is
+  # requested with the runner owner's gh login, not this token.
+  actions: read
   checks: read
   issues: read
   pull-requests: read
@@ -116,12 +119,24 @@ jobs:
             exit 0
           fi
 
+          detector_args=(--repo "$GITHUB_REPOSITORY" --branch "$branch")
+          # issue-508 T2: a transient-only required CI failure of this
+          # repository's run is rerun once; fork runs are never rerun.
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] \
+            && [ "$(jq -r '.workflow_run.head_repository.full_name // ""' "$GITHUB_EVENT_PATH")" = "$GITHUB_REPOSITORY" ]; then
+            detector_args+=(--rerun-transient)
+          fi
+
           set +e
-          event="$(bash scripts/pr-feedback-detector.sh --repo "$GITHUB_REPOSITORY" --branch "$branch")"
+          event="$(bash scripts/pr-feedback-detector.sh "${detector_args[@]}")"
           detector_code=$?
           set -e
 
           printf '```json\n%s\n```\n' "$event" >> "$GITHUB_STEP_SUMMARY"
+          rerun_action="$(printf '%s' "$event" | jq -r '.rerun.action // empty' 2>/dev/null || true)"
+          if [ -n "$rerun_action" ]; then
+            printf '\n- Transient CI rerun: `%s`\n' "$rerun_action" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           case "$detector_code" in
             0)
@@ -166,6 +181,14 @@ jobs:
             ci_result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \
               --ci-event "$ci_event_file" --run-head-sha "$run_head_sha" \
               --run-head-repo "$run_head_repo" --run-pr-numbers "$run_pr_numbers")"
+            # AC-06: minutes from the failure to the stored rejection record,
+            # with the run and issue links, for the operations record.
+            ci_issue="$(printf '%s' "$ci_result" | jq -r 'select(.status == "created" or .status == "updated") | .issue // empty' 2>/dev/null || true)"
+            if [ -n "$ci_issue" ]; then
+              latency="$(bash scripts/pr-feedback-detector.sh --repo "$GITHUB_REPOSITORY" \
+                --measure-latency --event "$ci_event_file" --issue "$ci_issue" || true)"
+              printf '\n### CI rejection latency\n\n```json\n%s\n```\n' "$latency" >> "$GITHUB_STEP_SUMMARY"
+            fi
             rm -f "$ci_event_file"
           elif [ "$ci_passed" = "true" ]; then
             ci_result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \

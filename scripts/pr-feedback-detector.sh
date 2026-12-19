@@ -17,12 +17,26 @@ ALERT_URL=""
 # CI, so the CI rejection path ignores them and they never reset the CI streak.
 REVIEW_CHECK_NAMES="${JDSNACK_REVIEW_CHECK_NAMES:-review}"
 CI_STATE="null"
+# issue-508 T2: transient-only required CI failures are rerun once.
+RERUN_TRANSIENT=false
+RERUN_STATE="null"
+RUN_INFO=""
+MEASURE_LATENCY=false
+EVENT_FILE=""
+ISSUE_NUMBER=""
+
+# shellcheck source=scripts/loop-common.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/loop-common.sh"
 
 usage() {
     cat <<'USAGE'
-Usage: scripts/pr-feedback-detector.sh [--repo OWNER/REPO] [--branch codex/...] [--diff-limit N]
+Usage: scripts/pr-feedback-detector.sh [--repo OWNER/REPO] [--branch codex/...] [--diff-limit N] [--rerun-transient]
+       scripts/pr-feedback-detector.sh [--repo OWNER/REPO] --measure-latency --event FILE --issue N
 
 Checks one time for actionable feedback on a Codex branch.
+--rerun-transient reruns a loop PR's transient-only required CI failure once
+(issue-508). --measure-latency prints the minutes between the CI failure in a
+ci_failed event FILE and its rejection record on issue N.
 Exit codes:
   0  no actionable feedback
   10 actionable PR/CI/review feedback found
@@ -36,7 +50,8 @@ emit_no_action() {
         --arg branch "$BRANCH" \
         --arg repo "$REPO" \
         --argjson ci "$CI_STATE" \
-        '{status: "no_action", branch: $branch, repository: $repo, event_key: null, ci: $ci}'
+        --argjson rerun "$RERUN_STATE" \
+        '{status: "no_action", branch: $branch, repository: $repo, event_key: null, ci: $ci, rerun: $rerun}'
     exit 0
 }
 
@@ -90,6 +105,7 @@ emit_actionable() {
         --argjson pr "$pr_ref" \
         --argjson issue "$issue_ref" \
         --argjson ci "$CI_STATE" \
+        --argjson rerun "$RERUN_STATE" \
         '{
           status: $status,
           branch: $branch,
@@ -101,7 +117,8 @@ emit_actionable() {
           failed_checks: $failed_checks,
           pr: $pr,
           issue: $issue,
-          ci: $ci
+          ci: $ci,
+          rerun: $rerun
         }'
     exit "$ACTIONABLE_EXIT"
 }
@@ -123,6 +140,230 @@ validate_json() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# issue-508 T2: transient required CI failure rerun and latency measurement
+# ---------------------------------------------------------------------------
+
+run_id_of() {
+    # GitHub Actions run ID in a check details URL, or nothing.
+    printf '%s' "$1" | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p'
+}
+
+run_info() {
+    # Sets RUN_INFO to {id, attempt, status, conclusion, head_sha, url} or fails.
+    local payload
+    RUN_INFO=""
+    payload="$(run_gh_json api "repos/$REPO/actions/runs/$1" 2>/dev/null)" || return 1
+    RUN_INFO="$(printf '%s' "$payload" | "$JQ_BIN" -ce '{id, attempt: .run_attempt, status, conclusion, head_sha, url: (.html_url // "")}
+        | select((.id | type) == "number" and (.attempt | type) == "number" and (.status | type) == "string" and (.head_sha | type) == "string")' 2>/dev/null)" || return 1
+}
+
+first_failure_at() {
+    # Completion time of the first attempt of a rerun Actions run, or nothing.
+    run_gh_json api "repos/$REPO/actions/runs/$1/attempts/1" 2>/dev/null | "$JQ_BIN" -r '.updated_at // empty' 2>/dev/null || true
+}
+
+loop_assigned() {
+    # Same evidence as ci_loop_assigned() in file-review-rejection.sh: a trusted
+    # worker status comment links this PR on a work item whose dispatcher marker
+    # names this branch. Branch names, PR bodies and ordinary comments are not
+    # evidence. 0 assigned, 1 not assigned, 2 lookup failed.
+    local pr_url since candidates number payload item_branch
+    pr_url="$("$JQ_BIN" -r '.url // empty' <<< "$pr_payload")"
+    since="$("$JQ_BIN" -r '.createdAt // "1970-01-01T00:00:00Z"' <<< "$pr_payload")"
+    [ -n "$pr_url" ] || return 1
+    candidates="$(loop_gh api "repos/$REPO/issues/comments?since=${since}&per_page=100" --paginate \
+        --jq '.[] | {issue: (.issue_url | split("/") | last), author: .user.login, association: (.author_association // ""), body: (.body // "")}' |
+        "$JQ_BIN" -rs --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg status "<!-- $LOOP_STATUS_MARKER -->" --arg line "- PR: $pr_url" '
+          map(select(.author == $trusted or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+            | select(.body | startswith($status))
+            | select(.body | split("\n") | map(sub("\r$"; "")) | index($line) != null)
+            | .issue) | unique | .[]')" || return 2
+    while IFS= read -r number; do
+        [[ "$number" =~ ^[0-9]+$ ]] || continue
+        payload="$(GITHUB_REPOSITORY="$REPO" loop_item_payload "$number" || true)"
+        [ -n "$payload" ] || continue
+        # Same mapping as item_branch() in loop-worker.sh.
+        item_branch="$("$JQ_BIN" -r '.decision |
+            if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
+            elif .status == "reconcile_ticket" then "codex/plan-sync-\(.pull)"
+            elif .status == "dispatch_issue" then "codex/issue-\(.issue_number)"
+            elif .status == "dispatch_repair" then .branch
+            else "" end' <<< "$payload" 2>/dev/null || true)"
+        [ "$item_branch" = "$BRANCH" ] && return 0
+    done <<< "$candidates"
+    return 1
+}
+
+retry_gate_reason() {
+    # Prints why the PR is not a rerun target, or nothing. Mirrors the CI
+    # rejection target rules so non-targets get no rerun request either.
+    local reason assigned=0
+    reason="$("$JQ_BIN" -r --arg branch "$BRANCH" --arg fallback "$LOOP_LABEL_CLAUDE_FALLBACK" '
+        if ((.state // "") | ascii_upcase) != "OPEN" then "pr_not_open"
+        elif .isCrossRepository == true then "fork_or_other_repository"
+        elif (.headRefName // "") != $branch then "branch_mismatch"
+        elif ([.labels[]?.name] | index($fallback)) != null then "claude_fallback_pr"
+        else "" end' <<< "$pr_payload")"
+    if [ -n "$reason" ]; then
+        printf '%s\n' "$reason"
+        return 0
+    fi
+    loop_assigned || assigned=$?
+    case "$assigned" in
+        0) ;;
+        1) printf 'not_loop_assigned\n' ;;
+        *) printf 'loop_assignment_unknown\n' ;;
+    esac
+}
+
+annotate_first_failures() {
+    # A general failure on a rerun attempt keeps the first attempt's completion
+    # time so the operator can measure from the first failure (AC-06).
+    local annotated="[]" check run_id first attempt
+    while IFS= read -r check; do
+        first=""
+        attempt=""
+        run_id="$(run_id_of "$("$JQ_BIN" -r '.detailsUrl // empty' <<< "$check")")"
+        if [ "$("$JQ_BIN" -r '.category' <<< "$check")" = failure ] && [ -n "$run_id" ] && run_info "$run_id" \
+            && [ "$("$JQ_BIN" -r '.head_sha' <<< "$RUN_INFO")" = "$head_oid" ] \
+            && [ "$("$JQ_BIN" -r '.attempt' <<< "$RUN_INFO")" -ge 2 ]; then
+            attempt="$("$JQ_BIN" -r '.attempt' <<< "$RUN_INFO")"
+            first="$(first_failure_at "$run_id")"
+        fi
+        annotated="$("$JQ_BIN" -c --argjson check "$check" --arg first "$first" --arg attempt "$attempt" '. + [$check
+            + (if $attempt == "" then {} else {rerun_attempt: ($attempt | tonumber)} end)
+            + (if $first == "" then {} else {first_failed_at: $first} end)]' <<< "$annotated")"
+    done < <("$JQ_BIN" -c '.[]' <<< "$failed_checks")
+    failed_checks="$annotated"
+}
+
+handle_ci_retry() {
+    # api-spec "일시적 실패". A general failure files at once. ACTION_REQUIRED
+    # goes to a person. Transient-only failures rerun the run once; a failed
+    # rerun on the same head becomes a general failure for the rejection path.
+    local general transient approvals gate check run_id run_ids results="[]" state first attempt run_head run_status run_url confirmed
+    general="$("$JQ_BIN" '[.[] | select(.category == "failure")] | length' <<< "$failed_checks")"
+    transient="$("$JQ_BIN" -c '[.[] | select(.category == "transient")]' <<< "$failed_checks")"
+    approvals="$("$JQ_BIN" -c '[.[] | select(.category == "action_required")]' <<< "$failed_checks")"
+    if [ "$general" -eq 0 ] && [ "$transient" = "[]" ] && [ "$approvals" = "[]" ]; then
+        return 0
+    fi
+    gate="$(retry_gate_reason)"
+    if [ -n "$gate" ]; then
+        RERUN_STATE="$("$JQ_BIN" -cn --arg reason "$gate" '{action: "skipped", reason: $reason}')"
+        return 0
+    fi
+    if [ "$general" -gt 0 ]; then
+        annotate_first_failures
+        return 0
+    fi
+    if [ "$approvals" != "[]" ]; then
+        ALERT_URL="$("$JQ_BIN" -r '[.[] | .detailsUrl // empty] | first // empty' <<< "$approvals")"
+        ALERT_URL="${ALERT_URL:-$pr_url}"
+        emit_needs_human "ci_action_required" "required CI needs approval: $("$JQ_BIN" -r '[.[] | .name // .context] | join(", ")' <<< "$approvals")"
+    fi
+
+    while IFS= read -r check; do
+        if [ -z "$(run_id_of "$("$JQ_BIN" -r '.detailsUrl // empty' <<< "$check")")" ]; then
+            ALERT_URL="$pr_url"
+            emit_needs_human "ci_run_unverifiable" "transient check $("$JQ_BIN" -r '.name // .context' <<< "$check") has no GitHub Actions run ID"
+        fi
+    done < <("$JQ_BIN" -c '.[]' <<< "$transient")
+
+    run_ids="$("$JQ_BIN" -r '.[] | .detailsUrl // empty' <<< "$transient" | sed -nE 's#.*/actions/runs/([0-9]+).*#\1#p' | sort -u)"
+    while IFS= read -r run_id; do
+        [ -n "$run_id" ] || continue
+        if ! run_info "$run_id"; then
+            ALERT_URL="$pr_url"
+            emit_needs_human "ci_run_unverifiable" "GitHub Actions run $run_id could not be read"
+        fi
+        attempt="$("$JQ_BIN" -r '.attempt' <<< "$RUN_INFO")"
+        run_head="$("$JQ_BIN" -r '.head_sha' <<< "$RUN_INFO")"
+        run_status="$("$JQ_BIN" -r '.status | ascii_downcase' <<< "$RUN_INFO")"
+        run_url="$("$JQ_BIN" -r '.url' <<< "$RUN_INFO")"
+        first=""
+        if [ "$run_head" != "$head_oid" ]; then
+            state=superseded
+        elif [ "$run_status" != completed ]; then
+            state=pending
+        elif [ "$attempt" -ge 2 ]; then
+            state=confirmed
+            first="$(first_failure_at "$run_id")"
+        else
+            # The runner owner's gh login requests the rerun, so the rerun's
+            # completion starts this workflow again (GITHUB_TOKEN events do not).
+            if ! env -u GH_TOKEN -u GITHUB_TOKEN "$GH_BIN" api -X POST "repos/$REPO/actions/runs/$run_id/rerun" >/dev/null 2>&1; then
+                ALERT_URL="${run_url:-$pr_url}"
+                emit_needs_human "ci_rerun_failed" "rerun of GitHub Actions run $run_id was refused"
+            fi
+            state=requested
+        fi
+        results="$("$JQ_BIN" -c --arg id "$run_id" --arg attempt "$attempt" --arg state "$state" --arg url "$run_url" --arg first "$first" \
+            '. + [{run_id: ($id | tonumber), attempt: ($attempt | tonumber), state: $state, url: $url}
+                  + (if $first == "" then {} else {first_failed_at: $first} end)]' <<< "$results")"
+    done <<< "$run_ids"
+
+    failed_checks="$("$JQ_BIN" -c --argjson results "$results" 'map(. as $check
+        | ([($check.detailsUrl // "") | capture("/actions/runs/(?<id>[0-9]+)") | .id] | first // "") as $id
+        | ([$results[] | select((.run_id | tostring) == $id and .state == "confirmed")] | first) as $run
+        | if $check.category == "transient" and $run != null then
+            $check + {category: "failure", rerun_attempt: $run.attempt}
+            + (if $run.first_failed_at == null then {} else {first_failed_at: $run.first_failed_at} end)
+          else $check end)' <<< "$failed_checks")"
+    RERUN_STATE="$("$JQ_BIN" -cn --argjson runs "$results" '{
+        action: (if any($runs[]; .state == "confirmed") then "confirmed"
+                 elif any($runs[]; .state == "requested") then "requested"
+                 elif any($runs[]; .state == "pending") then "pending"
+                 else "superseded" end),
+        runs: $runs}')"
+    confirmed="$("$JQ_BIN" -r '.action' <<< "$RERUN_STATE")"
+    if [ "$confirmed" != confirmed ]; then
+        # Requested or still running: wait for the rerun's completion event.
+        # Superseded by a newer head: that head is judged on its own.
+        emit_no_action
+    fi
+}
+
+measure_latency() {
+    # AC-06: minutes from the final failure (and from the first failure of a
+    # rerun) to the rejection record GitHub stored for the same PR and head.
+    local event issue comments pr head
+    [ -f "$EVENT_FILE" ] && [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
+    event="$(cat "$EVENT_FILE")"
+    if ! printf '%s' "$event" | "$JQ_BIN" -e '(.pr.number | type) == "number" and (.pr.headRefOid | type) == "string"' >/dev/null 2>&1; then
+        "$JQ_BIN" -cn '{status: "unmeasured", reason: "invalid_ci_event"}'
+        exit 0
+    fi
+    pr="$("$JQ_BIN" -r '.pr.number' <<< "$event")"
+    head="$("$JQ_BIN" -r '.pr.headRefOid' <<< "$event")"
+    if ! issue="$(run_gh_json api "repos/$REPO/issues/$ISSUE_NUMBER" 2>/dev/null)" \
+        || ! comments="$(run_gh_json api "repos/$REPO/issues/$ISSUE_NUMBER/comments?per_page=100" --paginate \
+            --jq '.[] | {created_at, html_url, body: (.body // "")}' 2>/dev/null | "$JQ_BIN" -cs .)" \
+        || ! printf '%s' "$issue" | "$JQ_BIN" -e 'type == "object"' >/dev/null 2>&1; then
+        "$JQ_BIN" -cn '{status: "unmeasured", reason: "github_query_failed"}'
+        exit 0
+    fi
+    "$JQ_BIN" -cn --argjson event "$event" --argjson issue "$issue" --argjson comments "$comments" \
+        --arg marker "<!-- jdsnack-ci-rejection pr=$pr head=$head -->" '
+      def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+      def minutes($start; $end_at): ((($end_at | ts) - ($start | ts)) / 60 | floor);
+      ([$event.failed_checks[]? | select((.category // "failure") == "failure") | .completedAt // empty] | max) as $failed
+      | ([$event.failed_checks[]? | .first_failed_at // empty] | min) as $first
+      | ([{at: $issue.created_at, url: ($issue.html_url // ""), body: ($issue.body // "")}]
+         + [$comments[] | {at: .created_at, url: (.html_url // ""), body}]
+         | map(select((.body | split("\n")[0] | sub("\r$"; "")) == $marker)) | sort_by(.at) | first) as $record
+      | {pr: $event.pr.number, head_sha: $event.pr.headRefOid,
+         run_urls: ([$event.failed_checks[]? | .detailsUrl // empty] | unique)}
+      + if $record == null then {status: "unmeasured", reason: "rejection_record_not_found"}
+        elif $failed == null then {status: "unmeasured", reason: "failure_time_unknown", rejection_url: $record.url, rejected_at: $record.at}
+        else {status: "measured", rejection_url: $record.url, failed_at: $failed, rejected_at: $record.at,
+              minutes: minutes($failed; $record.at)}
+             + (if $first == null then {} else {first_failed_at: $first, minutes_from_first: minutes($first; $record.at)} end)
+        end'
+    exit 0
+}
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --repo)
@@ -139,6 +380,24 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || { usage >&2; exit 2; }
             DIFF_LIMIT="$2"
             DIFF_LIMIT_SOURCE="cli"
+            shift 2
+            ;;
+        --rerun-transient)
+            RERUN_TRANSIENT=true
+            shift
+            ;;
+        --measure-latency)
+            MEASURE_LATENCY=true
+            shift
+            ;;
+        --event)
+            [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+            EVENT_FILE="$2"
+            shift 2
+            ;;
+        --issue)
+            [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+            ISSUE_NUMBER="$2"
             shift 2
             ;;
         --help|-h)
@@ -184,6 +443,10 @@ EOF
     [ -n "$REPO" ] || emit_needs_human "repository_unknown"
 fi
 
+if [ "$MEASURE_LATENCY" = true ]; then
+    measure_latency
+fi
+
 if [ -z "$BRANCH" ]; then
     BRANCH="$(git branch --show-current 2>/dev/null || true)"
 fi
@@ -203,7 +466,7 @@ EOF
 )"
 pr_payload="null"
 if [ -n "$pr_number" ]; then
-    if ! pr_payload="$(run_gh_json pr view "$pr_number" --repo "$REPO" --json number,title,url,state,headRefName,baseRefName,headRefOid,reviewDecision,additions,deletions,changedFiles,statusCheckRollup)"; then
+    if ! pr_payload="$(run_gh_json pr view "$pr_number" --repo "$REPO" --json number,title,url,state,headRefName,baseRefName,headRefOid,isCrossRepository,labels,createdAt,reviewDecision,additions,deletions,changedFiles,statusCheckRollup)"; then
         emit_needs_human "github_query_failed" "pr view failed"
     fi
     validate_json "$pr_payload" "pr view" 'type == "object" and (.number | type) == "number" and (.baseRefName | type) == "string" and (.headRefOid | type) == "string" and (.additions | type) == "number" and (.deletions | type) == "number" and ((.reviewDecision == null) or ((.reviewDecision | type) == "string")) and (.statusCheckRollup | type) == "array" and all(.statusCheckRollup[]; type == "object" and ((.name == null) or ((.name | type) == "string")) and ((.workflowName == null) or ((.workflowName | type) == "string")) and ((.context == null) or ((.context | type) == "string")) and ((.conclusion == null) or ((.conclusion | type) == "string")) and ((.state == null) or ((.state | type) == "string")))'
@@ -325,6 +588,10 @@ head_oid="$($JQ_BIN -r '.headRefOid // "no-pr"' <<EOF
 $pr_payload
 EOF
 )"
+
+if [ "$RERUN_TRANSIENT" = true ] && [ -n "$pr_number" ]; then
+    handle_ci_retry
+fi
 
 if [ "$($JQ_BIN 'length' <<EOF
 $failed_checks
