@@ -23,8 +23,40 @@ if awk '/^  push:$/ { in_push=1; next } in_push && /^  [a-z_]+:$/ { exit } in_pu
   echo 'autonomous loop push must not be path-filtered; scripts-only merges must wake the dispatcher' >&2
   exit 1
 fi
-grep -Fq -- 'runs-on: ubuntu-latest' "$AUTONOMOUS_WORKFLOW" \
-  || { echo 'autonomous loop dispatcher must run on a GitHub-hosted runner' >&2; exit 1; }
+# TC-01: the move preserves the event and token trust boundary while using
+# the same explicit Git Bash shell as the Windows feedback detector.
+ruby -ryaml -e '
+  workflow = YAML.load_file(ARGV.fetch(0))
+  triggers = workflow.fetch("on") { workflow.fetch(true) }
+  abort "Dispatcher triggers changed" unless triggers == {
+    "push" => {"branches" => ["main"]},
+    "issues" => {"types" => %w[opened edited labeled unlabeled reopened]},
+    "issue_comment" => {"types" => %w[created edited]}, "workflow_dispatch" => nil
+  }
+  abort "Dispatcher token permissions changed" unless workflow.fetch("permissions") == {
+    "contents" => "read", "issues" => "write", "pull-requests" => "read"
+  }
+  job = workflow.fetch("jobs").fetch("autonomous-loop")
+  abort "Dispatcher must use the Windows self-hosted runner" unless job.fetch("runs-on") == %w[self-hosted jdsnack]
+  gate = job.fetch("if").gsub(/\s+/, " ").strip
+  expected = <<~GATE.gsub(/\s+/, " ").strip
+    github.event_name == \x27push\x27 ||
+    github.event_name == \x27workflow_dispatch\x27 ||
+    ( github.event_name == \x27issues\x27 &&
+      contains(fromJSON(\x27["OWNER", "MEMBER", "COLLABORATOR"]\x27), github.event.issue.author_association) ) ||
+    ( github.event_name == \x27issue_comment\x27 &&
+      contains(fromJSON(\x27["OWNER", "MEMBER", "COLLABORATOR"]\x27), github.event.comment.author_association) &&
+      (contains(github.event.comment.body, \x27/codex\x27) || contains(github.event.comment.body, \x27@codex\x27)) )
+  GATE
+  abort "Dispatcher event author gate changed" unless gate == expected
+  checkout, resolve, verify, queue = job.fetch("steps")
+  abort "Dispatcher must check out trusted main" unless checkout.fetch("uses") == "actions/checkout@v4" && checkout.fetch("with") == {"ref" => "main", "persist-credentials" => false}
+  abort "Dispatcher must resolve native executables" unless resolve.fetch("shell") == "powershell" && %w[PYTHON_BIN GH_BIN JQ_BIN GITHUB_ENV].all? { |name| resolve.fetch("run").include?(name) }
+  shell = %q[C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -eo pipefail {0}]
+  abort "Dispatcher must verify and run in explicit Git Bash" unless verify.fetch("shell") == shell && queue.fetch("shell") == shell
+  abort "Dispatcher must verify runtime before applying" unless %w[--version loop_jq date base64 validate].all? { |cmd| verify.fetch("run").include?(cmd) }
+  abort "Dispatcher must use Actions token" unless queue.dig("env", "GH_TOKEN") == "${{ github.token }}" && queue.fetch("run").include?("--apply")
+' "$AUTONOMOUS_WORKFLOW"
 grep -Fq -- 'timeout-minutes: 5' "$AUTONOMOUS_WORKFLOW" \
   || { echo 'autonomous loop dispatcher must stay short' >&2; exit 1; }
 grep -Fxq -- '      group: jdsnack-autonomous-loop' "$AUTONOMOUS_WORKFLOW" \

@@ -4,7 +4,6 @@
 State lives in the JSON file named by FAKE_GH_STATE. Only the REST calls the
 loop scripts make are implemented. Every call is appended to FAKE_GH_LOG.
 """
-import fcntl
 import json
 import os
 import subprocess
@@ -264,7 +263,7 @@ def main(argv):
         return 0
     payload = json.dumps(result, ensure_ascii=False)
     if jq_expr:
-        completed = subprocess.run(["jq", "-r", jq_expr], input=payload, text=True, capture_output=True)
+        completed = subprocess.run(["jq", "-r", jq_expr], input=payload, encoding="utf-8", capture_output=True)
         sys.stdout.write(completed.stdout)
         sys.stderr.write(completed.stderr)
         return completed.returncode
@@ -273,6 +272,14 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    with open(STATE_PATH + ".lock", "w", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with open(STATE_PATH + ".lock", "a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
         sys.exit(main(sys.argv[1:]))
