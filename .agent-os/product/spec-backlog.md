@@ -4,11 +4,12 @@
 
 ## 현재 active Feature Spec
 
-- [리뷰어에게 현재 PR의 CI 테스트·E2E 실행 근거 전달](../specs/issue-507/requirements.md)
 - [GitHub-hosted 러너 과금 분 절감](../specs/issue-582/requirements.md)
+- [분석 기록 메뉴와 API 제거](../specs/issue-583/requirements.md)
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **리뷰어에게 현재 PR의 CI 테스트·E2E 실행 근거 전달**은 [Spec](../archive/specs/issue-507/requirements.md)에 보관합니다(Issue #507).
 - 완료된 **루프 PR의 필수 CI 실패를 같은 브랜치에서 자동 수정**은 [Spec](../archive/specs/issue-508/requirements.md)에 보관합니다(Issue #508).
 - 완료된 **update-branch 후 이전 PR 리뷰 재사용**은 [Spec](../archive/specs/issue-471/requirements.md)에 보관합니다(Issue #471).
 - 완료된 **디스패처의 Feature 티켓 병렬 배정**은 [Spec](../archive/specs/2026-12-15-issue-470/requirements.md)에 보관합니다(Issue #470).

@@ -287,8 +287,8 @@
       "slug": "issue-507",
       "title": "[Feature] 리뷰어에게 CI에서 통과한 테스트·e2e 근거를 넘겨 실행 근거 없음 반려 줄이기",
       "priority": 0,
-      "status": "active",
-      "spec_path": ".agent-os/specs/issue-507",
+      "status": "completed",
+      "spec_path": ".agent-os/archive/specs/issue-507",
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 507
@@ -303,6 +303,17 @@
       "auto_promote": true,
       "start_condition": {"type": "issue"},
       "source_issue": 582
+    },
+    {
+      "id": "issue-583",
+      "slug": "issue-583",
+      "title": "[Feature] 항상 비어 있는 분석 기록 메뉴와 API를 제거하기",
+      "priority": 0,
+      "status": "active",
+      "spec_path": ".agent-os/specs/issue-583",
+      "auto_promote": true,
+      "start_condition": {"type": "issue"},
+      "source_issue": 583
     }
   ]
 }
