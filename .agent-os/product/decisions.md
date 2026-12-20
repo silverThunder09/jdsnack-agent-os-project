@@ -265,3 +265,9 @@
 - 결정: `primaryReviewer`를 `claude`로 바꾸고, Claude가 쓸 수 없을 때의 Codex 대행 리뷰는 `gpt-6.2-sol` high로 실행합니다.
 - 상태: `accepted` (2026-12-21 Issue #608)
 - 상세: [adr-040-claude-primary-review](../adr/adr-040-claude-primary-review.md)
+
+## ADR-041 PR 리뷰 기준을 문서에서 읽기
+
+- 결정: 루브릭·심각도는 `code-reviewer.md`, 결정은 `pr-review-gate.md`가 정본이고 리뷰 스크립트는 두 문서를 읽어 프롬프트에 넣습니다. PR의 Spec만 넘기고, `needs-human` PR은 자동 머지를 켜지 않습니다.
+- 상태: `accepted` (2026-12-21 Issue #610)
+- 상세: [adr-041-review-rules-from-documents](../adr/adr-041-review-rules-from-documents.md)

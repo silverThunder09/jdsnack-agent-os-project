@@ -271,6 +271,31 @@ if (-not $dryRunRejected) {
     throw 'Assert-FixedApprovalPolicy accepted dryRun=true.'
 }
 
+$needsHumanFunctionAst = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Test-NeedsHumanLabel'
+    }, $true)
+if ($null -eq $needsHumanFunctionAst) {
+    throw 'Test-NeedsHumanLabel function was not found.'
+}
+. ([scriptblock]::Create($needsHumanFunctionAst.Extent.Text))
+if (-not (Test-NeedsHumanLabel -PullRequest ([pscustomobject]@{ labels = @([pscustomobject]@{ name = 'risk:Light' }, [pscustomobject]@{ name = 'needs-human' }) }))) {
+    throw 'A PR with the needs-human label was not detected before auto-merge.'
+}
+if (Test-NeedsHumanLabel -PullRequest ([pscustomobject]@{ labels = @([pscustomobject]@{ name = 'loop:needs-review' }) })) {
+    throw 'A PR without the needs-human label was treated as stopped.'
+}
+if (Test-NeedsHumanLabel -PullRequest ([pscustomobject]@{ labels = @() })) {
+    throw 'A PR without labels was treated as stopped.'
+}
+$needsHumanGuardIndex = $approvalSource.IndexOf('if (Test-NeedsHumanLabel -PullRequest $pullRequestBeforeMerge)')
+$queueMergeIndex = $approvalSource.IndexOf('pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto')
+if ($needsHumanGuardIndex -lt 0 -or $queueMergeIndex -lt 0 -or $needsHumanGuardIndex -gt $queueMergeIndex -or
+    -not $approvalSource.Contains('--disable-auto')) {
+    throw 'The approval script must stop before queueing Squash auto-merge on a needs-human PR and disable an existing request.'
+}
+
 $branchProtectionFunctionAst = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
