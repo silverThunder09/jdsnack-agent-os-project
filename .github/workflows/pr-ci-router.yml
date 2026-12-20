@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   detect:
-    name: Detect changed CI areas
+    name: Validate PR contract
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -77,6 +77,26 @@ jobs:
               - 'scripts/file-review-rejection*.sh'
               - 'scripts/test-fixtures/fake-gh/**'
 
+      - name: Require valid path selection
+        env:
+          SELECT_BACKEND: ${{ steps.filter.outputs.backend }}
+          SELECT_FRONTEND: ${{ steps.filter.outputs.frontend }}
+          SELECT_CONTAINER: ${{ steps.filter.outputs.container }}
+          SELECT_DOCS: ${{ steps.filter.outputs.docs }}
+          SELECT_WORKFLOW: ${{ steps.filter.outputs.workflow }}
+        run: |
+          for selected in "$SELECT_BACKEND" "$SELECT_FRONTEND" "$SELECT_CONTAINER" "$SELECT_DOCS" "$SELECT_WORKFLOW"; do
+            case "$selected" in
+              true|false) ;;
+              *) echo 'Missing or invalid path selection' >&2; exit 1 ;;
+            esac
+          done
+
+      - name: Validate PR title, commits, body, and scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/pr-contract-test.sh "${{ github.event.pull_request.number }}"
+
       - name: Save path selection
         continue-on-error: true
         env:
@@ -85,7 +105,7 @@ jobs:
           SELECT_CONTAINER: ${{ steps.filter.outputs.container }}
           SELECT_DOCS: ${{ steps.filter.outputs.docs }}
           SELECT_WORKFLOW: ${{ steps.filter.outputs.workflow }}
-        run: python3 -I scripts/ci-test-evidence.py init "$RUNNER_TEMP/ci-evidence.json" 'Detect changed CI areas'
+        run: python3 -I scripts/ci-test-evidence.py init "$RUNNER_TEMP/ci-evidence.json" 'Validate PR contract'
 
       - name: Publish path selection
         continue-on-error: true
@@ -94,18 +114,6 @@ jobs:
           name: ci-evidence-detect-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci-evidence.json
           if-no-files-found: error
-
-  pr_contract:
-    name: Validate PR contract
-    needs: detect
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Validate PR title, commits, body, and scope
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/pr-contract-test.sh "${{ github.event.pull_request.number }}"
 
   backend:
     name: Test and build backend
@@ -447,7 +455,7 @@ jobs:
   workflow:
     name: Workflow CI
     needs: [detect, workflow_suites]
-    if: ${{ always() && needs.detect.outputs.workflow == 'true' }}
+    if: ${{ always() && needs.detect.result == 'success' && needs.detect.outputs.workflow == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -464,25 +472,44 @@ jobs:
   gate:
     name: PR CI Gate
     if: always()
-    needs: [detect, pr_contract, backend, postgres_schema, frontend, backend_container, compose_smoke, docs, workflow, browser_evidence]
+    needs: [detect, backend, postgres_schema, frontend, backend_container, compose_smoke, docs, workflow, browser_evidence]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when selected CI failed
-        if: >
-          needs.detect.result != 'success' ||
-          contains(fromJSON('["failure","cancelled"]'), needs.pr_contract.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.backend.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.postgres_schema.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.frontend.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.backend_container.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.compose_smoke.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.docs.result) ||
-          contains(fromJSON('["failure","cancelled"]'), needs.workflow.result)
-        run: exit 1
+        env:
+          DETECT_RESULT: ${{ needs.detect.result }}
+          BACKEND_SELECTED: ${{ needs.detect.outputs.backend }}
+          FRONTEND_SELECTED: ${{ needs.detect.outputs.frontend }}
+          CONTAINER_SELECTED: ${{ needs.detect.outputs.container }}
+          DOCS_SELECTED: ${{ needs.detect.outputs.docs }}
+          WORKFLOW_SELECTED: ${{ needs.detect.outputs.workflow }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          POSTGRES_RESULT: ${{ needs.postgres_schema.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          BACKEND_CONTAINER_RESULT: ${{ needs.backend_container.result }}
+          COMPOSE_RESULT: ${{ needs.compose_smoke.result }}
+          DOCS_RESULT: ${{ needs.docs.result }}
+          WORKFLOW_RESULT: ${{ needs.workflow.result }}
+        run: |
+          set -euo pipefail
+          test "$DETECT_RESULT" = success
+          require_result() {
+            case "$2:$3" in
+              true:success|false:skipped) ;;
+              *) echo "Unexpected CI result for $1: selected=$2 result=$3" >&2; return 1 ;;
+            esac
+          }
+          require_result backend "$BACKEND_SELECTED" "$BACKEND_RESULT"
+          require_result postgres-schema "$BACKEND_SELECTED" "$POSTGRES_RESULT"
+          require_result frontend "$FRONTEND_SELECTED" "$FRONTEND_RESULT"
+          require_result backend-container "$CONTAINER_SELECTED" "$BACKEND_CONTAINER_RESULT"
+          require_result compose-smoke "$CONTAINER_SELECTED" "$COMPOSE_RESULT"
+          require_result docs "$DOCS_SELECTED" "$DOCS_RESULT"
+          require_result workflow "$WORKFLOW_SELECTED" "$WORKFLOW_RESULT"
       - name: Report selected CI
         run: |
           echo "backend=${{ needs.backend.result }}"
-          echo "pr-contract=${{ needs.pr_contract.result }}"
+          echo "pr-contract=${{ needs.detect.result }}"
           echo "postgres-schema=${{ needs.postgres_schema.result }}"
           echo "frontend=${{ needs.frontend.result }}"
           echo "backend-container=${{ needs.backend_container.result }}"
