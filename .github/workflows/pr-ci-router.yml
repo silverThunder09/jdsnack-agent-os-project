@@ -131,6 +131,19 @@ jobs:
         run: gradle test
       - name: Build boot jar
         run: gradle bootJar
+      - name: Save test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: .
+        run: python3 -I scripts/ci-test-evidence.py report "$RUNNER_TEMP/ci-evidence.json" 'Test and build backend' gradle backend/build/test-results/test
+      - name: Publish test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-backend-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
 
   postgres_schema:
     # ADR-019는 운영 저장소를 PostgreSQL로 정했고, ADR-022는 Flyway를
@@ -173,6 +186,19 @@ jobs:
           JDSNACK_DB_USERNAME: jdsnack
           JDSNACK_DB_PASSWORD: jdsnack
         run: gradle test --tests com.jdsnack.schema.PostgresMigrationTest
+      - name: Save test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: .
+        run: python3 -I scripts/ci-test-evidence.py report "$RUNNER_TEMP/ci-evidence.json" 'Verify Flyway migrations on PostgreSQL' gradle backend/build/test-results/test
+      - name: Publish test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-postgres_schema-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
 
   frontend:
     name: Test and build frontend
@@ -196,9 +222,68 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Test
-        run: npm run test
+        run: npm run test -- --reporter=json --outputFile="$RUNNER_TEMP/vitest.json"
       - name: Build
         run: npm run build
+      - name: Save test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: .
+        run: python3 -I scripts/ci-test-evidence.py report "$RUNNER_TEMP/ci-evidence.json" 'Test and build frontend' vitest "$RUNNER_TEMP/vitest.json"
+      - name: Publish test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-frontend-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
+
+  browser_evidence:
+    name: Playwright fixture browser evidence
+    needs: detect
+    if: ${{ needs.detect.outputs.frontend == 'true' }}
+    runs-on: ubuntu-latest
+    # Evidence job completes before the gate, but does not add a merge condition.
+    continue-on-error: true
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run fixture browser tests
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/playwright.json
+        run: npm run test:e2e -- --reporter=json
+      - name: Save test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        working-directory: .
+        run: |
+          test -s "$RUNNER_TEMP/playwright.json"
+          python3 -I scripts/ci-test-evidence.py report "$RUNNER_TEMP/ci-evidence.json" 'Playwright fixture browser evidence' playwright "$RUNNER_TEMP/playwright.json"
+      - name: Publish test report summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-evidence-browser_evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
 
   backend_container:
     name: Build backend container
@@ -379,7 +464,7 @@ jobs:
   gate:
     name: PR CI Gate
     if: always()
-    needs: [detect, pr_contract, backend, postgres_schema, frontend, backend_container, compose_smoke, docs, workflow]
+    needs: [detect, pr_contract, backend, postgres_schema, frontend, backend_container, compose_smoke, docs, workflow, browser_evidence]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when selected CI failed
@@ -404,3 +489,4 @@ jobs:
           echo "compose-smoke=${{ needs.compose_smoke.result }}"
           echo "docs=${{ needs.docs.result }}"
           echo "workflow=${{ needs.workflow.result }}"
+          echo "browser-evidence=${{ needs.browser_evidence.result }}"

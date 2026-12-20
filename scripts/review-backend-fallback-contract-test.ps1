@@ -163,6 +163,18 @@ foreach ($functionName in $reviewFunctionNames) {
         # TC-04: cite only a supplied suite identifier, never fabricate a link.
         $used = Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-2-1' -Evidence $evidence
         if ($used -notmatch 'CI used' -or $used -notmatch 'actions/runs/10/job/2') { throw 'CI citation missing.' }
+        # TC-06/TC-07: the command has a citeable GitHub step, report rows are supplemental.
+        $browserEvidence = @'
+CI-20-3: Playwright fixture browser evidence | frontend: npm run test:e2e -- --reporter=json | Playwright fixture (route mocks) | success | tool-reported passed=1, failed=0, skipped=1 | https://github.com/fixture/repo/actions/runs/10/job/20
+Playwright fixture report (CI-20-3) | admin-ai-usage.spec.ts | 관리자 메뉴 | passed (tool-reported)
+'@
+        $browserCitation = Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-20-3' -Evidence $browserEvidence
+        if ($browserCitation -notmatch 'Playwright fixture \(route mocks\)' -or $browserCitation -notmatch 'actions/runs/10/job/20' -or $browserCitation -match '관리자 메뉴') {
+            throw 'Browser citation must reference the verified fixture command with its report provenance.'
+        }
+        if ($evidence -notmatch 'supplemental data' -or $evidence -notmatch 'do not establish real URL or Gemini execution') {
+            throw 'Review evidence must distinguish tool reports and fixture execution from independent evidence.'
+        }
         if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI used: CI-9-9' -Evidence $evidence) -notmatch 'unverifiable') { throw 'Invented CI citation accepted.' }
         if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI unused: scenario mismatch' -Evidence $evidence) -notmatch 'no verified suite cited') { throw 'Unused evidence missing.' }
         if ((Get-ReviewCiCitation -Summary 'tests: PASS: CI unavailable: missing summary' -Evidence '') -notmatch 'unavailable') { throw 'Unknown evidence missing.' }

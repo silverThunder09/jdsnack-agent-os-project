@@ -1,6 +1,6 @@
 # 실행 계획
 
-- 구현 상태: `pending`
+- 구현 상태: `completed`
 
 마지막 수정일은 2026-12-20입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하며 검증 결과는 [추적성](traceability.md)에 남깁니다. 단일 Feature 안에서 다음 수직 티켓을 순서대로 구현합니다.
 
@@ -15,7 +15,8 @@
 
 ### T2. 선택 CI job과 브라우저 시나리오 근거 확대 및 효과 측정 준비
 
-- 상태: `ready`
+- 상태: `completed`
+- 결과: 선택된 CI 명령·스위트와 도구 집계, 리뷰 전 Playwright fixture 시나리오 근거 및 운영 비교 집계를 구현했습니다. Python fixture 16개, PowerShell 리뷰·승인·재사용 계약, Router Ruby 검증과 브라우저 목록 58개 매칭을 통과했습니다. 실제 브라우저·전체 셸/제품 테스트의 로컬 실행 제약 및 머지 후 관찰 대기는 추적성에 기록합니다.
 - 의존성은 T1입니다.
 - paths: [.github/workflows/pr-ci-router.yml, scripts/ci-test-evidence.py, scripts/ci-test-evidence-test.py, scripts/review-backend-fallback.ps1, scripts/review-backend-fallback-contract-test.ps1, scripts/pr-ci-router-test.sh, scripts/workflow-ci-test.sh, scripts/codex-branch-review-workflow-test.sh, .agent-os/operations/ci-checklist.md, .agent-os/operations/review-backend-fallback.md, docs/architecture/system-overview.md, .agent-os/specs/issue-507/acceptance-criteria.md, .agent-os/specs/issue-507/plan.md, .agent-os/specs/issue-507/traceability.md]
 - 선택된 backend·frontend·migration·container·docs 검증 요약과 frontend 관련 Playwright 실행 결과를 T1의 공통 계약으로 연결합니다. fixture 실행과 기존 후행 실URL 실행을 구별하고 실패·생략·집계 누락과 해당 시나리오의 실제 결과를 확인합니다.
