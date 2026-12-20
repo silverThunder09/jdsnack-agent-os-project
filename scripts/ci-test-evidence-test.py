@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import unittest
 import zipfile
 from pathlib import Path
@@ -22,7 +23,8 @@ LINK = 'https://github.com/' + REPO
 
 
 class Fixture:
-    def __init__(self):
+    def __init__(self, legacy=False):
+        self.legacy = legacy
         self.pr = {'number': 497, 'state': 'open', 'merge_commit_sha': MERGE,
                    'head': {'sha': HEAD, 'repo': {'full_name': REPO}},
                    'base': {'sha': BASE, 'repo': {'full_name': REPO}}}
@@ -31,7 +33,11 @@ class Fixture:
                     'head_repository': {'full_name': REPO}, 'pull_requests': [self.pr]}
         self.checks = []
         self.jobs = []
-        self.add_job('Detect changed CI areas', 1, 'success', ['Detect changed areas', 'Publish path selection'])
+        detect_name = ci.LEGACY_DETECT_JOB if legacy else ci.DETECT_JOB
+        steps = ['Detect changed areas', 'Publish path selection']
+        if not legacy:
+            steps += ['Require valid path selection', ci.CONTRACT_STEP, 'Save path selection']
+        self.add_job(detect_name, 1, 'success', steps)
         self.add_job('Workflow CI', 2, 'success', ['Validate workflow contracts', 'Require successful workflow suites'])
         self.add_job('Test and build backend', 3, 'skipped')
         self.add_job('Test and build frontend', 4, 'skipped')
@@ -41,7 +47,7 @@ class Fixture:
         self.add_job('Workflow CI suite (loop-worker-test)', 8, 'success', ['Checkout', 'Run workflow suite'])
         self.summaries = {
             'workflow': self.summary('Workflow CI', tests=[{'suite': 'loop-worker-test', 'command': ci.SUITES['loop-worker-test'], 'result': 'success'}]),
-            'detect': self.summary('Detect changed CI areas', selected={'backend': False, 'workflow': True}),
+            'detect': self.summary(detect_name, selected={'backend': False, 'workflow': True}),
         }
 
     def summary(self, job, **fields):
@@ -67,6 +73,9 @@ class Fixture:
         if path.startswith('contents/'):
             source, ref = path.removeprefix('contents/').split('?ref=')
             self.assert_ref(ref)
+            if self.legacy:
+                return {'type': 'file', 'sha': {ci.ROUTER_PATH: ci.LEGACY_ROUTER_BLOB,
+                                               ci.RECORDER_PATH: ci.LEGACY_RECORDER_BLOB}[source]}
             content = (ci.ROOT / source).read_bytes()
             return {'type': 'file', 'sha': hashlib.sha1(f'blob {len(content)}\0'.encode() + content).hexdigest()}
         raise AssertionError(path)
@@ -93,6 +102,65 @@ class Fixture:
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_t2_tc04_combined_job_records_path_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            event_path = Path(directory) / 'event.json'
+            summary_path = Path(directory) / 'ci-evidence.json'
+            event_path.write_text(json.dumps({'pull_request': Fixture().pr}), encoding='utf-8')
+            environment = {'GITHUB_EVENT_PATH': str(event_path), 'GITHUB_REPOSITORY': REPO,
+                           'GITHUB_RUN_ID': '10', 'GITHUB_RUN_ATTEMPT': '2',
+                           **{f'SELECT_{area.upper()}': 'true' if area == 'workflow' else 'false'
+                              for area in set(ci.JOB_FILTERS.values())}}
+            with patch.dict(os.environ, environment), patch.object(ci.subprocess, 'check_output', return_value=MERGE):
+                ci.initialize(summary_path, ci.DETECT_JOB)
+            summary = json.loads(summary_path.read_text(encoding='utf-8'))
+            ci.validate_summary(summary, REPO, 497, BASE, HEAD, MERGE, 10, 2, ci.DETECT_JOB)
+            self.assertEqual('success', summary['conclusion'])
+            self.assertEqual({area: area == 'workflow' for area in set(ci.JOB_FILTERS.values())}, summary['selected'])
+
+    def test_t2_tc04_legacy_and_combined_job_provenance(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                fixture = Fixture(legacy=legacy)
+                if legacy:
+                    fixture.add_job(ci.DETECT_JOB, 9, 'success', [ci.CONTRACT_STEP])
+                self.assertIn('backend: completed/skipped; path filter false', fixture.collect())
+                fixture.summaries['detect']['job'] = ci.DETECT_JOB if legacy else ci.LEGACY_DETECT_JOB
+                self.assertNotIn('path filter false', fixture.collect())
+        # A successful-looking contract job cannot attest path selection if a
+        # required step was not executed successfully in that same attempt.
+        for step in ('Detect changed areas', 'Require valid path selection', ci.CONTRACT_STEP,
+                     'Save path selection', 'Publish path selection'):
+            for conclusion in ('failure', 'cancelled', 'skipped', 'missing', 'duplicate'):
+                with self.subTest(step=step, conclusion=conclusion):
+                    fixture = Fixture()
+                    steps = fixture.jobs[0]['steps']
+                    target = next(item for item in steps if item['name'] == step)
+                    if conclusion == 'missing':
+                        steps.remove(target)
+                    elif conclusion == 'duplicate':
+                        steps.append(dict(target))
+                    else:
+                        target['conclusion'] = conclusion
+                    self.assertNotIn('path filter false', fixture.collect())
+        for conclusion in ('failure', 'cancelled', 'skipped'):
+            fixture = Fixture()
+            fixture.jobs[0]['conclusion'] = fixture.checks[0]['conclusion'] = conclusion
+            self.assertNotIn('path filter false', fixture.collect())
+        fixture = Fixture()
+        fixture.summaries['detect']['conclusion'] = 'failure'
+        self.assertNotIn('path filter false', fixture.collect())
+
+    def test_t2_tc04_legacy_requires_matching_trusted_blobs(self):
+        for path in (ci.ROUTER_PATH, ci.RECORDER_PATH):
+            for ref in (BASE, HEAD, MERGE):
+                with self.subTest(path=path, ref=ref):
+                    fixture = Fixture(legacy=True)
+                    original = fixture.get
+                    with patch.object(fixture, 'get', side_effect=lambda url: {'type': 'file', 'sha': 'd' * 40}
+                                      if url == f'contents/{path}?ref={ref}' else original(url)):
+                        self.assertNotIn('path filter false', fixture.collect())
+
     def test_tc01_pagination_and_state(self):
         api = ci.GitHub(REPO)
         with patch.object(api, 'raw', return_value=b'[{"jobs":[{"id":1}]},{"jobs":[{"id":2}]}]') as raw:

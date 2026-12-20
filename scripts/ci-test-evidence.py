@@ -53,6 +53,13 @@ SUITES['ci-test-evidence-test'] = 'python3 scripts/ci-test-evidence-test.py'
 WORKFLOW_COMMAND = 'bash scripts/workflow-ci-test.sh --contracts-only'
 ROUTER_PATH = '.github/workflows/pr-ci-router.yml'
 RECORDER_PATH = 'scripts/ci-test-evidence.py'
+# Immutable blobs from the last trusted split-job definition (issue-582 T2).
+# Both must match the same base/head/merge to interpret its old artifact.
+LEGACY_ROUTER_BLOB = '59bd79578a12f9beb177cef6f429340784879dbb'
+LEGACY_RECORDER_BLOB = '599876f6a71b96f68632469c30e862d344835cdb'
+LEGACY_DETECT_JOB = 'Detect changed CI areas'
+DETECT_JOB = 'Validate PR contract'
+CONTRACT_STEP = 'Validate PR title, commits, body, and scope'
 SUITE_JOBS = {f'Workflow CI suite ({suite})': suite for suite in SUITES
               if suite != 'verify-codex-auth-permissions-test'}
 KNOWN_JOBS.update(SUITE_JOBS)
@@ -79,7 +86,7 @@ def initialize(path, job):
         'run_id': int(os.environ['GITHUB_RUN_ID']), 'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
         'job': job, 'conclusion': None, 'skip_reason': None, 'tests': [],
     }
-    if job == 'Detect changed CI areas':
+    if job in (LEGACY_DETECT_JOB, DETECT_JOB):
         values = {key: os.environ['SELECT_' + key.upper()] for key in set(JOB_FILTERS.values())}
         summary['selected'] = {key: value == 'true' for key, value in values.items() if value in ('true', 'false')}
         summary['conclusion'] = 'success'
@@ -158,12 +165,13 @@ def valid_run(run, repo, pr, base, head, checkouts):
                 for association in associations))
 
 
-def trusted_source(api, path, *refs):
+def trusted_source(api, path, *refs, blob=None):
     # The collector lives in the trusted review checkout. Compare GitHub's
     # immutable file blobs to that source, never to a digest asserted by a PR.
     try:
-        content = (ROOT / path).read_bytes()
-        blob = hashlib.sha1(f'blob {len(content)}\0'.encode() + content).hexdigest()
+        if blob is None:
+            content = (ROOT / path).read_bytes()
+            blob = hashlib.sha1(f'blob {len(content)}\0'.encode() + content).hexdigest()
         for ref in refs:
             if not ref:
                 return False
@@ -229,7 +237,13 @@ def collect(api, repo, pr, base, head):
     # A named job/step alone cannot prove which command it ran. Require the
     # actual PR workflow definition to match the trusted review checkout.
     trusted_router = trusted_source(api, ROUTER_PATH, base, head, checkout)
-    trusted_detect = trusted_router and trusted_source(api, RECORDER_PATH, base, head, checkout)
+    detect_name = DETECT_JOB
+    if trusted_router:
+        trusted_detect = trusted_source(api, RECORDER_PATH, base, head, checkout)
+    else:
+        trusted_router = trusted_source(api, ROUTER_PATH, base, head, checkout, blob=LEGACY_ROUTER_BLOB)
+        trusted_detect = trusted_router and trusted_source(api, RECORDER_PATH, base, head, checkout, blob=LEGACY_RECORDER_BLOB)
+        detect_name = LEGACY_DETECT_JOB
     if not trusted_router:
         priority.append('Workflow CI detailed results unknown: workflow definition is not verified against trusted source.')
     counts = Counter(check.get('name') for check in checks.values())
@@ -268,11 +282,17 @@ def collect(api, repo, pr, base, head):
                         and job.get('head_sha') in checkouts and counts[job['name']] == job_counts[job['name']] == 1):
                     matched[job['name']] = job
             selection = {}
-            detect = matched.get('Detect changed CI areas')
-            if trusted_detect and detect and state(detect) == 'completed/success' and step_success(detect, 'Detect changed areas') and step_success(detect, 'Publish path selection'):
+            detect = matched.get(detect_name)
+            required_steps = ['Detect changed areas', 'Publish path selection']
+            if detect_name == DETECT_JOB:
+                required_steps += ['Require valid path selection', CONTRACT_STEP, 'Save path selection']
+            if (trusted_detect and detect and state(detect) == 'completed/success'
+                    and all(step_success(detect, step) for step in required_steps)):
                 try:
                     data = api.artifact(run_id, 'detect', attempt, detect)
                     validate_summary(data, repo, pr, base, head, checkout, run_id, attempt, detect['name'])
+                    if data.get('conclusion') != 'success':
+                        raise ValueError('path selection did not succeed')
                     selection = {key: data['selected'][key] for key in set(JOB_FILTERS.values()) if type(data['selected'].get(key)) is bool}
                 except DATA_ERRORS:
                     pass

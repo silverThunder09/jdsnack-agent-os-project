@@ -16,9 +16,9 @@
 - compose 기반 통합 검증은 `fixture` 모드 기준으로 텍스트/PDF/DOCX 흐름을 확인합니다.
 - PR은 `.github/workflows/pr-ci-router.yml`이 변경 경로를 분류하고 필요한 Backend/Frontend/Container/Docs/Workflow job만 조건부 실행합니다. `backend/` 또는 `frontend/` 코드 변경은 테스트·빌드와 함께 Container/Compose smoke도 선택해야 합니다. `main` push에서는 각 workflow의 `paths` 필터가 직접 동작합니다.
 - 보호 브랜치 required check는 Router의 선택 결과를 반영하는 `PR CI Gate`로 전환해야 하며, workflow-level path filter만 먼저 적용해 required check를 누락시키지 않습니다.
-- 모든 PR은 `Validate PR contract` job에서 Conventional Commits 제목·커밋 summary, PR 본문 필수 섹션, 기능/CI·운영 범위를 검증합니다. Router는 변경 경로에 해당하는 기능 CI를 병렬로 선택 실행하며, 계약 또는 선택된 CI가 실패한 PR은 `PR CI Gate`에서 실패합니다.
+- 모든 PR은 단일 `detect` job(`Validate PR contract`)에서 경로 감지와 Conventional Commits 제목·커밋 summary, PR 본문 필수 섹션, 기능/CI·운영 범위를 검증합니다. Router는 유효한 경로 출력과 계약 검사 성공 후 선택 CI를 병렬 실행합니다. `PR CI Gate`는 통합 job 및 선택 CI 성공과 미선택 CI의 `skipped` 결과를 요구하고 누락·실패·취소를 차단합니다.
 
-PR Router는 경로 선택(`ci-evidence-detect-{attempt}`) JSON artifact를 게시합니다. Workflow CI 하위 스위트는 별도 GitHub-hosted matrix job에서 직접 실행하며, aggregate `Workflow CI`는 정적 계약 검사와 모든 선택 스위트 성공을 요구합니다. 리뷰 수집기는 trusted Router의 blob SHA와 base/head/merge를 대조하고 동일 run의 최신 시도와 GitHub check/job/실행 step이 모두 일치한 스위트 결과만 채택합니다. PR이 작성한 스위트 artifact는 실행 근거로 허용하지 않습니다. 경로 선택은 기록기 blob도 일치할 때 확인하며 사유 미확인 skip을 구별합니다. 누락 스위트 수는 검증된 `workflow=true`인 run에서만 집계하며 Checkout·실행 step 검증을 통해 실행 근거가 확인되지 않은 스위트를 포함합니다.
+PR Router는 통합 job에서 경로 선택(`ci-evidence-detect-{attempt}`) JSON artifact를 게시합니다. Workflow CI 하위 스위트는 별도 GitHub-hosted matrix job에서 직접 실행하며, aggregate `Workflow CI`는 정적 계약 검사와 모든 선택 스위트 성공을 요구합니다. 리뷰 수집기는 trusted Router의 blob SHA와 base/head/merge를 대조하고 동일 run의 최신 시도와 GitHub check/job/실행 step이 모두 일치한 스위트 결과만 채택합니다. PR이 작성한 스위트 artifact는 실행 근거로 허용하지 않습니다. 경로 선택은 기록기 blob과 통합 job의 경로 감지·출력 검증·PR 계약·기록·게시 step을 확인하며 사유 미확인 skip을 구별합니다. 이전 분리 job은 고정된 기존 trusted blob 쌍이 모든 ref에서 일치할 때 기존 계약으로 해석합니다. 누락 스위트 수는 검증된 `workflow=true`인 run에서만 집계하며 Checkout·실행 step 검증을 통해 실행 근거가 확인되지 않은 스위트를 포함합니다.
 
 ## 권장 트리거
 

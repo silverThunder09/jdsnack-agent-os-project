@@ -50,12 +50,81 @@ assert_contains "$ROUTER" 'run: bash scripts/docs-harness.sh'
 # attest a suite result; the aggregate check must still fail on suite failure.
 assert_contains "$ROUTER" 'run: bash scripts/workflow-ci-test.sh --contracts-only'
 assert_contains "$ROUTER" 'needs: [detect, workflow_suites]'
-assert_contains "$ROUTER" "if: \${{ always() && needs.detect.outputs.workflow == 'true' }}"
+assert_contains "$ROUTER" "if: \${{ always() && needs.detect.result == 'success' && needs.detect.outputs.workflow == 'true' }}"
 assert_contains "$ROUTER" 'name: Require successful workflow suites'
 assert_contains "$ROUTER" "if: \${{ needs.workflow_suites.result != 'success' }}"
 assert_not_contains "$ROUTER" 'ci-evidence-workflow-'
-ruby -ryaml -e '
+ruby -ryaml -ropen3 -e '
   jobs = YAML.load_file(ARGV.fetch(0)).fetch("jobs")
+  # issue-582 AC-03/TC-03: run the actual gate command against path/result fixtures.
+  detect = jobs.fetch("detect")
+  abort "Path selection and contract must share one job" unless detect["name"] == "Validate PR contract" &&
+    !jobs.key?("pr_contract") && detect.fetch("steps").count { |step| step["uses"] == "actions/checkout@v4" } == 1
+  steps = detect.fetch("steps")
+  names = steps.map { |step| step.fetch("name") }
+  required = ["Detect changed areas", "Require valid path selection", "Validate PR title, commits, body, and scope"]
+  abort "Required steps must run before publishing evidence" unless names[1, 3] == required &&
+    required.all? { |name| step = steps.find { |item| item["name"] == name }; !step["continue-on-error"] && !step.key?("if") }
+  abort "Evidence must identify the combined job" unless steps.find { |step| step["name"] == "Save path selection" }.fetch("run").end_with?("\x27Validate PR contract\x27")
+  selection = { "BACKEND" => %w[backend postgres_schema], "FRONTEND" => %w[frontend],
+    "CONTAINER" => %w[backend_container compose_smoke], "DOCS" => %w[docs], "WORKFLOW" => %w[workflow] }
+  results = { "backend" => "BACKEND_RESULT", "postgres_schema" => "POSTGRES_RESULT", "frontend" => "FRONTEND_RESULT",
+    "backend_container" => "BACKEND_CONTAINER_RESULT", "compose_smoke" => "COMPOSE_RESULT", "docs" => "DOCS_RESULT", "workflow" => "WORKFLOW_RESULT" }
+  gate = jobs.fetch("gate")
+  abort "Gate must always aggregate every selected job" unless gate["name"] == "PR CI Gate" && gate["if"] == "always()" &&
+    gate.fetch("needs").sort == (["detect"] + results.keys).sort
+  gate_step = gate.fetch("steps").first
+  env = gate_step.fetch("env")
+  abort "Gate must require combined job success" unless env["DETECT_RESULT"] == "${{ needs.detect.result }}"
+  selection.each_key do |area|
+    abort "Wrong gate path binding" unless env["#{area}_SELECTED"] == "${{ needs.detect.outputs.#{area.downcase} }}" &&
+      detect.fetch("outputs")[area.downcase] == "${{ steps.filter.outputs.#{area.downcase} }}"
+  end
+  results.each do |job, key|
+    abort "Wrong gate result binding" unless env[key] == "${{ needs.#{job}.result }}" && jobs.fetch(job).fetch("needs").include?("detect")
+  end
+  command = gate_step.fetch("run")
+  check = ->(values, expected) do
+    _, error, status = Open3.capture3(values, "bash", "-c", command)
+    abort "Gate result mismatch: #{values} #{error}" unless status.success? == expected
+  end
+  # All combinations preserve normal path skips and selected-job successes.
+  ["true", "false"].repeated_permutation(selection.size) do |flags|
+    values = { "DETECT_RESULT" => "success" }
+    selection.zip(flags).each do |(area, selected_jobs), selected|
+      values["#{area}_SELECTED"] = selected
+      selected_jobs.each { |job| values[results.fetch(job)] = selected == "true" ? "success" : "skipped" }
+    end
+    check.call(values, true)
+  end
+  selected = { "DETECT_RESULT" => "success" }
+  selection.each_key { |area| selected["#{area}_SELECTED"] = "true" }
+  results.each_value { |key| selected[key] = "success" }
+  (["DETECT_RESULT"] + results.values).each do |key|
+    ["failure", "cancelled", "skipped", ""].each { |result| check.call(selected.merge(key => result), false) }
+  end
+  selection.each_key do |area|
+    ["", "unexpected", "false"].each { |flag| check.call(selected.merge("#{area}_SELECTED" => flag), false) }
+  end
+  skipped = { "DETECT_RESULT" => "success" }
+  selection.each_key { |area| skipped["#{area}_SELECTED"] = "false" }
+  results.each_value { |key| skipped[key] = "skipped" }
+  results.each_value do |key|
+    ["failure", "cancelled", "success", ""].each { |result| check.call(skipped.merge(key => result), false) }
+  end
+  path_step = steps.find { |step| step["name"] == "Require valid path selection" }
+  abort "Path validation must read the filter outputs" unless path_step.fetch("env") == selection.keys.to_h { |area|
+    ["SELECT_#{area}", "${{ steps.filter.outputs.#{area.downcase} }}"]
+  }
+  path_env = selection.keys.to_h { |area| ["SELECT_#{area}", "false"] }
+  _, _, status = Open3.capture3(path_env, "bash", "-c", path_step.fetch("run"))
+  abort "Valid path selection must succeed" unless status.success?
+  path_env.each_key do |key|
+    ["", "unexpected"].each do |flag|
+      _, _, status = Open3.capture3(path_env.merge(key => flag), "bash", "-c", path_step.fetch("run"))
+      abort "Invalid path selection must fail" if status.success?
+    end
+  end
   suites = jobs.fetch("workflow_suites")
   abort "Suites must run on isolated hosted runners" unless suites["runs-on"] == "ubuntu-latest"
   abort "Matrix must preserve all suite results" unless suites.dig("strategy", "fail-fast") == false
@@ -97,7 +166,7 @@ assert_contains "$ROUTER" 'name: Verify Flyway migrations on PostgreSQL'
 assert_contains "$ROUTER" 'image: postgres:16'
 assert_contains "$ROUTER" 'com.jdsnack.schema.PostgresMigrationTest'
 assert_contains "$ROUTER" 'needs.postgres_schema.result'
-grep -Fq 'needs: [detect, pr_contract, backend, postgres_schema,' "$ROUTER" || {
+grep -Fq 'needs: [detect, backend, postgres_schema,' "$ROUTER" || {
     printf 'PR CI Gate must depend on postgres_schema in %s\n' "$ROUTER" >&2
     exit 1
 }

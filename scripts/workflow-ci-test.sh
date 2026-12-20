@@ -168,8 +168,8 @@ grep -Fq -- 'bash scripts/pr-contract-test.sh' "$PR_CI_ROUTER" \
 workflow_ci_job="$(sed -n '/^  workflow:/,/^  gate:/p' "$PR_CI_ROUTER")"
 grep -Fq -- 'fetch-depth: 0' <<< "$workflow_ci_job" \
   || { echo 'Workflow CI must fetch full history for origin/main and three-dot diff contracts' >&2; exit 1; }
-grep -Fq -- 'pr_contract' "$PR_CI_ROUTER" \
-  || { echo 'PR CI Gate must include the PR contract result' >&2; exit 1; }
+grep -Fq -- 'DETECT_RESULT: ${{ needs.detect.result }}' "$PR_CI_ROUTER" \
+  || { echo 'PR CI Gate must include the combined detect/PR contract result' >&2; exit 1; }
 test -f "$ROOT_DIR/scripts/pr-contract-test.sh" \
   || { echo 'scripts/pr-contract-test.sh is missing' >&2; exit 1; }
 bash -n "$ROOT_DIR/scripts/pr-contract-test.sh"

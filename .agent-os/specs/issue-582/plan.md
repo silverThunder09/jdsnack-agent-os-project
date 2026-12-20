@@ -15,7 +15,8 @@
 
 ### T2. PR 계약 검사와 경로 선택 통합 및 리뷰 연결
 
-- 상태: `ready`
+- 상태: `completed`
+- 결과: detect와 PR 계약 검사를 단일 job으로 통합하고 선택 CI 결과 검증·기존/통합 리뷰 근거·운영 계약을 갱신했습니다. Python CI 근거 13개, 승인·리뷰 폴백·재사용 회귀, Ruby 구조 및 문서·큐 검증, 백엔드 전체 테스트·프론트엔드 lint와 프론트엔드 전체 테스트의 분할 재실행(177개)이 통과했습니다. Git Bash 권한 오류로 전체 Workflow CI와 셸 fixture는 실행기 CI에서 확인이 필요합니다. T1 실제 큐 등록과 보호 설정 및 과금 추정을 추적성에 기록했습니다.
 - 의존성은 T1입니다.
 - paths: [.github/workflows/pr-ci-router.yml, scripts/workflow-ci-test.sh, scripts/pr-ci-router-test.sh, scripts/ci-test-evidence.py, scripts/ci-test-evidence-test.py, scripts/codex-branch-review-workflow-test.sh, scripts/pr-feedback-workflow-test.sh, .agent-os/operations/ci-checklist.md, .agent-os/operations/pr-automation-loop.md, .agent-os/adr/adr-039-ci-hosted-runner-minutes.md, docs/architecture/system-overview.md, .agent-os/specs/issue-582/plan.md, .agent-os/specs/issue-582/traceability.md]
 - detect job에 PR 계약 검증을 통합하고 `Validate PR contract` check를 유지합니다. 경로 선택 출력·artifact·job 이름 매칭, PR CI Gate 집계, 리뷰 및 실패 복구 계약을 동시 검증합니다. #507의 해당 시점 구현을 기준으로 근거 수집과 회귀 조건을 보존합니다.
@@ -23,7 +24,7 @@
 
 ### T3. main 중복 검사 종료와 GHCR 게시·수동 검증 유지
 
-- 상태: `pending`
+- 상태: `ready`
 - 의존성은 T2입니다.
 - paths: [.github/workflows/backend-ci.yml, .github/workflows/frontend-ci.yml, .github/workflows/docs-harness.yml, .github/workflows/container.yml, .github/workflows/pr-ci-router.yml, .github/workflows/pr-feedback-detector.yml, scripts/workflow-ci-test.sh, scripts/pr-ci-router-test.sh, scripts/pr-feedback-workflow-test.sh, scripts/pr-feedback-detector-test.sh, .agent-os/operations/ci-checklist.md, .agent-os/operations/cd-checklist.md, .agent-os/operations/container-workflow.md, .agent-os/operations/pr-feedback-detector.md, .agent-os/adr/adr-039-ci-hosted-runner-minutes.md, docs/architecture/system-overview.md, .agent-os/specs/issue-582/plan.md, .agent-os/specs/issue-582/traceability.md]
 - 실제 strict 보호와 머지 전 검사 범위를 확인하고 중복 main push 검사를 종료합니다. Container의 main publish 조건 및 의존성과 수동 검증 경로를 정합화하고 피드백 감지기 이벤트 처리를 확인합니다. 기존 PR 검증 및 게시 이미지 pull 검증을 보존합니다.

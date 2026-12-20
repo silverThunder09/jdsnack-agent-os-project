@@ -88,7 +88,7 @@ flowchart LR
   Repair --> Publish
   Preflight -->|재검사 실패| Human
   Branch --> PullRequest["검증된 제목·본문으로 PR 생성\n또는 기존 PR과 대조"]
-  PullRequest -->|확인| PrContract["PR CI router\nValidate PR contract + PR CI Gate"]
+  PullRequest -->|확인| PrContract["PR CI Router\ndetect: 경로 선택 + Validate PR contract\nPR CI Gate: 선택 CI 결과 검증"]
   PullRequest -->|확인 실패| Human
   PlanSync --> PrContract
   SpecPR --> PrContract
