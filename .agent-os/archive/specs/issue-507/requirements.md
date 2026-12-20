@@ -14,7 +14,7 @@
 
 ## REQ-03 리뷰 판단과 근거 기록
 
-CI에서 실행이 확인된 해당 시나리오는 로컬 실행 기록 누락만으로 감점하지 않습니다. 검증되지 않은 시나리오, 테스트 범위 부족, 실패 및 코드 결함은 기존 루브릭에 따라 평가합니다. Codex와 Claude 프롬프트에 같은 기준을 적용하고 보고서의 `evidence` 줄에 실제로 인용한 CI 근거와 사용 여부를 표시합니다. [리뷰 실행 규칙 정본](../../operations/review-backend-fallback.md)
+CI에서 실행이 확인된 해당 시나리오는 로컬 실행 기록 누락만으로 감점하지 않습니다. 검증되지 않은 시나리오, 테스트 범위 부족, 실패 및 코드 결함은 기존 루브릭에 따라 평가합니다. Codex와 Claude 프롬프트에 같은 기준을 적용하고 보고서의 `evidence` 줄에 실제로 인용한 CI 근거와 사용 여부를 표시합니다. [리뷰 실행 규칙 정본](../../../operations/review-backend-fallback.md)
 
 ## REQ-04 신뢰 경계와 프롬프트 크기
 
@@ -26,4 +26,4 @@ GitHub 메타데이터와 신뢰된 실행 정의로 검증한 구조화 요약�
 
 ## 범위 결정
 
-현재 [실제 공고 URL E2E](../../../.github/workflows/codex-branch-review.yml)의 `real_url_e2e`는 모델 리뷰 PASS 뒤 runner의 실환경 설정으로 실행됩니다. Issue에 언급된 #488·#492의 실제 모바일 이미지 OCR 검증을 리뷰 전에 수행하려면 비밀값 사용과 미리 리뷰하지 않은 PR 코드의 실행 경계를 별도로 설계해야 합니다. 해당 순서 변경은 후속 기획 대상으로 남깁니다. 이번 Feature는 사전 CI와 Playwright 근거 전달을 구현하며 `real_url_e2e`와 기존 승인 조건을 유지합니다.
+현재 [실제 공고 URL E2E](../../../../.github/workflows/codex-branch-review.yml)의 `real_url_e2e`는 모델 리뷰 PASS 뒤 runner의 실환경 설정으로 실행됩니다. Issue에 언급된 #488·#492의 실제 모바일 이미지 OCR 검증을 리뷰 전에 수행하려면 비밀값 사용과 미리 리뷰하지 않은 PR 코드의 실행 경계를 별도로 설계해야 합니다. 해당 순서 변경은 후속 기획 대상으로 남깁니다. 이번 Feature는 사전 CI와 Playwright 근거 전달을 구현하며 `real_url_e2e`와 기존 승인 조건을 유지합니다.

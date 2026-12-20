@@ -1,6 +1,6 @@
 # 테스트 시나리오
 
-GitHub API·artifact 조회를 대역으로 재현합니다. 리뷰 경로는 [리뷰 계약 테스트](../../../scripts/review-backend-fallback-contract-test.ps1), CI 연결은 [Router 테스트](../../../scripts/pr-ci-router-test.sh)와 [리뷰 워크플로 테스트](../../../scripts/codex-branch-review-workflow-test.sh)를 확장합니다. 기존 [Workflow CI](../../../scripts/workflow-ci-test.sh)에서 회귀를 실행합니다.
+GitHub API·artifact 조회를 대역으로 재현합니다. 리뷰 경로는 [리뷰 계약 테스트](../../../../scripts/review-backend-fallback-contract-test.ps1), CI 연결은 [Router 테스트](../../../../scripts/pr-ci-router-test.sh)와 [리뷰 워크플로 테스트](../../../../scripts/codex-branch-review-workflow-test.sh)를 확장합니다. 기존 [Workflow CI](../../../../scripts/workflow-ci-test.sh)에서 회귀를 실행합니다.
 
 | ID | 실행 | 기대 결과 |
 |---|---|---|
