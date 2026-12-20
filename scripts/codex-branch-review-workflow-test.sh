@@ -717,7 +717,7 @@ fi
 diff -u <(sed 's/\r$//' "$CLAUDE_SKILL") <(sed 's/\r$//' "$AGENTS_SKILL") >/dev/null || fail ".claude와 .agents의 review-loop 스킬이 서로 다릅니다."
 for skill_contract in \
     'bash scripts/pr-contract-test.sh <N>' \
-    '현재 primary reviewer는 Codex이므로 Claude 호출 없이 바로 읽기 전용 리뷰를 실행합니다.' \
+    '현재 primary reviewer는 Claude입니다.' \
     'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' \
     'REQUEST_CHANGES는 GitHub review로 한 번 제출합니다.' \
     'COMMENT, NEEDS_HUMAN, score 4 미만은 정식 comment review를 남기고 자동 병합을 중단합니다.' \
@@ -730,7 +730,7 @@ for skill_contract in \
     'needs-human으로 멈춥니다.' \
     '현재 실행의 review check도 GitHub가 SUCCESS/pass로 완료한 경우에만 인정하며' \
     'check-run의 `head_sha`·`external_id`가 현재 PR head와 일치하는지 확인합니다.' \
-    'Codex는 구현·테스트와 현재 기본 PR 리뷰'; do
+    'Claude는 기본 PR 리뷰와 Codex 한도 시 폴백'; do
     assert_file_contains "$CLAUDE_SKILL" "$skill_contract" 'review-loop skill contract is missing'
 done
 if grep -Fq -- 'gh pr review <N> --approve' "$CLAUDE_SKILL" || grep -Fq -- 'gh pr merge <N>' "$CLAUDE_SKILL"; then
