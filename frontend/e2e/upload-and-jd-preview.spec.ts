@@ -425,14 +425,14 @@ for (const missingKeywords of [['Kubernetes'], []]) {
   })
 }
 
-for (const historyResult of [false, true]) {
-  test(`TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (${historyResult ? '이력' : '현재 결과'})`, async ({ page }) => {
+for (const above of [false, true]) {
+  test(`TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (${above ? '초과' : '미달'})`, async ({ page }) => {
     const jdWithAssessments = {
       ...jdSections,
       responsibilities: assessments.responsibilities.map(({ item }) => item),
       preferred: assessments.preferred.map(({ item }) => item),
     }
-    const warning = historyResult
+    const warning = above
       ? '이력서에서 확인한 경력이 공고의 최대 경력 3년을 초과합니다.'
       : '이력서에서 확인한 경력이 공고의 최소 경력 2년에 미달합니다.'
     const match = {
@@ -440,36 +440,19 @@ for (const historyResult of [false, true]) {
       jdSections: jdWithAssessments,
       requirements: [{ item: 'Java 개발 경험', status: 'MET', evidence: ['Java로 API를 개발했습니다.'] }],
       experience: {
-        resumeMonths: historyResult ? 48 : 12,
+        resumeMonths: above ? 48 : 12,
         requiredMinYears: 2, requiredMaxYears: 3,
-        status: historyResult ? 'ABOVE' : 'BELOW', warning,
+        status: above ? 'ABOVE' : 'BELOW', warning,
       },
       techStack: { matched: ['Java'], similar: [{ jd: 'JPA', resume: 'MyBatis' }], missing: ['Kafka'] },
     } satisfies Partial<MatchPreviewResult>
     await mockFixtureFlow(page, undefined, match)
-    const history = { id: 'history-match', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z', jdLabel: '판정이 있는 공고' }
-    if (historyResult) {
-      await page.route('**/api/analysis-histories', (route) => route.fulfill({ json: { success: true, data: [history] } }))
-      await page.route('**/api/analysis-histories/history-match', (route) => route.fulfill({
-        json: { success: true, data: {
-          ...history,
-          input: { jdInputType: 'TEXT', jdText },
-          result: { match: { matchingScore: 76, summary: '저장된 분석 요약', ...match } },
-        } },
-      }))
-    }
-
     await page.goto('/')
-    if (historyResult) {
-      await page.getByRole('button', { name: '분석 기록' }).click()
-      await page.getByRole('button', { name: /판정이 있는 공고/ }).click()
-    } else {
-      await pasteJdAndUpload(page)
-      await next(page)
-      await page.getByRole('button', { name: '분석 시작하기' }).click()
-    }
+    await pasteJdAndUpload(page)
+    await next(page)
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
 
-    const result = page.getByRole('region', { name: historyResult ? '분석 이력 상세' : '분석 결과' })
+    const result = page.getByRole('region', { name: '분석 결과' })
     await expect(result.getByText('76점').filter({ visible: true })).toBeVisible()
     await expect(result.getByText(assessments.headline)).toBeVisible()
     await expect(result.getByRole('heading', { name: '주요업무' })).toHaveCount(1)
@@ -478,30 +461,21 @@ for (const historyResult of [false, true]) {
     await expect(result).not.toContainText(/합격 가능성/)
     const warningStatus = result.getByRole('status').filter({ hasText: warning })
     await expect(warningStatus).toBeVisible()
-    if (historyResult) {
-      for (const label of ['해 봤음', '비슷함', '근거 없음', '있음', '일부', '없음', '충족']) {
-        await expect(result.getByText(`(${label})`, { exact: true })).toBeVisible()
-      }
-      for (const label of ['일치', '비슷함', '없음']) {
-        await expect(result.getByRole('heading', { name: label, exact: true })).toBeVisible()
-      }
-    } else {
-      await expect(result.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
-      await expect(warningStatus.getByText('확인 필요')).toBeVisible()
-      const duties = result.getByRole('tabpanel', { name: /주요업무/ })
-      for (const label of ['해 봤음', '비슷함', '근거 없음', '이력서에서 찾지 못했어요']) {
-        await expect(duties.getByText(label, { exact: true })).toBeVisible()
-      }
-      await result.getByRole('tab', { name: /우대사항/ }).click()
-      const preferred = result.getByRole('tabpanel', { name: /우대사항/ })
-      for (const label of ['갖춤', '비슷함', '근거 없음', '테스트를 자동화했습니다.']) {
-        await expect(preferred.getByText(label, { exact: true })).toBeVisible()
-      }
-      await result.getByRole('tab', { name: /조건·기술/ }).click()
-      await expect(result.getByText('충족', { exact: true })).toBeVisible()
-      await expect(result.getByText('1개 중 1개 충족')).toBeVisible()
-      await expect(result.locator('.result-tech dt')).toHaveText(['일치', '비슷함', '없음'])
+    await expect(result.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
+    await expect(warningStatus.getByText('확인 필요')).toBeVisible()
+    const duties = result.getByRole('tabpanel', { name: /주요업무/ })
+    for (const label of ['해 봤음', '비슷함', '근거 없음', '이력서에서 찾지 못했어요']) {
+      await expect(duties.getByText(label, { exact: true })).toBeVisible()
     }
+    await result.getByRole('tab', { name: /우대사항/ }).click()
+    const preferred = result.getByRole('tabpanel', { name: /우대사항/ })
+    for (const label of ['갖춤', '비슷함', '근거 없음', '테스트를 자동화했습니다.']) {
+      await expect(preferred.getByText(label, { exact: true })).toBeVisible()
+    }
+    await result.getByRole('tab', { name: /조건·기술/ }).click()
+    await expect(result.getByText('충족', { exact: true })).toBeVisible()
+    await expect(result.getByText('1개 중 1개 충족')).toBeVisible()
+    await expect(result.locator('.result-tech dt')).toHaveText(['일치', '비슷함', '없음'])
     await expect(result.getByText('Java로 API를 개발했습니다.')).toBeVisible()
     await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
 
@@ -520,10 +494,9 @@ for (const historyResult of [false, true]) {
     await expect(result.getByText(assessments.headline)).toBeVisible()
     await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
-    const preferred = historyResult ? result : result.getByRole('tabpanel', { name: /우대사항/ })
-    await expect(preferred.getByText(historyResult ? '(일부)' : '비슷함', { exact: true })).toBeVisible()
+    await expect(preferred.getByText('비슷함', { exact: true })).toBeVisible()
     await expect(warningStatus).toBeVisible()
-    await expect(result.getByText(historyResult ? '(충족)' : '충족', { exact: true })).toBeVisible()
+    await expect(result.getByText('충족', { exact: true })).toBeVisible()
     await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
   })
 }
@@ -810,52 +783,6 @@ test('TC-07·13 W5 주소를 직접 열면 API 호출 없이 결과 화면으로
   expect(requests).toEqual([])
 })
 
-test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다', async ({ page }) => {
-  await mockFixtureFlow(page)
-  const history = {
-    id: 'history-1', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z',
-    jdLabel: '이전 채용 공고', jdSourceUrl: null, summary: '저장된 분석 요약',
-  }
-  await page.route('**/api/analysis-histories', (route) => route.fulfill({
-    json: { success: true, data: [history] },
-  }))
-  await page.route('**/api/analysis-histories/history-1', (route) => route.fulfill({
-    json: {
-      success: true,
-      data: {
-        ...history,
-        input: { jdInputType: 'TEXT', jdText, sourceUrl: null, sourceSite: null, fetchMode: null },
-        result: {
-          diagnosis: null,
-          match: { matchingScore: 79, summary: history.summary },
-          analysisQuality,
-        },
-        failure: null,
-        feedback: null,
-      },
-    },
-  }))
-
-  await page.goto('/')
-  await page.getByRole('button', { name: '분석 기록' }).click()
-  await page.getByRole('button', { name: /이전 채용 공고/ }).click()
-  const detail = page.getByRole('region', { name: '분석 이력 상세' })
-  await expect(detail.getByRole('heading', { name: 'JD 적합도' })).toBeVisible()
-  await expect(detail.getByText('79점')).toBeVisible()
-  await expect(detail).not.toContainText(qualityText)
-
-  const downloadEvent = page.waitForEvent('download')
-  await detail.getByRole('button', { name: '내보내기' }).click()
-  const download = await downloadEvent
-  const markdown = await readFile(await download.path(), 'utf8')
-  expect(markdown).toContain('## JD 적합도 점수: 79점')
-  expect(markdown).not.toMatch(qualityText)
-  expect(markdown).not.toContain('### 기본 조건')
-  await page.emulateMedia({ media: 'print' })
-  await expect(detail.getByText('79점')).toBeVisible()
-  await expect(detail.getByRole('heading', { name: '기본 조건' })).toHaveCount(0)
-})
-
 test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 분석한다', async ({ page }) => {
   await mockFixtureFlow(page)
   await page.goto('/')
@@ -1129,10 +1056,10 @@ for (const posting of [
         sourceUrl: posting.desktop, sourceSite: posting.sourceSite, fetchMode: posting.fetchMode,
       } } })
     })
-    const historyWrites: string[] = []
+    const historyRequests: string[] = []
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.startsWith('/api/analysis-histories') && request.method() === 'POST') {
-        historyWrites.push(request.url())
+      if (new URL(request.url()).pathname.startsWith('/api/analysis-histories')) {
+        historyRequests.push(request.url())
       }
     })
     await page.goto('/')
@@ -1157,7 +1084,7 @@ for (const posting of [
     expect(submitted).toContain(fetchedJdText)
     expect(submitted).toContain(posting.desktop)
     await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
-    expect(historyWrites).toEqual([])
+    expect(historyRequests).toEqual([])
   })
 }
 

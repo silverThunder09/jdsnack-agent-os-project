@@ -2,8 +2,6 @@ import type {
   ApiErrorCode,
   AnalysisInput,
   AnalysisResult,
-  AnalysisHistoryDetail,
-  AnalysisHistorySummary,
   ApiError,
   ApiResponse,
   AtsPreviewOutcome,
@@ -71,7 +69,6 @@ const KNOWN_ERROR_CODES: ApiErrorCode[] = [
   'COVER_LETTER_NOT_ENABLED',
   'INVALID_COVER_LETTER_INPUT',
   'INVALID_ANALYSIS_INPUT',
-  'ANALYSIS_HISTORY_NOT_FOUND',
   'INTERNAL_ERROR',
 ]
 
@@ -360,65 +357,4 @@ export async function requestInterviewFeedback(request: InterviewFeedbackRequest
   const payload = await parseJson<InterviewFeedback>(response)
   if (response.ok && payload?.success && payload.data) return payload.data
   throw payload?.error ? new ApiContractError(payload.error) : new Error(DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function listAnalysisHistories(): Promise<AnalysisHistorySummary[]> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories`, {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<AnalysisHistorySummary[]>(response)
-  if (payload?.success && payload.data) {
-    return payload.data
-  }
-
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function getAnalysisHistory(historyId: string): Promise<AnalysisHistoryDetail> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories/${historyId}`, {
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  const payload = await parseJson<AnalysisHistoryDetail>(response)
-  if (payload?.success && payload.data) {
-    return payload.data
-  }
-
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
-}
-
-export async function deleteAnalysisHistory(historyId: string): Promise<void> {
-  let response: Response
-
-  try {
-    response = await fetch(`${API_BASE_URL}/api/analysis-histories/${historyId}`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
-    })
-  } catch {
-    throw new NetworkError()
-  }
-
-  if (response.ok) {
-    return
-  }
-
-  const payload = await parseJson<unknown>(response)
-  throw new Error(payload?.error?.message ?? DEFAULT_SERVER_ERROR_MESSAGE)
 }

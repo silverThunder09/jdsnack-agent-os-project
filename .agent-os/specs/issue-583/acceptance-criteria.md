@@ -5,3 +5,5 @@
 - [ ] AC-03 인증 세션으로 기록 목록·상세 GET과 DELETE, 기존 생성·파일·재시도·피드백 POST를 호출하면 404 및 기존 `NOT_FOUND` 오류 계약으로 응답합니다. 기록 전용 Controller와 미사용 의존 코드가 제거되고 비인증 API 차단도 유지됩니다.
 - [ ] AC-04 기존 분석·첨삭·면접의 원문과 결과 무저장 및 사용 한도 검증이 통과합니다. 기존 테이블·데이터와 migration을 유지하며 JD 수집, AI 비용 패키지 및 migration 경로의 diff가 비어 있습니다.
 - [ ] AC-05 백엔드 테스트·build, 프론트 lint·테스트·build, Compose 재빌드·health·smoke 및 Playwright E2E가 통과합니다. 현재 API/UI 정본·아키텍처 맵과 추적성 검증 기록이 구현 결과와 일치합니다.
+
+T1에서 AC-01·AC-02의 구현과 Vitest 검증을 완료했습니다. 실행 환경의 제약으로 Playwright와 Compose 검증 결과는 확인하지 못했으므로 브라우저 확인을 포함하는 체크박스는 후속 CI 결과 확인 전까지 열어 둡니다.

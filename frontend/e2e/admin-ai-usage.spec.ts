@@ -188,7 +188,8 @@ async function textContrast(locator: Locator) {
 test('일반 사용자는 관리자 메뉴가 없고 주소로 들어오면 권한 없음 안내를 본다', async ({ page }) => {
   await mockAdminFlow(page, 'USER')
   await page.goto('/')
-  await expect(page.getByRole('button', { name: '분석 기록' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '새 분석' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '분석 기록' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '관리자' })).toHaveCount(0)
 
   await page.goto('/admin/ai-usage')

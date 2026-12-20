@@ -2,10 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiContractError,
   analyzeResume,
-  deleteAnalysisHistory,
   fetchJdFromUrl,
-  getAnalysisHistory,
-  listAnalysisHistories,
   previewInterview,
   previewAts,
 } from './api'
@@ -55,14 +52,6 @@ describe('보호 API 서비스 계층', () => {
         path: '/api/analysis',
         invoke: () => analyzeResume(analysisInput, null),
       },
-      {
-        path: '/api/analysis-histories',
-        invoke: () => listAnalysisHistories(),
-      },
-      {
-        path: '/api/analysis-histories/history-1',
-        invoke: () => getAnalysisHistory('history-1'),
-      },
     ]
 
     for (const request of requestCases) {
@@ -72,12 +61,6 @@ describe('보호 API 서비스 계층', () => {
         expect.objectContaining({ credentials: 'include' }),
       )
     }
-
-    await deleteAnalysisHistory('history-1')
-    expect(globalThis.fetch).toHaveBeenLastCalledWith(
-      '/api/analysis-histories/history-1',
-      expect.objectContaining({ credentials: 'include', method: 'DELETE' }),
-    )
   })
 
   it('이력서 파일과 분석 옵션을 한 번의 멀티파트 요청으로 보낸다', async () => {
