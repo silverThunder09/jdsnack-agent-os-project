@@ -808,9 +808,9 @@ rm -f "$fake_root/codex.args"
 run_review >/dev/null
 for expected_reviewer_argument in \
   '--model' \
-  'gpt-6-luna' \
+  'gpt-6.2-sol' \
   '--config' \
-  'model_reasoning_effort="max"'; do
+  'model_reasoning_effort="high"'; do
   if ! grep -Fxq -- "$expected_reviewer_argument" "$fake_root/codex.args"; then
     fail "pre-push가 backends.json의 모델/effort를 Codex에 전달하지 않았습니다: $expected_reviewer_argument"
   fi

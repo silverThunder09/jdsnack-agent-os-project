@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: JDSnack 코드 리뷰 핸드오프 루프. 설정된 reviewer가 결정론 게이트(빌드/테스트/lint/diff 줄수/PR 계약)와 고정 5점 루브릭으로 판정한다. 현재 기본 reviewer는 Codex이며, Claude 결과 unavailable·누락·오류 시 Codex read-only reviewer를 실행한다. PASS 4점과 모든 current-head required checks 통과 시 Squash auto-merge를 큐에 넣는다.
+description: JDSnack 코드 리뷰 핸드오프 루프. 설정된 reviewer가 결정론 게이트(빌드/테스트/lint/diff 줄수/PR 계약)와 고정 5점 루브릭으로 판정한다. 현재 기본 reviewer는 Claude이며, Claude 결과 unavailable·누락·오류 시 Codex read-only reviewer를 실행한다. PASS 4점과 모든 current-head required checks 통과 시 Squash auto-merge를 큐에 넣는다.
 ---
 
 # review-loop (설정된 reviewer = 게이트키퍼)

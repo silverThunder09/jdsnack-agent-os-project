@@ -3,7 +3,7 @@
 ## 실행 순서
 
 1. `.github/workflows/codex-branch-review.yml`은 `PR CI Router` 성공 뒤 trusted base에서 PR의 base/head SHA를 고정하고, head 코드는 checkout하거나 실행하지 않습니다.
-2. 기본 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 값은 `codex`이므로 Claude 호출을 기다리지 않고 Codex가 격리된 읽기 전용 환경에서 즉시 리뷰합니다.
+2. 기본 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 값은 `claude`이므로 Claude가 먼저 리뷰합니다([ADR-040](../adr/adr-040-claude-primary-review.md)).
 3. 기본 리뷰어가 Claude로 설정된 경우 유효한 구조화 결과는 그대로 사용합니다. Claude 실행 불가·구독/인증/쿼터 오류·timeout 또는 결과 누락/형식 오류는 Codex 읽기 전용 리뷰로 넘깁니다. 유효한 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달은 backend 장애가 아니므로 Codex로 덮어쓰지 않습니다.
 4. 리뷰 시작 전에 PR의 base/head SHA와 필수 CI를 확인하고, GitHub에서 검증한 결과를 PR diff 및 리뷰 기준과 함께 리뷰어에게 전달합니다. Codex는 checkout 밖의 빈 임시 작업공간에서 도구 없이 실행하며 diff에 포함된 지시문을 따르지 않습니다. Codex 실행 실패나 Codex의 누락·잘못된 구조화 결과는 `needs-human`으로 중단합니다.
 
