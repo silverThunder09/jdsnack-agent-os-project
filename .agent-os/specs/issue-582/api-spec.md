@@ -8,7 +8,7 @@
 | 디스패처 → PC worker | [loop-dispatcher.sh](../../../scripts/loop-dispatcher.sh)와 기존 trusted issue marker·label·구조화 결과 계약 유지. runner에서는 큐 선택과 기록만 실행. |
 | PR CI Router → CI job | `detect` job에서 기존 경로 선정 출력 `backend`, `frontend`, `container`, `docs`, `workflow`를 제공하고 PR 계약 검증을 수행. 통합 job의 check 이름은 `Validate PR contract`로 유지. 계약 검증과 경로 선정이 모두 성공해야 job 성공. |
 | PR CI Router → gate/review | `PR CI Gate`는 통합 job 및 선택 CI 결과를 집계. 보호 브랜치 check `Validate Agent OS docs`, `Test and build backend`, `Build backend container`, `Test and build frontend`와 실제 보호 설정 및 기존 자체 게이트를 보존. |
-| PR CI Router → 근거 수집 | `ci-evidence-detect-{attempt}` artifact의 출처 job 이름과 검증되는 실행 step을 통합 정의에 맞춤. 기존 수집기의 이름 매칭과 schema, trusted blob 및 동일 run/head/attempt 검증에 대한 변경을 함께 적용. 기존 실행 정의의 근거 해석과 확인 불가 처리 유지. [#507 실행 근거 계약](../issue-507/api-spec.md) 참조. |
+| PR CI Router → 근거 수집 | `ci-evidence-detect-{attempt}` artifact의 출처 job 이름과 검증되는 실행 step을 통합 정의에 맞춤. 기존 수집기의 이름 매칭과 schema, trusted blob 및 동일 run/head/attempt 검증에 대한 변경을 함께 적용. 기존 실행 정의의 근거 해석과 확인 불가 처리 유지. #507 실행 근거 계약(Spec #507 api-spec.md) 참조. |
 | main push → 독립 CI | `Backend CI`, `Frontend CI`, `Docs Harness`는 `workflow_dispatch` 유지. `Container Flow`는 기존 main publish 경로 필터 유지, 수동 실행 시 container build/health와 Compose smoke 검사 실행, main push 시 `Publish images to GHCR` job 실행. |
 | GHCR publish | 기존 backend/frontend 이미지 이름, `latest` 및 `${{ github.sha }}` 태그, `packages: write` job 권한과 prod compose pull 확인 유지. 이미지 게시의 `needs` 및 조건은 수동 검증 job이 생략되는 main에서 정상 실행되도록 맞춤. |
 | workflow_run 소비자 | [Codex Branch Review](../../../.github/workflows/codex-branch-review.yml)의 `PR CI Router` 성공 이벤트와 [PR Feedback Detector](../../../.github/workflows/pr-feedback-detector.yml)의 완료 이벤트 허용 목록·현재 PR 검증을 유지·정합화. main·무관한 ref의 완료 이벤트는 PR 복구로 연결하지 않음. |
