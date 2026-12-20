@@ -177,8 +177,10 @@ FALLBACK_SCRIPT="$ROOT_DIR/scripts/review-backend-fallback.ps1"
 [[ -f "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh" ]] || fail "실제 Git pre-push 진입 계약 테스트가 없습니다."
 cmp -s "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" "$ROOT_DIR/.claude/skills/review-loop/SKILL.md" \
   || fail 'Codex와 Claude review-loop skill 내용이 동기화되지 않았습니다.'
-grep -Fq -- '현재 primary reviewer는 Codex이므로 Claude 호출 없이 바로 읽기 전용 리뷰를 실행합니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
-  || fail 'review-loop skill이 Codex 직접 리뷰 경로를 설명하지 않습니다.'
+grep -Fq -- '현재 primary reviewer는 Claude입니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
+  || fail 'review-loop skill이 Claude 우선 리뷰 경로를 설명하지 않습니다.'
+grep -Fq -- 'code-reviewer.md' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
+  || fail 'review-loop skill이 루브릭 정본 문서를 가리키지 않습니다.'
 grep -Fq -- 'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
   || fail 'review-loop skill이 PASS 점수와 report artifact 조건을 설명하지 않습니다.'
 [[ -f "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh" ]] || fail "빈 branch diff pre-push 계약 테스트가 없습니다."
