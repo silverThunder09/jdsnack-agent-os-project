@@ -253,3 +253,9 @@
 - 결정: 원본 PR 머지와 수용 기준을 확인한 뒤 계획서 갱신을 표준 PR 경로에 태웁니다. 검증이 남으면 Actions에서 사람 확인을 요청합니다.
 - 상태: `accepted` (2026-12-15 Issue #496)
 - 상세: [adr-038-reconcile-merged-spec-tickets](../adr/adr-038-reconcile-merged-spec-tickets.md)
+
+## ADR-039 GitHub-hosted 러너 과금 분 절감
+
+- 결정: 디스패처를 Windows self-hosted 러너로 이동하고 PR Router 통합과 main 중복 검사 제거를 후속 티켓으로 수행합니다.
+- 상태: `accepted` (2026-12-20 Issue #582 T1)
+- 상세: [adr-039-ci-hosted-runner-minutes](../adr/adr-039-ci-hosted-runner-minutes.md)

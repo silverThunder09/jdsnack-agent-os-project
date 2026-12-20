@@ -66,7 +66,7 @@ flowchart LR
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
 
-  MainPush["main push / product Issue"] --> Dispatcher["autonomous-loop.yml\nloop-dispatcher.sh (Actions, 5 min)"]
+  MainPush["main push / product Issue"] --> Dispatcher["autonomous-loop.yml\nWindows self-hosted / Git Bash (5 min)"]
   Dispatcher --> Queue["spec-queue.json + codex-auto Issues\n활성 Spec별 준비 티켓과 승격 후보"]
   Dispatcher --> DispatchGuard["슬롯 정원·차단·경로 겹침 확인"]
   DispatchGuard --> Item["loop:queued Issue\n목록 반영 뒤 다음 배정 평가"]

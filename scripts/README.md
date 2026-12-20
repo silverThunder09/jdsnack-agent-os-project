@@ -27,9 +27,9 @@
 - `ci-test-evidence.py`: PR Router의 경로 선택 요약을 게시하고 trusted 리뷰 경로에서 GitHub API로 현재 PR·run attempt·job·check·merge checkout과 trusted Router blob을 대조해 독립 스위트 실행 결과만 수집합니다. `python3 scripts/ci-test-evidence-test.py`로 출처·실패·크기 제한 fixture를 검증합니다.
 - `pr-feedback-workflow-test.sh`: repair 잡의 동시성 그룹 키와 `cancel-in-progress` 계약을 고정합니다.
 - `autonomous_spec_loop.py`: Spec 완료·승격·티켓 디스패치 결정을 결정론적으로 계산합니다.
-- `loop-dispatcher.sh`: Actions에서 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고.
+- `loop-dispatcher.sh`: Windows self-hosted Actions의 Git Bash에서 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고.
 - `loop-worker.sh`: 형 PC에서 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 작업 스케줄러에 등록합니다. `loop-common.sh`는 둘이 공유하는 라벨·표식 함수입니다.
-- `loop-dispatcher-test.sh`·`loop-worker-test.sh`: `test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 내 큐·라벨·복구 계약을 검증합니다.
+- `loop-dispatcher-test.sh`·`loop-worker-test.sh`: `test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 내 큐·라벨·복구 계약을 검증합니다. 디스패처 fixture는 Windows Git Bash에서도 Python 3 및 jq를 PATH에 두고 `PYTHON_BIN=python bash scripts/loop-dispatcher-test.sh`로 실행할 수 있습니다.
 - `autonomous-spec-loop.sh`: 워커가 `--decision-file`로 호출하는 실행기입니다. Codex가 `backends.json`의 `documentation-planning.model`로 Spec을 계획하고 `implementation.model`로 티켓·버그를 구현하며, 후보 시작 조건 대기는 `needs_human`·notice·step summary와 종료 코드 0으로 보고하고 작업을 중단합니다. 나머지 차단·실행 오류는 종료 코드 20입니다.
 - `create-codex-worktree.sh`: 최신 `origin/main`에서 Codex worktree를 생성합니다. Windows `codex.exe` 실행 경로에서는 WSL Git worktree 메타데이터 대신 `.git` 디렉터리를 가진 standalone clone을 사용합니다.
 - `publish-codex-branch.sh`: 작업 브랜치 일치·stale `origin/main` 기준을 확인하고 브랜치 ref로 pre-push를 실행한 뒤 원격 SHA를 검증합니다.

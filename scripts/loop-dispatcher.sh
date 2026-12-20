@@ -55,7 +55,7 @@ summary() {
 needs_human() {
   local reason="$1" kind="${2:-}" number="${3:-}"
   if [ -n "$number" ]; then
-    result "$("$JQ_BIN" -cn --arg reason "$reason" --arg kind "$kind" --arg number "$number" \
+    result "$(loop_jq -cn --arg reason "$reason" --arg kind "$kind" --arg number "$number" \
       '{status:"needs_human", reason:$reason, kind:$kind, issue:$number}')"
     summary "### JDSnack loop dispatcher: needs human" "" "- Work item: #$number ($kind)" "- Reason: \`$reason\`"
     exit 20
@@ -71,6 +71,18 @@ command -v "$GH_BIN" >/dev/null 2>&1 || needs_human gh_unavailable
 case "$SLOTS" in 1|2) ;; *) needs_human invalid_loop_slots ;; esac
 [[ "$CODEX_WEEKLY_THRESHOLD" =~ ^(0|[1-9][0-9]?|100)$ ]] || needs_human invalid_codex_weekly_threshold
 REPO="$(cd "$REPO" && pwd)"
+
+# Only filesystem arguments need Windows path translation. JSON, branch names
+# and issue titles must reach native Python without MSYS argument rewriting.
+if [[ "$OSTYPE" == msys* ]]; then
+  ENGINE="$(cygpath -am "$ENGINE")"
+  REPO="$(cygpath -am "$REPO")"
+  export PYTHONUTF8=1
+fi
+
+dispatcher_python() {
+  MSYS2_ARG_CONV_EXCL='*' "$PYTHON_BIN" "$ENGINE" "$@"
+}
 
 iso_to_epoch() {
   date -u -d "$1" +%s 2>/dev/null || printf '0\n'
@@ -125,7 +137,7 @@ apply_weekly_slot_limit() {
   # compare all pages because status comments are edited in place.
   if ! comments="$(loop_gh api -H 'Cache-Control: no-cache' \
     "repos/$repo/issues/comments?since=$since&per_page=100" --paginate)" ||
-    ! weekly_used="$("$JQ_BIN" -sr --arg owner "${repo%%/*}" --arg status "<!-- $LOOP_STATUS_MARKER -->" \
+    ! weekly_used="$(loop_jq -sr --arg owner "${repo%%/*}" --arg status "<!-- $LOOP_STATUS_MARKER -->" \
       --arg marker "<!-- $LOOP_CODEX_WEEKLY_MARKER:" --argjson now "$NOW_EPOCH" \
       --argjson threshold "$CODEX_WEEKLY_THRESHOLD" '
       [ .[][] | select((.user.login // "" | ascii_downcase) == ($owner | ascii_downcase))
@@ -153,9 +165,9 @@ read_occupied_items() {
     snapshot="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues?state=open&per_page=100" \
       --paginate --jq '.[] | select(.pull_request == null) | {number, labels: [.labels[].name]}')" \
       || needs_human work_item_list_failed
-    blocked="$("$JQ_BIN" -r --arg label "$LOOP_LABEL_BLOCKED" 'select(.labels | index($label)) | .number' <<<"$snapshot")" \
+    blocked="$(loop_jq -r --arg label "$LOOP_LABEL_BLOCKED" 'select(.labels | index($label)) | .number' <<<"$snapshot")" \
       || needs_human work_item_list_failed
-    queued="$("$JQ_BIN" -r --arg queued "$LOOP_LABEL_QUEUED" --arg running "$LOOP_LABEL_RUNNING" \
+    queued="$(loop_jq -r --arg queued "$LOOP_LABEL_QUEUED" --arg running "$LOOP_LABEL_RUNNING" \
       'select(.labels | index($queued) or index($running)) | .number' <<<"$snapshot")" \
       || needs_human work_item_list_failed
     running=""
@@ -179,7 +191,7 @@ read_occupied_items() {
   if [ "$active_count" -gt 0 ]; then
     number="$active_numbers"
     payload="$(loop_item_payload "$number")" || payload='{}'
-    occupied="$("$JQ_BIN" -c --argjson issue "$number" '
+    occupied="$(loop_jq -c --argjson issue "$number" '
       if type == "object" and .version == 1 and (.decision | type == "object") then
         [{issue:$issue, kind:.kind, spec_slug:.decision.spec_slug,
           paths:(if .kind == "ticket" or .kind == "spec" then .decision.paths else [] end)}]
@@ -196,7 +208,7 @@ list_work_items() {
 work_item_numbers() {
   local key="$1"
   list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
-    "$JQ_BIN" -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
+    loop_jq -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
       select(.state == "open" or any(.labels[]; .name == $done))
       | select((.body // "" | split("\n") | index($key_line)) != null)
       | .number'
@@ -206,7 +218,7 @@ assignment_markers() {
   local number="$1" kind="$2" key="$3"
   loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
     --paginate --jq '.[]' |
-    "$JQ_BIN" -r --arg author "$LOOP_TRUSTED_AUTHOR" --arg marker "$LOOP_ITEM_MARKER" --arg kind "$kind" --arg key "$key" '
+    loop_jq -r --arg author "$LOOP_TRUSTED_AUTHOR" --arg marker "$LOOP_ITEM_MARKER" --arg kind "$kind" --arg key "$key" '
       select(.user.login == $author)
       | (.body // "" | split("\n")[]) as $line
       | $line | capture("^<!-- " + $marker + ":(?<encoded>[A-Za-z0-9+/=]+) -->$")
@@ -224,7 +236,7 @@ assignment_visible() {
       body_marker="$marker" ;;
   esac
   visible="$(list_work_items "${filters[@]}" |
-    "$JQ_BIN" -r --argjson number "$number" --arg marker "$body_marker" '
+    loop_jq -r --argjson number "$number" --arg marker "$body_marker" '
       select(.number == $number)
       | select(any(.labels[]; .name as $label | $ARGS.positional | index($label) != null))
       | select($marker == "" or ((.body // "" | split("\n") | index($marker)) != null))
@@ -265,7 +277,7 @@ enqueue() {
     # A failed label write can leave only the comment. Read the issue directly
     # because the filtered queue list can also miss a successful write.
     requeue="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$target" |
-      "$JQ_BIN" -r '.state == "open" and all(.labels[]; .name as $label | $ARGS.positional | index($label) == null)' \
+      loop_jq -r '.state == "open" and all(.labels[]; .name as $label | $ARGS.positional | index($label) == null)' \
         --args "${WORK_ITEM_LABELS[@]}" "$LOOP_LABEL_NEEDS_HUMAN")" || needs_human work_item_state_lookup_failed "$kind" "$target"
     if [ "$requeue" != true ]; then
       result "{\"status\":\"no_action\",\"reason\":\"work_item_already_assigned\",\"issue\":$target}"
@@ -274,7 +286,7 @@ enqueue() {
     fi
     marker="${markers%%$'\n'*}"
   else
-    payload="$("$JQ_BIN" -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
+    payload="$(loop_jq -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
       --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
     marker="$(loop_encode_marker "$payload")"
     body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
@@ -295,11 +307,11 @@ enqueue() {
     wait_for_work_item "$kind" "$target" "$key" "$marker"
     enqueued=true
   fi
-  result "$("$JQ_BIN" -cn --arg key "$key" --arg kind "$kind" --arg target "$target" \
+  result "$(loop_jq -cn --arg key "$key" --arg kind "$kind" --arg target "$target" \
     '{status:"enqueued", kind:$kind, key:$key, issue:$target}')"
   summary "### JDSnack loop dispatcher" "" "- Enqueued \`$key\` ($kind)"
   if [ -n "$target" ]; then
-    summary "- Work item issue: #$target"
+    summary "- Work item issue: [#$target](${GITHUB_SERVER_URL:-https://github.com}/$(loop_repo)/issues/$target)"
   fi
 }
 
@@ -324,7 +336,7 @@ dispatch_next() {
     repair_issue="$candidate"
     repair_branch="$candidate_branch"
     break
-  done < <(printf '%s' "$open_repair_issues" | "$JQ_BIN" -r \
+  done < <(printf '%s' "$open_repair_issues" | loop_jq -r \
     --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
     --arg needs_human "$LOOP_LABEL_NEEDS_HUMAN" '
     .[] | select(.title | test("^리뷰 반려: codex/[A-Za-z0-9._/-]+$"))
@@ -333,7 +345,7 @@ dispatch_next() {
         | [.number, (.title | sub("^리뷰 반려: "; ""))] | @tsv')
 
   if [ -n "$repair_issue" ]; then
-    decision="$("$JQ_BIN" -cn --arg issue "$repair_issue" --arg branch "$repair_branch" --arg event "$EVENT_KEY" \
+    decision="$(loop_jq -cn --arg issue "$repair_issue" --arg branch "$repair_branch" --arg event "$EVENT_KEY" \
       '{status:"dispatch_repair", reason:"review_rejected", event:"dispatcher", event_key:$event, issue_number:$issue, branch:$branch}')"
     if [ "$active_count" -gt 0 ]; then
       exclusive_work "$repair_issue"
@@ -354,14 +366,14 @@ dispatch_next() {
     fi
     bug_issue="$candidate"
     break
-  done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" '
+  done < <(printf '%s' "$open_auto_issues" | loop_jq -r --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" '
     .[] | select((.labels | index($done) | not) and (.labels | index($failed) | not))
         | select((.title + "\n" + .body) | test("\\[Bug\\]|type: ?bug"))
         | .number')
 
   if [ -n "$bug_issue" ]; then
-    bug_title="$(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r --argjson n "$bug_issue" '.[] | select(.number == $n) | .title')"
-    decision="$("$JQ_BIN" -cn --arg issue "$bug_issue" --arg title "$bug_title" --arg event "$EVENT_KEY" \
+    bug_title="$(printf '%s' "$open_auto_issues" | loop_jq -r --argjson n "$bug_issue" '.[] | select(.number == $n) | .title')"
+    decision="$(loop_jq -cn --arg issue "$bug_issue" --arg title "$bug_title" --arg event "$EVENT_KEY" \
       '{status:"dispatch_issue", reason:"trusted_bug_issue", event:"dispatcher", event_key:$event, issue_number:$issue, issue_title:$title}')"
     if [ "$active_count" -gt 0 ]; then
       exclusive_work "$bug_issue"
@@ -375,8 +387,8 @@ dispatch_next() {
   #    deterministic engine choose between the active Spec and the queue.
   while IFS=$'\t' read -r number title; do
     [ -n "$number" ] || continue
-    "$PYTHON_BIN" "$ENGINE" ingest-issue --repo "$REPO" --issue-number "$number" --issue-title "$title" >/dev/null
-  done < <(printf '%s' "$open_auto_issues" | "$JQ_BIN" -r '
+    dispatcher_python ingest-issue --repo "$REPO" --issue-number "$number" --issue-title "$title" >/dev/null
+  done < <(printf '%s' "$open_auto_issues" | loop_jq -r '
     .[] | select((.title + "\n" + .body) | test("\\[Feat(ure)?\\]|type: ?feature"))
         | [.number, (.title | gsub("[\\t\\r\\n]"; " "))] | @tsv')
 
@@ -397,7 +409,7 @@ merged_ticket_pull() {
   repo="$(loop_repo)"
   owner="${repo%%/*}"
   pulls="$(loop_gh api "repos/$repo/pulls?state=closed&base=main&head=$owner:$branch&per_page=100" --paginate)" || return 1
-  "$JQ_BIN" -cs --arg repo "$repo" --arg branch "$branch" '
+  loop_jq -cs --arg repo "$repo" --arg branch "$branch" '
     first(.[][] | select(.merged_at != null and .head.ref == $branch and .head.repo.full_name == $repo
       and .base.ref == "main" and .base.repo.full_name == $repo)
       | {pull: .number, merge_sha: .merge_commit_sha}) // empty' <<<"$pulls"
@@ -405,19 +417,19 @@ merged_ticket_pull() {
 
 reconcile_merged_ticket() {
   local slug="$1" ticket="$2" merge="$3" pull branch key plan status reason unchecked existing_items labels open_pull
-  pull="$("$JQ_BIN" -er '.pull | select(type == "number" and . > 0 and . == floor)' <<<"$merge")" ||
+  pull="$(loop_jq -er '.pull | select(type == "number" and . > 0 and . == floor)' <<<"$merge")" ||
     needs_human ticket_merge_metadata_invalid
-  "$JQ_BIN" -e '.merge_sha | strings | test("^[0-9a-f]{40}$")' <<<"$merge" >/dev/null ||
+  loop_jq -e '.merge_sha | strings | test("^[0-9a-f]{40}$")' <<<"$merge" >/dev/null ||
     needs_human ticket_merge_metadata_invalid
-  plan="$("$PYTHON_BIN" "$ENGINE" reconcile-ticket --repo "$REPO" --spec-slug "$slug" --ticket-id "$ticket" \
+  plan="$(dispatcher_python reconcile-ticket --repo "$REPO" --spec-slug "$slug" --ticket-id "$ticket" \
     --occupied "$occupied")" || needs_human ticket_plan_reconciliation_failed
-  plan="$("$JQ_BIN" -c --argjson merge "$merge" '. + $merge' <<<"$plan")"
-  status="$("$JQ_BIN" -r '.status' <<<"$plan")"
+  plan="$(loop_jq -c --argjson merge "$merge" '. + $merge' <<<"$plan")"
+  status="$(loop_jq -r '.status' <<<"$plan")"
   case "$status" in
     needs_human)
       result "$plan"
-      reason="$("$JQ_BIN" -r '.reason' <<<"$plan")"
-      unchecked="$("$JQ_BIN" -r '(.unchecked // []) | join(", ")' <<<"$plan")"
+      reason="$(loop_jq -r '.reason' <<<"$plan")"
+      unchecked="$(loop_jq -r '(.unchecked // []) | join(", ")' <<<"$plan")"
       summary "### JDSnack loop dispatcher: needs human" "" "- Merged ticket: `$slug $ticket` (PR #$pull)" \
         "- Reason: `$reason`"
       if [ -n "$unchecked" ]; then summary "- Unchecked acceptance criteria: $unchecked"; fi
@@ -438,7 +450,7 @@ reconcile_merged_ticket() {
   open_pull="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%%/*}:$branch&per_page=1" \
     --jq '.[0].number // empty')" || needs_human ticket_plan_pull_lookup_failed
   if [ -n "$open_pull" ]; then
-    no_action "$("$JQ_BIN" -cn --argjson pull "$open_pull" '{status:"no_action", reason:"ticket_plan_pull_in_progress", pull:$pull}')"
+    no_action "$(loop_jq -cn --argjson pull "$open_pull" '{status:"no_action", reason:"ticket_plan_pull_in_progress", pull:$pull}')"
     return 1
   fi
   existing_items="$(work_item_numbers "$key")" || needs_human ticket_work_item_lookup_failed
@@ -462,12 +474,12 @@ dispatch_feature() {
   local reconciliation
   local excluded=()
   while :; do
-    if ! decision="$("$PYTHON_BIN" "$ENGINE" decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" --slots "$SLOTS" --occupied "$occupied" --check-ticket-merges "${excluded[@]}" "$@")"; then
+    if ! decision="$(dispatcher_python decide --repo "$REPO" --event "$EVENT" --event-key "$EVENT_KEY" --slots "$SLOTS" --occupied "$occupied" --check-ticket-merges "${excluded[@]}" "$@")"; then
       printf '%s\n' "$decision"
       needs_human loop_decision_failed
     fi
-    decision="$(printf '%s' "$decision" | "$JQ_BIN" -c .)"
-    status="$(printf '%s' "$decision" | "$JQ_BIN" -r '.status // "needs_human"')"
+    decision="$(printf '%s' "$decision" | loop_jq -c .)"
+    status="$(printf '%s' "$decision" | loop_jq -r '.status // "needs_human"')"
     case "$status" in
       no_action|idle)
         no_action "$decision"
@@ -475,7 +487,7 @@ dispatch_feature() {
         ;;
       needs_human)
         result "$decision"
-        reason="$(printf '%s' "$decision" | "$JQ_BIN" -r '.reason // "unknown"')"
+        reason="$(printf '%s' "$decision" | loop_jq -r '.reason // "unknown"')"
         if [ "$reason" = "no_candidate_start_condition_satisfied" ]; then
           printf '%s\n' '::notice title=JDSnack product decision required::No candidate start condition is satisfied. Work is stopped until an approved product signal arrives.'
           summary "### JDSnack loop dispatcher: product decision required" "" "- Reason: \`$reason\`"
@@ -485,8 +497,8 @@ dispatch_feature() {
         return 20
         ;;
       dispatch_codex|check_ticket_merge)
-        slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.spec_slug')"
-        ticket="$(printf '%s' "$decision" | "$JQ_BIN" -r '.ticket_id')"
+        slug="$(printf '%s' "$decision" | loop_jq -r '.spec_slug')"
+        ticket="$(printf '%s' "$decision" | loop_jq -r '.ticket_id')"
         [[ "$slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$ticket" =~ ^T[0-9]+$ ]] || needs_human ticket_branch_invalid
         merged_pull="$(merged_ticket_pull "codex/${slug}-${ticket}")" || needs_human ticket_merge_lookup_failed
         if [ -n "$merged_pull" ]; then
@@ -521,8 +533,8 @@ dispatch_feature() {
         enqueue "" ticket "ticket:${slug}:${ticket}" "[Loop] ${slug} ${ticket} 구현" "$decision"
         ;;
       promote_spec)
-        slug="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.slug')"
-        candidate_id="$(printf '%s' "$decision" | "$JQ_BIN" -r '.candidate.id')"
+        slug="$(printf '%s' "$decision" | loop_jq -r '.candidate.slug')"
+        candidate_id="$(printf '%s' "$decision" | loop_jq -r '.candidate.id')"
         key="spec:$candidate_id"
         if branch_exists "automation/spec-${slug}-"; then
           result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
@@ -534,7 +546,7 @@ dispatch_feature() {
           return 0
         fi
         promotion_items="$(list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
-          "$JQ_BIN" -r 'select(.state == "open" and ((.body // "" | split("\n") | index("- 종류: `spec`")) != null)) | .number')" \
+          loop_jq -r 'select(.state == "open" and ((.body // "" | split("\n") | index("- 종류: `spec`")) != null)) | .number')" \
           || needs_human spec_work_item_lookup_failed
         promotion_refs="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/automation/spec-" --jq '.[].ref')" \
           || needs_human spec_promotion_ref_lookup_failed
