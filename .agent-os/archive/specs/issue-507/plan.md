@@ -2,7 +2,7 @@
 
 - 구현 상태: `completed`
 
-마지막 수정일은 2026-12-20입니다. [완료 정의](../../standards/definition-of-done.md)를 적용하며 검증 결과는 [추적성](traceability.md)에 남깁니다. 단일 Feature 안에서 다음 수직 티켓을 순서대로 구현합니다.
+마지막 수정일은 2026-12-20입니다. [완료 정의](../../../standards/definition-of-done.md)를 적용하며 검증 결과는 [추적성](traceability.md)에 남깁니다. 단일 Feature 안에서 다음 수직 티켓을 순서대로 구현합니다.
 
 ### T1. Workflow CI 실행 근거를 현재 head 리뷰에 전달
 
