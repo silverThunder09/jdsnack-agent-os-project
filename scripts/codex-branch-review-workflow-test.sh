@@ -354,7 +354,7 @@ if grep -Fq -- 'PATH|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TEMP' "$ROOT_DIR/script
 fi
 jq -e '
     .version == 1
-    and .primaryReviewer == "codex"
+    and .primaryReviewer == "claude"
     and .dryRun == false
     and .riskScore.weights.security == 30
     and .riskScore.weights.apiDbEnvironment == 20

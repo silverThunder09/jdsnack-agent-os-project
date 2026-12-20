@@ -259,3 +259,9 @@
 - 결정: 디스패처를 Windows self-hosted 러너로 이동하고 PR Router 통합과 main 중복 검사 제거를 후속 티켓으로 수행합니다.
 - 상태: `accepted` (2026-12-20 Issue #582 T1)
 - 상세: [adr-039-ci-hosted-runner-minutes](../adr/adr-039-ci-hosted-runner-minutes.md)
+
+## ADR-040 PR 리뷰 Claude 우선
+
+- 결정: `primaryReviewer`를 `claude`로 바꾸고, Claude가 쓸 수 없을 때의 Codex 대행 리뷰는 `gpt-6.2-sol` high로 실행합니다.
+- 상태: `accepted` (2026-12-21 Issue #608)
+- 상세: [adr-040-claude-primary-review](../adr/adr-040-claude-primary-review.md)

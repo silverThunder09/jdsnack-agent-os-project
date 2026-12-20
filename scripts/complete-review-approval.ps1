@@ -193,7 +193,7 @@ function Assert-FixedApprovalPolicy {
     } finally {
         $sha256.Dispose()
     }
-    $expectedPolicyDigest = '432fd66452e680a12dc84cced3f0a53cf0aeb4ee724dac4f7cd86d3da67ee9e8'
+    $expectedPolicyDigest = '2334a0b1b7207af06424b54020115e84d110b9ac64da40a4cb05a8633757ae48'
     if ($policyDigest -ne $expectedPolicyDigest) {
         Stop-NeedsHuman 'Review policy risk scoring and routing do not match the trusted fixed policy digest.'
     }
