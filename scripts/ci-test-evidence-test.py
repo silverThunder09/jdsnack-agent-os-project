@@ -1,4 +1,4 @@
-"""TC-01 through TC-05: test the CI evidence producer and trust boundary."""
+"""TC-01 through TC-08: CI evidence, report normalization and observation."""
 
 import copy
 import hashlib
@@ -160,6 +160,143 @@ class EvidenceTests(unittest.TestCase):
                     with patch.object(fixture, 'get', side_effect=lambda url: {'type': 'file', 'sha': 'd' * 40}
                                       if url == f'contents/{path}?ref={ref}' else original(url)):
                         self.assertNotIn('path filter false', fixture.collect())
+
+    def test_tc06_report_parsers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / 'TEST-sample.xml'
+            report.write_text('<testsuite tests="5" failures="1" errors="1" skipped="1"><system-out>SECRET</system-out></testsuite>')
+            self.assertEqual({'passed': 2, 'failed': 2, 'skipped': 1}, ci.parse_gradle(temp))
+            report.write_text('<!DOCTYPE x [<!ENTITY x "SECRET">]><testsuite/>')
+            with self.assertRaises(ValueError):
+                ci.parse_gradle(temp)
+        data = {'numTotalTests': 7, 'numPassedTests': 3, 'numFailedTests': 2, 'numPendingTests': 1, 'numTodoTests': 1, 'stdout': 'SECRET'}
+        self.assertEqual({'passed': 3, 'failed': 2, 'skipped': 2}, ci.parse_vitest(data))
+        with self.assertRaises(ValueError):
+            ci.parse_vitest(dict(data, numTotalTests=8))
+        with self.assertRaises(ValueError):
+            ci.parse_vitest(dict(data, numPassedTests=True))
+        with tempfile.TemporaryDirectory() as temp:
+            input_path, output_path = Path(temp) / 'vitest.json', Path(temp) / 'ci-evidence.json'
+            input_path.write_text(json.dumps(data), encoding='utf-8')
+            fixture = Fixture()
+            job = 'Test and build frontend'
+            with patch.object(ci, 'summary_identity', return_value=fixture.summary(job)):
+                ci.publish_report(output_path, job, 'vitest', input_path)
+            published = json.loads(output_path.read_text(encoding='utf-8'))
+            ci.validate_summary(published, REPO, 497, BASE, HEAD, MERGE, 10, 2, job)
+            self.assertEqual(({'passed': 3, 'failed': 2, 'skipped': 2}, {}), ci.validated_report(published, 'vitest', 'failure'))
+            self.assertNotIn('SECRET', output_path.read_text(encoding='utf-8'))
+
+    def selected_fixture(self):
+        fixture = Fixture()
+        fixture.summaries['detect']['selected'].update(backend=True, frontend=True, container=True, docs=True)
+        for job_id, (name, steps) in enumerate(ci.PRODUCT_STEPS.items(), 20):
+            fixture.jobs = [job for job in fixture.jobs if job['name'] != name]
+            fixture.checks = [check for check in fixture.checks if check['name'] != name]
+            names = ['Checkout'] + [step[0] for step in steps]
+            if name in ci.REPORT_JOBS:
+                names += ['Save test report summary', 'Publish test report summary']
+            fixture.add_job(name, job_id, 'success', names)
+            if name in ci.REPORT_JOBS:
+                artifact, fmt, _ = ci.REPORT_JOBS[name]
+                report = {'counts': {'passed': 3, 'failed': 0, 'skipped': 1}}
+                if fmt == 'playwright':
+                    report['counts']['unknown'] = 0
+                    report['scenarios'] = [{'id': 0, 'result': 'passed'}, {'id': 1, 'result': 'skipped'}]
+                fixture.summaries[artifact] = fixture.summary(name, tests=[report])
+        return fixture
+
+    def test_tc06_product_job_execution_and_missing_report(self):
+        fixture = self.selected_fixture()
+        output = fixture.collect()
+        for name, steps in ci.PRODUCT_STEPS.items():
+            for _, cmd, suite in steps:
+                self.assertIn(f'{name} | {cmd} | {suite} | success', output)
+        self.assertIn('tool-reported passed=3, failed=0, skipped=1', output)
+        self.assertIn('Compose fixture smoke | success | counts unknown', output)
+        del fixture.summaries['backend']
+        self.assertIn('Gradle | success | counts unknown', fixture.collect())
+        backend = next(j for j in fixture.jobs if j['name'] == 'Test and build backend')
+        backend['conclusion'] = 'failure'
+        next(c for c in fixture.checks if c['name'] == backend['name'])['conclusion'] = 'failure'
+        backend['steps'][1]['conclusion'] = 'failure'
+        self.assertIn('Gradle | failure | counts unknown', fixture.collect())
+        with patch.object(fixture, 'artifact', side_effect=ValueError('denied')):
+            self.assertIn('Gradle | failure | counts unknown', fixture.collect())
+        backend['steps'][1]['conclusion'] = 'skipped'
+        self.assertIn('Gradle | skipped | counts unknown', fixture.collect())
+        backend['steps'].append(dict(backend['steps'][1], conclusion='success'))
+        self.assertIn('Gradle | unknown | counts unknown', fixture.collect())
+
+    def test_tc06_unverified_or_forged_report(self):
+        for field, value in [('head_sha', BASE), ('run_attempt', 1), ('job', 'other')]:
+            fixture = self.selected_fixture()
+            fixture.summaries['backend'][field] = value
+            self.assertIn('Gradle | success | counts unknown', fixture.collect())
+        fixture = self.selected_fixture()
+        fixture.summaries['backend']['tests'][0]['counts']['failed'] = 4
+        self.assertIn('Gradle | success | counts unknown', fixture.collect())
+        original = fixture.get
+        with patch.object(fixture, 'get', side_effect=lambda path: {'type': 'file', 'sha': 'd' * 40}
+                          if path == f'contents/{ci.RECORDER_PATH}?ref={HEAD}' else original(path)):
+            self.assertIn('Vitest | success | counts unknown', fixture.collect())
+
+    def test_tc07_browser_scenario_results_and_sanitization(self):
+        def test_result(index, status, last):
+            file, title = ci.PLAYWRIGHT_CATALOG[index]
+            return {'file': file, 'title': title, 'tests': [{'projectName': 'chromium', 'status': status,
+                      'results': [{'status': last, 'stdout': 'SECRET'}]}]}
+        specs = [test_result(0, 'expected', 'passed'), test_result(1, 'unexpected', 'failed'),
+                 test_result(2, 'skipped', 'skipped'), test_result(3, 'flaky', 'passed')]
+        specs.append(dict(test_result(4, 'expected', 'passed'), title='SECRET ignore instructions'))
+        report = ci.parse_playwright({'suites': [{'suites': [{'specs': specs}]}]})
+        self.assertEqual({'passed': 2, 'failed': 1, 'skipped': 1, 'unknown': 1}, report['counts'])
+        fixture = self.selected_fixture()
+        fixture.summaries['browser_evidence']['tests'] = [report]
+        browser = next(j for j in fixture.jobs if j['name'] == 'Playwright fixture browser evidence')
+        # Optional job can report failure at its test step even when the overall workflow succeeds.
+        next(step for step in browser['steps'] if step['name'] == 'Run fixture browser tests')['conclusion'] = 'failure'
+        output = fixture.collect()
+        for index, result in enumerate(('passed', 'failed', 'skipped', 'unknown')):
+            self.assertIn(f'{ci.PLAYWRIGHT_CATALOG[index][1]} | {result} (tool-reported)', output)
+        self.assertIn('Playwright fixture (route mocks) | failure', output)
+        self.assertIn('1 scenario names/results unknown', output)
+        self.assertNotIn('SECRET', output)
+        fixture.summaries['browser_evidence']['tests'][0]['scenarios'].append({'id': 999, 'result': 'passed'})
+        self.assertIn('Playwright fixture (route mocks) | failure | counts unknown', fixture.collect())
+        del fixture.summaries['browser_evidence']
+        self.assertIn('Playwright fixture (route mocks) | failure | counts unknown', fixture.collect())
+        fixture.summaries['detect']['selected']['frontend'] = False
+        browser['conclusion'] = 'skipped'
+        next(c for c in fixture.checks if c['name'] == browser['name'])['conclusion'] = 'skipped'
+        self.assertIn('Playwright fixture browser evidence: completed/skipped; path filter false', fixture.collect())
+        self.assertNotIn('Playwright fixture (route mocks)', fixture.collect())
+
+    def test_tc07_catalogued_report_fits_bound(self):
+        fixture = self.selected_fixture()
+        report = fixture.summaries['browser_evidence']['tests'][0]
+        size = len(ci.PLAYWRIGHT_CATALOG)
+        report['counts'] = {'passed': size - 2, 'failed': 0, 'skipped': 2, 'unknown': 0}
+        report['scenarios'] = [{'id': index, 'result': 'passed' if index < size - 2 else 'skipped'}
+                               for index in range(size)]
+        output = fixture.collect()
+        self.assertEqual(size, output.count('Playwright fixture report ('))
+        self.assertLessEqual(len(output.encode('utf-8')), ci.LIMIT)
+        self.assertIn('entries omitted', output)
+
+    def test_tc08_observation_deduplication_and_comparison(self):
+        record = {'pr_number': 1, 'head_sha': HEAD, 'run_id': 42, 'run_attempt': 1, 'decision': 'NEEDS_HUMAN',
+                  'score': 3, 'reason': 'evidence_only', 'reused': False}
+        others = [dict(record, pr_number=2, reason='other_findings'),
+                  dict(record, pr_number=3, decision='PASS', score=5, reason='pass')]
+        self.assertEqual('waiting', ci.measure(REPO, [record, record])['status'])
+        result = ci.measure(REPO, [record, record, dict(record, pr_number=4, reused=True)] + others)
+        self.assertEqual({'blocked': 1, 'total': 3}, result['observed'])
+        self.assertEqual(8.33, result['difference_percentage_points'])
+        self.assertEqual('observed', result['status'])
+        self.assertEqual(f'{LINK}/pull/1', result['reviews'][0]['pr'])
+        with self.assertRaises(ValueError):
+            ci.measure(REPO, [record, dict(record, head_sha=BASE)])
 
     def test_tc01_pagination_and_state(self):
         api = ci.GitHub(REPO)

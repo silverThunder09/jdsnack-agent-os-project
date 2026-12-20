@@ -20,6 +20,8 @@
 
 PR Router는 통합 job에서 경로 선택(`ci-evidence-detect-{attempt}`) JSON artifact를 게시합니다. Workflow CI 하위 스위트는 별도 GitHub-hosted matrix job에서 직접 실행하며, aggregate `Workflow CI`는 정적 계약 검사와 모든 선택 스위트 성공을 요구합니다. 리뷰 수집기는 trusted Router의 blob SHA와 base/head/merge를 대조하고 동일 run의 최신 시도와 GitHub check/job/실행 step이 모두 일치한 스위트 결과만 채택합니다. PR이 작성한 스위트 artifact는 실행 근거로 허용하지 않습니다. 경로 선택은 기록기 blob과 통합 job의 경로 감지·출력 검증·PR 계약·기록·게시 step을 확인하며 사유 미확인 skip을 구별합니다. 이전 분리 job은 고정된 기존 trusted blob 쌍이 모든 ref에서 일치할 때 기존 계약으로 해석합니다. 누락 스위트 수는 검증된 `workflow=true`인 run에서만 집계하며 Checkout·실행 step 검증을 통해 실행 근거가 확인되지 않은 스위트를 포함합니다.
 
+선택된 backend·PostgreSQL·frontend·container·Compose smoke·docs job은 GitHub 실행 step별 명령과 결과를 리뷰에 전달합니다. Gradle/Vitest/Playwright의 정규화 집계 artifact는 원본 로그 없이 게시하며 검증된 명령의 도구 보고값으로 연결합니다. `Playwright fixture browser evidence`는 frontend 변경에서 GitHub-hosted Chromium route mock 검증을 실행합니다. Gate가 완료를 기다리지만 기존 필수 실패 조건에는 추가하지 않습니다. fixture 결과와 `real_url_e2e`는 구별합니다. Playwright 시나리오를 추가하거나 제목을 바꾼 경우 trusted 수집기 카탈로그 갱신 전까지 새 보고 이름은 확인 불가로 표시됩니다.
+
 ## 권장 트리거
 
 - PR 생성 또는 갱신

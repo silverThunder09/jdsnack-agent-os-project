@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
@@ -19,6 +20,7 @@ JOB_FILTERS = {
     'Test and build backend': 'backend',
     'Verify Flyway migrations on PostgreSQL': 'backend',
     'Test and build frontend': 'frontend',
+    'Playwright fixture browser evidence': 'frontend',
     'Build backend container': 'container',
     'Run compose smoke test': 'container',
     'Validate Agent OS docs': 'docs',
@@ -51,6 +53,89 @@ SUITES.update({name: f'./scripts/{name}.sh' for name in (
 )})
 SUITES['ci-test-evidence-test'] = 'python3 scripts/ci-test-evidence-test.py'
 WORKFLOW_COMMAND = 'bash scripts/workflow-ci-test.sh --contracts-only'
+PRODUCT_STEPS = {
+    'Test and build backend': [('Test', 'backend: gradle test', 'Gradle'), ('Build boot jar', 'backend: gradle bootJar', 'bootJar')],
+    'Verify Flyway migrations on PostgreSQL': [('Run Flyway migration integration test', 'backend: gradle test --tests com.jdsnack.schema.PostgresMigrationTest', 'PostgreSQL migration')],
+    'Test and build frontend': [('Lint', 'frontend: npm run lint', 'ESLint'), ('Test', 'frontend: npm run test -- --reporter=json --outputFile="$RUNNER_TEMP/vitest.json"', 'Vitest'), ('Build', 'frontend: npm run build', 'frontend build')],
+    'Playwright fixture browser evidence': [
+        ('Install dependencies', 'frontend: npm ci', 'browser dependencies'),
+        ('Install Chromium', 'frontend: npx playwright install --with-deps chromium', 'Chromium setup'),
+        ('Run fixture browser tests', 'frontend: npm run test:e2e -- --reporter=json', 'Playwright fixture (route mocks)'),
+    ],
+    'Build backend container': [('Check health endpoint', 'curl -fsS http://localhost:8080/api/health + health JSON assertions', 'container health')],
+    'Run compose smoke test': [('Run smoke test', 'bash ./scripts/smoke-test.sh', 'Compose fixture smoke')],
+    'Validate Agent OS docs': [('Run docs harness', 'bash scripts/docs-harness.sh', 'docs harness')],
+}
+REPORT_JOBS = {
+    'Test and build backend': ('backend', 'gradle', 'Test'),
+    'Verify Flyway migrations on PostgreSQL': ('postgres_schema', 'gradle', 'Run Flyway migration integration test'),
+    'Test and build frontend': ('frontend', 'vitest', 'Test'),
+    'Playwright fixture browser evidence': ('browser_evidence', 'playwright', 'Run fixture browser tests'),
+}
+REPORT_LIMIT = 32 * 1024 * 1024
+COUNT_LIMIT = 1000000
+# Exact titles from the trusted browser suite; never relay arbitrary PR report text.
+PLAYWRIGHT_CATALOG = (
+    ('admin-ai-usage.spec.ts', '관리자는 메뉴로 AI 비용 대시보드에 들어간다'),
+    ('admin-ai-usage.spec.ts', 'TC-02 관리자 화면에서 로그아웃하면 공개 홈과 루트 주소로 돌아간다'),
+    ('admin-ai-usage.spec.ts', 'TC-10·11·12·14 W10 1280px 기간·검색·키보드·본문 스크롤'),
+    ('admin-ai-usage.spec.ts', 'TC-10·11·12·14 W10 390px 기간·검색·키보드·본문 스크롤'),
+    ('admin-ai-usage.spec.ts', 'TC-10·11·12·14 W10 375px 기간·검색·키보드·본문 스크롤'),
+    ('admin-ai-usage.spec.ts', '일반 사용자는 관리자 메뉴가 없고 주소로 들어오면 권한 없음 안내를 본다'),
+    ('admin-ai-usage.spec.ts', '비로그인 상태로 관리자 주소에 들어오면 로그인 안내만 보인다'),
+    ('agent-inbox.spec.ts', 'TC-12 데스크톱은 목록과 상세를 함께 보여 주고 목록만 스크롤한다'),
+    ('agent-inbox.spec.ts', 'TC-13 탭·검색·정렬·더 보기가 목록 API로 동작한다'),
+    ('agent-inbox.spec.ts', 'TC-14 선택 모드에서 여러 건을 골라 분석함으로 옮긴다'),
+    ('agent-inbox.spec.ts', 'TC-16 이 공고로 분석하기는 분석 입력으로 넘어간다'),
+    ('agent-inbox.spec.ts', 'TC-15 모바일은 목록에서 상세로 넘어가고 연결 관리는 시트로 열린다'),
+    ('agent-inbox.spec.ts', 'TC-18 글자 대비 4.5:1 이상, 버튼 터치 영역 44px 이상'),
+    ('home-and-shell.spec.ts', 'TC-01·03·11 데스크톱 공개 홈의 토큰, 예시, 서버 한도 및 대비'),
+    ('home-and-shell.spec.ts', 'TC-04·11 데스크톱 로그인 포커스 순환, Esc·닫기, OAuth 연결'),
+    ('home-and-shell.spec.ts', 'TC-03·04·10 폰에서 본문만 스크롤하고 로그인은 하단 버튼이 있는 전체 화면으로 열린다'),
+    ('home-and-shell.spec.ts', 'TC-04 390px 폰에서 OAuth 세션 확인 중과 오류를 전체 화면으로 표시한다'),
+    ('home-and-shell.spec.ts', 'TC-02·10 폰 헤더 메뉴와 로그아웃 (USER)'),
+    ('home-and-shell.spec.ts', 'TC-02·10 폰 헤더 메뉴와 로그아웃 (ADMIN)'),
+    ('home-and-shell.spec.ts', 'TC-01·02 공통 포인트 색이 입력·결과, 선택 상태와 포커스에 반영된다'),
+    ('upload-and-jd-preview.spec.ts', '브라우저 탭 제목과 설명에 개발 단계 표기가 없다'),
+    ('upload-and-jd-preview.spec.ts', 'PDF 업로드 + JD 붙여넣기 후 JD 적합도 결과를 확인한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-05·10·11 데스크톱 세 단계의 입력 보존, 키보드 포커스와 대비를 확인한다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-01 TC-02 브라우저 시간대와 무관하게 서울 자정과 서버 한도를 표시한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-10 모바일 390px에서 W3 본문만 스크롤하고 결과까지 진행한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-10 모바일 375px에서 W3 본문만 스크롤하고 결과까지 진행한다'),
+    ('upload-and-jd-preview.spec.ts', '결과·Markdown·인쇄에 누락 키워드를 한 곳에 표시한다 (0건)'),
+    ('upload-and-jd-preview.spec.ts', '결과·Markdown·인쇄에 누락 키워드를 한 곳에 표시한다 (1건)'),
+    ('upload-and-jd-preview.spec.ts', 'TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (이력)'),
+    ('upload-and-jd-preview.spec.ts', 'TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (현재 결과)'),
+    ('upload-and-jd-preview.spec.ts', 'TC-13 경력을 판단할 수 없으면 경고 없이 결과와 인쇄에 상태를 표시한다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-02 TC-04 자동·직접 질문 생성과 답변 피드백의 초과 안내를 제자리에서 표시한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-06·10·11 W4 1280px에서 탭만 스크롤하고 키보드로 이동한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-06·10·11 W4 390px에서 탭만 스크롤하고 키보드로 이동한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-06·10·11 W4 375px에서 탭만 스크롤하고 키보드로 이동한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 인쇄를 사용한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-07·10·11·13 W5 1280×800 문장 수와 관계없이 패널을 고정한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-07·10·11·13 W5 390×844 문장 수와 관계없이 패널을 고정한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-07·10·11·13 W5 375×667 문장 수와 관계없이 패널을 고정한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-07·13 W5 주소를 직접 열면 API 호출 없이 결과 화면으로 안내한다'),
+    ('upload-and-jd-preview.spec.ts', '이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다'),
+    ('upload-and-jd-preview.spec.ts', '이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 분석한다'),
+    ('upload-and-jd-preview.spec.ts', '본문이 짧은 DOCX에서 경고를 표시하고 텍스트로 바꾸면 분석한다'),
+    ('upload-and-jd-preview.spec.ts', '짧은 JD에서는 분석 시작 전 업로드와 매칭 요청을 차단한다'),
+    ('upload-and-jd-preview.spec.ts', '분석 후 모의 면접 목적지에서 질문을 생성한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-08~11·13 예상 질문과 모의 면접 1280×800'),
+    ('upload-and-jd-preview.spec.ts', 'TC-08~11·13 예상 질문과 모의 면접 390×844'),
+    ('upload-and-jd-preview.spec.ts', 'TC-08~11·13 예상 질문과 모의 면접 375×667'),
+    ('upload-and-jd-preview.spec.ts', 'TC-05 공고 응답의 개수 지원 여부(true)와 관계없이 분석으로 이어진다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-05 공고 응답의 개수 지원 여부(false)와 관계없이 분석으로 이어진다'),
+    ('upload-and-jd-preview.spec.ts', 'JD 링크 실패 후 직접 붙여넣기로 복구한다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-06 / TC-09 사람인 모바일 공고의 출처를 표시하고 분석으로 이어간다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-06 / TC-09 잡코리아 모바일 공고의 출처를 표시하고 분석으로 이어간다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-06 / TC-09 잡코리아 앱 공유 공고의 출처를 표시하고 분석으로 이어간다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-06 / TC-09 사람인 단축 링크 공고의 출처를 표시하고 분석으로 이어간다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-04 / TC-05 잘못된 공유 텍스트를 유지하고 공고 본문 붙여넣기로 복구한다'),
+    ('upload-and-jd-preview.spec.ts', 'AC-02 / TC-03 모바일 OCR 초과 뒤 링크와 기존 본문을 유지하고 붙여넣기로 분석한다'),
+    ('upload-and-jd-preview.spec.ts', 'TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스트 이력서를 한 번 제출한다'),
+)
+PLAYWRIGHT_TITLES = {entry: index for index, entry in enumerate(PLAYWRIGHT_CATALOG)}
 ROUTER_PATH = '.github/workflows/pr-ci-router.yml'
 RECORDER_PATH = 'scripts/ci-test-evidence.py'
 # Immutable blobs from the last trusted split-job definition (issue-582 T2).
@@ -66,7 +151,7 @@ KNOWN_JOBS.update(SUITE_JOBS)
 JOB_FILTERS.update({name: 'workflow' for name in SUITE_JOBS})
 STATUSES = {'queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'}
 CONCLUSIONS = {'success', 'failure', 'skipped', 'cancelled', 'neutral', 'timed_out', 'action_required', 'stale', 'startup_failure'}
-DATA_ERRORS = (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile, RuntimeError)
+DATA_ERRORS = (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError, zipfile.BadZipFile, RuntimeError, ET.ParseError)
 
 
 def write_json(path, value):
@@ -76,7 +161,7 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def initialize(path, job):
+def summary_identity(job):
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
     pr = event['pull_request']
     summary = {
@@ -86,11 +171,136 @@ def initialize(path, job):
         'run_id': int(os.environ['GITHUB_RUN_ID']), 'run_attempt': int(os.environ['GITHUB_RUN_ATTEMPT']),
         'job': job, 'conclusion': None, 'skip_reason': None, 'tests': [],
     }
+    return summary
+
+
+def initialize(path, job):
+    summary = summary_identity(job)
     if job in (LEGACY_DETECT_JOB, DETECT_JOB):
         values = {key: os.environ['SELECT_' + key.upper()] for key in set(JOB_FILTERS.values())}
         summary['selected'] = {key: value == 'true' for key, value in values.items() if value in ('true', 'false')}
         summary['conclusion'] = 'success'
     write_json(path, summary)
+
+
+def count(value):
+    if type(value) is not int or not 0 <= value <= COUNT_LIMIT:
+        raise ValueError('invalid report count')
+    return value
+
+
+def report_bytes(path):
+    with Path(path).open('rb') as stream:
+        data = stream.read(REPORT_LIMIT + 1)
+    if len(data) > REPORT_LIMIT:
+        raise ValueError('report too large')
+    return data
+
+
+def parse_gradle(path):
+    reports = sorted(Path(path).glob('TEST-*.xml'))
+    if not reports:
+        raise ValueError('missing Gradle report')
+    totals = Counter(passed=0, failed=0, skipped=0)
+    for report in reports:
+        data = report_bytes(report)
+        if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
+            raise ValueError('unexpected XML declaration')
+        suite = ET.fromstring(data)
+        if suite.tag != 'testsuite':
+            raise ValueError('invalid Gradle report')
+        tests, failures, errors, skipped = (count(int(suite.attrib[key])) for key in ('tests', 'failures', 'errors', 'skipped'))
+        totals.update(passed=count(tests - failures - errors - skipped), failed=failures + errors, skipped=skipped)
+    return dict(totals)
+
+
+def parse_vitest(data):
+    passed, failed = count(data['numPassedTests']), count(data['numFailedTests'])
+    pending, todo = count(data['numPendingTests']), count(data.get('numTodoTests', 0))
+    skipped = count(count(data['numTotalTests']) - passed - failed)
+    # Vitest's pending and todo counters can overlap for a todo with skip state.
+    if not max(pending, todo) <= skipped <= pending + todo:
+        raise ValueError('inconsistent Vitest totals')
+    return {'passed': passed, 'failed': failed, 'skipped': skipped}
+
+
+def parse_playwright(data):
+    scenarios = []
+    totals = Counter(passed=0, failed=0, skipped=0, unknown=0)
+
+    def visit(suite):
+        for spec in suite.get('specs', []):
+            for test in spec['tests']:
+                results = test['results']
+                last = results[-1].get('status') if results else None
+                status = test['status']
+                if status == 'skipped':
+                    result = 'skipped'
+                elif status == 'unexpected':
+                    result = 'failed'
+                elif status == 'expected' and last == 'passed':
+                    result = 'passed'
+                else:
+                    result = 'unknown'
+                totals[result] += 1
+                key = (spec['file'], spec['title'])
+                if key in PLAYWRIGHT_TITLES and test.get('projectName') == 'chromium':
+                    scenarios.append({'id': PLAYWRIGHT_TITLES[key], 'result': result})
+        for child in suite.get('suites', []):
+            visit(child)
+
+    for suite in data['suites']:
+        visit(suite)
+    if not sum(totals.values()):
+        raise ValueError('empty Playwright report')
+    return {'counts': dict(totals), 'scenarios': scenarios}
+
+
+def publish_report(path, job, fmt, source):
+    if REPORT_JOBS[job][1] != fmt:
+        raise ValueError('unexpected report format')
+    if fmt == 'gradle':
+        report = {'counts': parse_gradle(source)}
+    else:
+        data = json.loads(report_bytes(source))
+        report = {'counts': parse_vitest(data)} if fmt == 'vitest' else parse_playwright(data)
+    summary = summary_identity(job)
+    summary['tests'] = [report]
+    write_json(path, summary)
+
+
+def measure(repo, records):
+    """TC-08: summarize operator-classified final model reviews, one per PR."""
+    if not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII):
+        raise ValueError('invalid repository')
+    observations = {}
+    for record in records:
+        if type(record['reused']) is not bool:
+            raise ValueError('invalid reuse flag')
+        if record['reused']:
+            continue
+        pr = number(record['pr_number'])
+        head, decision, score, reason = (record[key] for key in ('head_sha', 'decision', 'score', 'reason'))
+        run, attempt = number(record['run_id']), number(record['run_attempt'])
+        if (not re.fullmatch('[a-f0-9]{40}', head) or decision not in ('PASS', 'COMMENT', 'REQUEST_CHANGES', 'NEEDS_HUMAN')
+                or type(score) is not int or not 0 <= score <= 5
+                or reason not in ('evidence_only', 'other_findings', 'real_url_outside_scope', 'pass', 'other')):
+            raise ValueError('invalid observation')
+        if reason == 'evidence_only' and (decision != 'NEEDS_HUMAN' or score != 3):
+            raise ValueError('evidence-only classification requires 3/5 NEEDS_HUMAN')
+        row = {'pr': f'https://github.com/{repo}/pull/{pr}', 'head_sha': head,
+               'run': f'https://github.com/{repo}/actions/runs/{run}/attempts/{attempt}',
+               'decision': decision, 'score': score, 'reason': reason}
+        if pr in observations and observations[pr] != row:
+            raise ValueError('provide one final model review per PR')
+        observations[pr] = row
+    total = len(observations)
+    reasons = Counter(row['reason'] for row in observations.values())
+    blocked = reasons['evidence_only']
+    return {'baseline': {'blocked': 1, 'total': 4}, 'observed': {'blocked': blocked, 'total': total},
+            'status': 'observed' if total >= 3 else 'waiting', 'reasons': dict(reasons),
+            'difference_percentage_points': round(100 * blocked / total - 25, 2) if total >= 3 else None,
+            'reviews': list(observations.values())}
 
 
 class GitHub:
@@ -155,6 +365,15 @@ def step_success(job, name):
     return len(matching) == 1 and state(matching[0]) == 'completed/success'
 
 
+def step_result(job, name):
+    matching = [step for step in job.get('steps', []) if step.get('name') == name]
+    if len(matching) == 1 and matching[0].get('status') == 'completed':
+        result = matching[0].get('conclusion')
+        if result in ('success', 'failure', 'skipped', 'cancelled'):
+            return result
+    return 'unknown'
+
+
 def valid_run(run, repo, pr, base, head, checkouts):
     associations = run.get('pull_requests', [])
     return (run.get('event') == 'pull_request' and run.get('path') == ROUTER_PATH
@@ -190,6 +409,64 @@ def validate_summary(summary, repo, pr, base, head, checkout, run, attempt, job)
         raise ValueError('artifact identity mismatch')
     if not checkout or summary.get('checkout_sha') != checkout:
         raise ValueError('checkout is not linked to current PR')
+
+
+def validated_report(summary, fmt, result):
+    if len(summary['tests']) != 1:
+        raise ValueError('missing or ambiguous report')
+    report = summary['tests'][0]
+    keys = ('passed', 'failed', 'skipped', 'unknown') if fmt == 'playwright' else ('passed', 'failed', 'skipped')
+    counts = {key: count(report['counts'][key]) for key in keys}
+    if not sum(counts.values()) or (result == 'success' and counts['failed']):
+        raise ValueError('report does not agree with execution')
+    scenarios = {}
+    if fmt == 'playwright':
+        for scenario in report['scenarios']:
+            index = count(scenario['id'])
+            value = scenario['result']
+            if index >= len(PLAYWRIGHT_CATALOG) or index in scenarios or value not in keys:
+                raise ValueError('invalid or duplicate scenario')
+            scenarios[index] = value
+        if any(list(scenarios.values()).count(key) > counts[key] for key in keys):
+            raise ValueError('inconsistent scenario counts')
+    return counts, scenarios
+
+
+def product_evidence(api, repo, pr, base, head, checkout, run_id, attempt, job, trusted_recorder, job_link):
+    name = job['name']
+    priority, details = [], []
+    completed = (job.get('status') == 'completed' and job.get('conclusion') in ('success', 'failure', 'cancelled')
+                 and step_success(job, 'Checkout'))
+    report_job = REPORT_JOBS.get(name)
+    for index, (step, command, suite) in enumerate(PRODUCT_STEPS[name], 1):
+        result = step_result(job, step) if completed else 'unknown'
+        if result == 'failure' and job.get('conclusion') == 'success' and name != 'Playwright fixture browser evidence':
+            result = 'unknown'
+        counts_text = 'counts unknown'
+        if result in ('success', 'failure'):
+            if report_job and step == report_job[2] and trusted_recorder and step_success(job, 'Save test report summary') and step_success(job, 'Publish test report summary'):
+                try:
+                    summary = api.artifact(run_id, report_job[0], attempt, job)
+                    validate_summary(summary, repo, pr, base, head, checkout, run_id, attempt, name)
+                    counts, scenarios = validated_report(summary, report_job[1], result)
+                    counts_text = 'tool-reported ' + ', '.join(f'{key}={value}' for key, value in counts.items())
+                    if report_job[1] == 'playwright':
+                        missing = sum(counts.values()) - len(scenarios)
+                        counts_text += f'; {missing} scenario names/results unknown' if missing else ''
+                        absent = len(PLAYWRIGHT_CATALOG) - len(scenarios)
+                        counts_text += f'; {absent} catalogued scenarios not reported' if absent else ''
+                        for scenario, value in sorted(scenarios.items()):
+                            file, title = PLAYWRIGHT_CATALOG[scenario]
+                            line = f'Playwright fixture report (CI-{job["id"]}-{index}) | {file} | {title} | {value} (tool-reported)'
+                            (details if value == 'passed' else priority).append(line)
+                except DATA_ERRORS:
+                    pass
+            line = f'CI-{job["id"]}-{index}: {name} | {command} | {suite} | {result} | {counts_text} | {job_link}'
+        else:
+            line = f'{name} | {command} | {suite} | {result} | {counts_text}; {job_link}'
+        # The parent citation must survive before its report rows are shown.
+        (details if result == 'success' and not priority else priority).insert(0, line)
+    return priority, details
 
 
 def bounded(lines):
@@ -246,6 +523,7 @@ def collect(api, repo, pr, base, head):
         detect_name = LEGACY_DETECT_JOB
     if not trusted_router:
         priority.append('Workflow CI detailed results unknown: workflow definition is not verified against trusted source.')
+        priority.append('Selected CI command and report details unknown: workflow definition is unverified.')
     counts = Counter(check.get('name') for check in checks.values())
     for check_id, check in checks.items():
         line = f'GitHub check {job_name(check)}: {state(check)}; {link}/commit/{check["head_sha"]}/checks?check_run_id={check_id}'
@@ -260,6 +538,7 @@ def collect(api, repo, pr, base, head):
         if match and check.get('app', {}).get('slug') == 'github-actions':
             run_ids.add(int(match[1]))
     workflow_selections = []
+    workflow_evidence_available = False
     for run_id in sorted(run_ids):
         run_link = f'{link}/actions/runs/{run_id}'
         offsets = (len(priority), len(details), len(successful))
@@ -313,6 +592,13 @@ def collect(api, repo, pr, base, head):
                 (successful if state(job) == 'completed/success' else priority).append(line)
                 if not trusted_router:
                     continue
+                if name in PRODUCT_STEPS:
+                    if job.get('conclusion') == 'skipped' and selection.get(JOB_FILTERS[name]) is False:
+                        continue
+                    product_priority, product_details = product_evidence(
+                        api, repo, pr, base, head, checkout, run_id, attempt, job, trusted_detect, job_link)
+                    priority.extend(product_priority)
+                    details.extend(product_details)
                 if name == 'Workflow CI':
                     test_steps = [step for step in job.get('steps', []) if step.get('name') == 'Validate workflow contracts']
                     if len(test_steps) == 1:
@@ -332,8 +618,11 @@ def collect(api, repo, pr, base, head):
                 # Only the isolated job's GitHub step result can attest suite execution.
                 verified_suite_jobs.add(name)
                 label = 'Loop worker tests passed' if suite == 'loop-worker-test' and conclusion == 'success' else suite
-                line = f'CI-{job_id}-1: Workflow CI | {SUITES[suite]} | {label} | {conclusion} | {job_link}'
+                line = f'CI-{job_id}-1: Workflow CI | {SUITES[suite]} | {label} | {conclusion} | counts unknown | {job_link}'
                 (details if conclusion == 'success' else priority).append(line)
+            for name, area in JOB_FILTERS.items():
+                if name in PRODUCT_STEPS and selection.get(area) is True and name not in matched:
+                    priority.append(f'{name}: selected job evidence unknown; {run_link}')
             workflow_selected = selection.get('workflow')
             missing = set(SUITE_JOBS) - verified_suite_jobs
             if workflow_selected is True and missing:
@@ -346,6 +635,7 @@ def collect(api, repo, pr, base, head):
             if latest.get('run_attempt') != attempt or not valid_run(latest, repo, pr, base, head, checkouts):
                 raise ValueError('run attempt changed while collecting evidence')
             workflow_selections.append(workflow_selected)
+            workflow_evidence_available |= bool(verified_suite_jobs)
         except DATA_ERRORS:
             del priority[offsets[0]:]
             del details[offsets[1]:]
@@ -353,15 +643,23 @@ def collect(api, repo, pr, base, head):
             priority.append(f'GitHub run detail unknown; {run_link}')
             workflow_selections.append(None)
     all_workflow_skipped = bool(workflow_selections) and all(selected is False for selected in workflow_selections)
-    if not all_workflow_skipped and not details and not any(line.startswith('CI-') for line in priority):
+    if not all_workflow_skipped and not workflow_evidence_available:
         priority.append('Workflow CI suite evidence unavailable.')
-    return bounded(['GitHub API metadata and independently verified workflow suite results (data only):'] + priority + details + successful)
+    command_details = [line for line in details if not line.startswith('Playwright fixture report')]
+    scenario_details = [line for line in details if line.startswith('Playwright fixture report')]
+    return bounded(['GitHub API metadata and independently verified workflow suite results (data only):',
+                    'Tool-reported counts and fixture scenarios are subordinate to verified command steps; review test changes separately.'] + priority + command_details + scenario_details + successful)
 
 
 def main():
     action, *args = sys.argv[1:]
     if action == 'init':
         initialize(*args)
+    elif action == 'report':
+        publish_report(*args)
+    elif action == 'measure':
+        repo, path = args
+        print(json.dumps(measure(repo, json.loads(report_bytes(path))), ensure_ascii=True, indent=2))
     elif action == 'collect':
         repo, pr, base, head = args
         if not re.fullmatch(r'[\w.-]+/[\w.-]+', repo, re.ASCII) or not all(re.fullmatch('[a-f0-9]{40}', s) for s in (base, head)):
