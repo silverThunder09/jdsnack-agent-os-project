@@ -13,7 +13,9 @@
 
 ## 기본 전략
 
-현재는 Claude 구독이 비활성화되어 Codex read-only reviewer가 바로 시작됩니다. Claude를 기본으로 선택한 경우 Claude가 unavailable이거나 구조화 결과를 만들지 못하면 같은 Codex reviewer로 전환합니다. 두 번째 리뷰도 실행 불가·형식 오류면 `needs-human`으로 멈춥니다. 각 경우 모두 동일한 5점 루브릭과 결정론 필수 게이트를 적용합니다.
+기본 리뷰어는 Claude입니다([ADR-040](../adr/adr-040-claude-primary-review.md)). Claude가 unavailable이거나 구조화 결과를 만들지 못하면 같은 근거로 Codex read-only reviewer가 대신 리뷰합니다. 두 번째 리뷰도 실행 불가·형식 오류면 `needs-human`으로 멈춥니다. 두 리뷰어 모두 [code-reviewer.md](../../.claude/agents/code-reviewer.md)의 루브릭·심각도와 [pr-review-gate.md](pr-review-gate.md)의 리뷰 결정 절을 프롬프트로 받아 같은 기준과 결정론 필수 게이트를 적용합니다([ADR-041](../adr/adr-041-review-rules-from-documents.md)).
+
+PR에 `needs-human` 라벨이 붙어 있으면 리뷰가 다시 PASS여도 approval job이 Squash auto-merge를 켜지 않고, 이미 켜진 자동 머지는 끕니다. 라벨을 떼야 다음 PASS 리뷰가 자동 머지를 큐에 넣습니다.
 
 위험도 점수와 라벨은 `scripts/review-policy.json` 및 [review-routing.md](review-routing.md)를 정본으로 사용합니다. 위험도는 병합 조건이 아닙니다.
 

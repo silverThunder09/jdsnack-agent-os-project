@@ -79,6 +79,10 @@ if ($null -eq $functionAst) {
 }
 . ([scriptblock]::Create($functionAst.Extent.Text))
 $reviewFunctionNames = @(
+    'Get-ReviewRubricTokens'
+    'Get-MarkdownSection'
+    'Get-ReviewRules'
+    'Get-ReviewSpecPaths'
     'Resolve-ToolPath'
     'Invoke-Tool'
     'Read-ToolOutput'
@@ -246,9 +250,74 @@ if ($codexSchema.type -ne 'object' -or
     $codexSchema.properties.decision.enum -notcontains 'NEEDS_HUMAN' -or
     $codexSchema.properties.findings.items.properties.severity.enum -notcontains 'P1' -or
     @($codexSchema.properties.review_summary.required).Count -ne 7 -or
-    $codexSchema.properties.review_summary.properties.correctness.minLength -lt 10 -or
+    $codexSchema.properties.review_summary.properties.contract.properties.result.enum -notcontains 'FAIL' -or
+    $codexSchema.properties.review_summary.properties.contract.properties.text.minLength -lt 10 -or
+    (@($codexSchema.properties.review_summary.required)[0..4] -join ',') -ne ((Get-ReviewRubricTokens) -join ',') -or
     $codexSchema.properties.review_summary.properties.conclusion.minLength -lt 20) {
     throw 'The Codex review schema does not enforce the complete structured review shape.'
+}
+
+$activeSpecFixture = @('.agent-os/specs/issue-582', '.agent-os/specs/issue-583')
+$byPath = @(Get-ReviewSpecPaths -ActiveSpecPaths $activeSpecFixture -ChangedPaths ".agent-os/specs/issue-583/traceability.md`nbackend/src/A.java" -CommitSubjects 'docs: 추적성 갱신')
+if (($byPath -join ',') -ne '.agent-os/specs/issue-583') { throw "A PR changing issue-583 Spec files received: $($byPath -join ', ')" }
+$bySubject = @(Get-ReviewSpecPaths -ActiveSpecPaths $activeSpecFixture -ChangedPaths 'frontend/src/App.jsx' -CommitSubjects "feat(issue-583): T1 구현`nfix: 리뷰 반영")
+if (($bySubject -join ',') -ne '.agent-os/specs/issue-583') { throw "A PR whose commits name issue-583 received: $($bySubject -join ', ')" }
+$noPrefixMatch = @(Get-ReviewSpecPaths -ActiveSpecPaths @('.agent-os/specs/issue-58', '.agent-os/specs/issue-583') -ChangedPaths 'README.md' -CommitSubjects 'feat(issue-583): T1 구현')
+if (($noPrefixMatch -join ',') -ne '.agent-os/specs/issue-583') { throw "A Spec name prefix matched another issue: $($noPrefixMatch -join ', ')" }
+$unmatched = @(Get-ReviewSpecPaths -ActiveSpecPaths $activeSpecFixture -ChangedPaths 'scripts/a.sh' -CommitSubjects 'chore: 정리')
+if (($unmatched -join ',') -ne ($activeSpecFixture -join ',')) { throw "An unmatched PR did not receive every active Spec: $($unmatched -join ', ')" }
+
+$reviewRules = Get-ReviewRules -ReviewWorkspace $Workspace
+foreach ($expectedRuleText in @(
+        '### What to review: .claude/agents/code-reviewer.md ## 루브릭'
+        '(`error_handling`)'
+        '### Finding severity: .claude/agents/code-reviewer.md ## 심각도'
+        '### Decision and merge: .agent-os/operations/pr-review-gate.md ## 리뷰 결정'
+        '`REQUEST_CHANGES`: `P0`'
+    )) {
+    if (-not $reviewRules.Contains($expectedRuleText)) {
+        throw "Review rules did not include the document text: $expectedRuleText"
+    }
+}
+$ruleFixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('jdsnack-review-rules-contract-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $ruleFixtureRoot '.claude/agents') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $ruleFixtureRoot '.agent-os/operations') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Workspace '.agent-os/operations/pr-review-gate.md') -Destination (Join-Path $ruleFixtureRoot '.agent-os/operations/pr-review-gate.md')
+    $reviewerSource = [System.IO.File]::ReadAllText((Join-Path $Workspace '.claude/agents/code-reviewer.md'), [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $ruleFixtureRoot '.claude/agents/code-reviewer.md'), $reviewerSource.Replace('(`scope`)', '(`boundaries`)'), [System.Text.UTF8Encoding]::new($false))
+    $tokenMismatchRejected = $false
+    try {
+        $null = Get-ReviewRules -ReviewWorkspace $ruleFixtureRoot
+    } catch {
+        $tokenMismatchRejected = $_.Exception.Message -match 'do not match the review output contract'
+    }
+    if (-not $tokenMismatchRejected) {
+        throw 'A code-reviewer.md rubric token change was accepted without the matching output contract.'
+    }
+    [System.IO.File]::WriteAllText((Join-Path $ruleFixtureRoot '.claude/agents/code-reviewer.md'), $reviewerSource.Replace('## 심각도', '## 기타'), [System.Text.UTF8Encoding]::new($false))
+    $missingSectionRejected = $false
+    try {
+        $null = Get-ReviewRules -ReviewWorkspace $ruleFixtureRoot
+    } catch {
+        $missingSectionRejected = $_.Exception.Message -match "'## 심각도' is missing"
+    }
+    if (-not $missingSectionRejected) {
+        throw 'A missing code-reviewer.md severity section was accepted.'
+    }
+} finally {
+    Remove-Item -LiteralPath $ruleFixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ([regex]::Matches($fallbackSource, 'Review rules \(source of truth\)').Count -lt 3 -or
+    $fallbackSource.Contains('Apply the 5-point review rubric') -or
+    $fallbackSource.Contains("'correctness'") -or
+    $fallbackSource.Contains('Use PASS only when the change is safe and complete at score 4 or higher')) {
+    throw 'Review prompts must take the rubric and decision rules from the review rule documents, not hardcoded text.'
+}
+if (-not $fallbackSource.Contains('-WorkingDirectory $claudeWorkspace') -or
+    -not $fallbackSource.Contains('$claudeLog 600 $claudePromptPath') -or
+    $fallbackSource.Contains("'-p', `$claudePrompt")) {
+    throw 'Claude must read the prompt from stdin in an empty workspace outside the checkout.'
 }
 
 if (-not (Test-SelfReviewSubmissionFailure -Output 'GraphQL: Review Can not request changes on your own pull request')) {
@@ -452,11 +521,11 @@ try {
 }
 
 $validSummary = @(
-    '- correctness: PASS: 세 링크 경로가 각 문서 위치와 일치합니다.'
-    '- contract: PASS: 변경이 보관 요구사항 문서의 링크 수정으로 제한됩니다.'
+    '- contract: PASS: 세 링크 경로가 각 문서 위치와 일치합니다.'
     '- tests: PASS: 문서 링크 검증과 diff 검사가 통과했습니다.'
+    '- error_handling: PASS: 실패 경로에 영향을 주지 않는 문서 변경입니다.'
+    '- scope: PASS: 변경이 보관 요구사항 문서의 링크 수정으로 제한됩니다.'
     '- security: PASS: 보안 동작과 설정에 영향이 없습니다.'
-    '- maintainability: PASS: 관련 문서로 이동하는 경로가 명확합니다.'
     '- score rationale: 5/5: 변경 범위가 명확하고 추가 문제가 없습니다.'
     '- conclusion: 수정된 링크는 대상 문서를 가리키며 변경이 안전합니다.'
 )
@@ -502,6 +571,25 @@ foreach ($nonPassStatus in @('OK', 'SATISFIED')) {
     }
 }
 
+$failRubricSummary = @($validSummary)
+$failRubricSummary[1] = '- tests: FAIL: 새 분기에 대응하는 테스트가 없습니다.'
+$failRubricSummary[5] = '- score rationale: 4/5: 테스트 항목 하나가 미흡해 4점입니다. P2 지적을 남겼습니다.'
+$failRubricFinding = '- P2 — 새 분기 테스트를 추가해야 합니다.'
+if (-not (Test-StructuredReviewSummary -Summary ($failRubricSummary -join [Environment]::NewLine) -Score 4 -Findings $failRubricFinding)) {
+    throw 'A FAIL rubric with a matching score and finding was rejected.'
+}
+if (Test-StructuredReviewSummary -Summary ($failRubricSummary -join [Environment]::NewLine) -Score 5 -Findings $failRubricFinding) {
+    throw 'A score that differs from the number of PASS rubric lines was accepted.'
+}
+if (Test-StructuredReviewSummary -Summary ($failRubricSummary -join [Environment]::NewLine) -Score 4 -Findings '- none') {
+    throw 'A FAIL rubric without any finding was accepted.'
+}
+$legacyRubricSummary = @($validSummary)
+$legacyRubricSummary[2] = '- maintainability: PASS: 관련 문서로 이동하는 경로가 명확합니다.'
+if (Test-StructuredReviewSummary -Summary ($legacyRubricSummary -join [Environment]::NewLine) -Score 5) {
+    throw 'A rubric token outside code-reviewer.md was accepted.'
+}
+
 $questionMarkSeparatorSummary = @($validSummary)
 $questionMarkSeparatorSummary[0] = $questionMarkSeparatorSummary[0].Replace('PASS:', 'PASS ?')
 if (Test-StructuredReviewSummary -Summary ($questionMarkSeparatorSummary -join [Environment]::NewLine) -Score 5) {
@@ -536,17 +624,17 @@ if (Test-StructuredReviewSummary -Summary ($extraLine -join [Environment]::NewLi
     throw 'An extra summary line was accepted.'
 }
 $englishOnlySummary = @($validSummary)
-$englishOnlySummary[0] = '- correctness: PASS: all three links reach their intended documents.'
+$englishOnlySummary[0] = '- contract: PASS: all three links reach their intended documents.'
 if (Test-StructuredReviewSummary -Summary ($englishOnlySummary -join [Environment]::NewLine) -Score 5) {
     throw 'An English-only review explanation was accepted.'
 }
 $garbledSummary = @($validSummary)
-$garbledSummary[0] = '- correctness: PASS: 寃쎈맂 링크 경로는 정상입니다.'
+$garbledSummary[0] = '- contract: PASS: 寃쎈맂 링크 경로는 정상입니다.'
 if (Test-StructuredReviewSummary -Summary ($garbledSummary -join [Environment]::NewLine) -Score 5) {
     throw 'A mixed CJK and Hangul review explanation was accepted.'
 }
 $englishHeavySummary = @($validSummary)
-$englishHeavySummary[0] = '- correctness: PASS: The output is valid and all checks passed. 한글.'
+$englishHeavySummary[0] = '- contract: PASS: The output is valid and all checks passed. 한글.'
 if (Test-StructuredReviewSummary -Summary ($englishHeavySummary -join [Environment]::NewLine) -Score 5) {
     throw 'An English-dominant review explanation with a Hangul suffix was accepted.'
 }
@@ -572,12 +660,12 @@ if (Test-StructuredFindings -Findings $garbledFinding -Decision 'COMMENT') {
     throw 'A mixed CJK and Hangul finding was accepted.'
 }
 $koreanTechnicalSummary = @($validSummary)
-$koreanTechnicalSummary[0] = '- correctness: PASS: Controller에서 DTO mapping을 수행합니다.'
+$koreanTechnicalSummary[0] = '- contract: PASS: Controller에서 DTO mapping을 수행합니다.'
 if (-not (Test-StructuredReviewSummary -Summary ($koreanTechnicalSummary -join [Environment]::NewLine) -Score 5)) {
     throw 'A Korean summary line with ordinary English technical terms was rejected.'
 }
 $shortEnglishSummary = @($validSummary)
-$shortEnglishSummary[0] = '- correctness: PASS: No error. 한글.'
+$shortEnglishSummary[0] = '- contract: PASS: No error. 한글.'
 if (Test-StructuredReviewSummary -Summary ($shortEnglishSummary -join [Environment]::NewLine) -Score 5) {
     throw 'A short English summary with a two-syllable Hangul suffix was accepted.'
 }
@@ -600,20 +688,32 @@ $validCodexReviewJson = @'
   "decision": "PASS",
   "score": 4,
   "risk": "Standard",
-  "findings": [],
+  "findings": [{"severity": "P3", "text": "관련 없는 정리는 별도 PR로 나누는 편이 좋습니다."}],
   "review_summary": {
-    "correctness": "요청된 변경이 올바른 동작을 유지합니다.",
-    "contract": "기존 계약과 출력 조건을 지킵니다.",
-    "tests": "관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1",
-    "security": "신뢰된 입력과 읽기 전용 경계를 유지합니다.",
-    "maintainability": "변경 책임이 작고 명확하게 분리되어 있습니다.",
-    "score_rationale": "네 점은 변경 범위와 검증 근거를 함께 반영합니다.",
+    "contract": { "result": "PASS", "text": "기존 계약과 출력 조건을 지킵니다." },
+    "tests": { "result": "PASS", "text": "관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1" },
+    "error_handling": { "result": "PASS", "text": "실패 경로를 기존과 같이 처리합니다." },
+    "scope": { "result": "FAIL", "text": "변경 범위에 관련 없는 정리가 섞였습니다." },
+    "security": { "result": "PASS", "text": "신뢰된 입력과 읽기 전용 경계를 유지합니다." },
+    "score_rationale": "범위 항목 하나가 미흡해 네 점이며 P3 지적을 남겼습니다.",
     "conclusion": "현재 검토 근거에서 병합을 막을 결함은 확인되지 않았습니다."
   }
 }
 '@
 $normalizedCodexReview = ConvertFrom-CodexReviewJson -Json $validCodexReviewJson
 $codexJsonResult = Get-StructuredReviewResult -Text $normalizedCodexReview.Text -Summary $normalizedCodexReview.ReviewSummary -ReviewerBackend 'codex' -FallbackReason 'none'
+if ($normalizedCodexReview.Text -notmatch '(?m)^scope: FAIL: ' -or $normalizedCodexReview.ReviewSummary.tests -notmatch 'CI used: CI-2-1') {
+    throw 'Codex JSON rubric results were not normalized into PASS/FAIL summary lines.'
+}
+$legacyShapeJsonRejected = $false
+try {
+    $null = ConvertFrom-CodexReviewJson -Json ([regex]::Replace($validCodexReviewJson, '"contract": \{[^}]+\}', '"contract": "기존 계약과 출력 조건을 지킵니다."'))
+} catch {
+    $legacyShapeJsonRejected = $true
+}
+if (-not $legacyShapeJsonRejected) {
+    throw 'A Codex rubric item without a PASS/FAIL result was accepted.'
+}
 if (-not $codexJsonResult.DecisionMatch.Success -or
     -not $codexJsonResult.ScoreMatch.Success -or
     -not $codexJsonResult.RiskMatch.Success -or
@@ -649,7 +749,7 @@ try {
 if (-not $shortConclusionJsonRejected) {
     throw 'A review conclusion shorter than the published contract was accepted.'
 }
-$passWithP1Json = $validCodexReviewJson.Replace('"findings": []', '"findings": [{"severity": "P1", "text": "보안 검증을 우회합니다."}]')
+$passWithP1Json = $validCodexReviewJson.Replace('"severity": "P3"', '"severity": "P1"')
 $passWithP1Text = ConvertFrom-CodexReviewJson -Json $passWithP1Json
 $passWithP1Result = Get-StructuredReviewResult -Text $passWithP1Text.Text -Summary $passWithP1Text.ReviewSummary -ReviewerBackend 'codex' -FallbackReason 'none'
 if ($passWithP1Result.FindingsContractValid) {
@@ -719,7 +819,7 @@ $ioOutputPath = Join-Path $ioTempRoot 'native-stream.stdout.log'
 $ioErrorPath = Join-Path $ioTempRoot 'native-stream.stderr.log'
 $utf8ReviewPath = Join-Path $ioTempRoot 'review-no-bom.md'
 try {
-$utf8ReviewText = "review_summary:`n- correctness: PASS: 한글 검토 결과가 UTF-8로 유지됩니다."
+$utf8ReviewText = "review_summary:`n- contract: PASS: 한글 검토 결과가 UTF-8로 유지됩니다."
 [System.IO.File]::WriteAllText($utf8ReviewPath, $utf8ReviewText, [System.Text.UTF8Encoding]::new($false))
 $decodedReviewText = Read-ToolOutput -Path $utf8ReviewPath
 if ($decodedReviewText -cne $utf8ReviewText) {
@@ -875,7 +975,7 @@ $global:LASTEXITCODE = 0
 
     # TC-04: exercise parsed backend results through the report and the mocked PASS publication.
     $verifiedCiEvidence = 'CI-2-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
-    $claudeCitationReview = $validReview.Replace($validSummary[2], '- tests: PASS: 관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1')
+    $claudeCitationReview = $validReview.Replace($validSummary[1], '- tests: PASS: 관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1')
     $claudeCitationResult = Get-StructuredReviewResult -Text $claudeCitationReview -ReviewerBackend 'claude' -FallbackReason 'none'
     if ($codexJsonResult.ReviewSummary.tests -notmatch 'CI used: CI-2-1' -or -not $claudeCitationResult.ReviewSummaryContractValid) {
         throw 'Parsed backend results did not preserve the citation fixture.'

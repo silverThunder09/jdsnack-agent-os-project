@@ -27,13 +27,16 @@ bash scripts/pr-contract-test.sh <PR_NUMBER>
 
 ## 리뷰 결정
 
-리뷰 결과는 아래 셋 중 하나만 사용합니다.
+이 절은 **머지할지**의 정본입니다. PR 자동 리뷰(`scripts/review-backend-fallback.ps1`)가 이 절 본문을 그대로 읽어 Claude·Codex 리뷰 프롬프트에 넣습니다. 무엇을 볼지(루브릭·심각도)는 [code-reviewer.md](../../.claude/agents/code-reviewer.md)의 `## 루브릭`·`## 심각도` 절이 정합니다.
 
-- `PASS`: 머지 가능
-- `COMMENT`: 머지는 가능하지만 후속 개선 필요
-- `REQUEST_CHANGES`: 머지 금지, 실패 Issue 생성 후 수정 필요
+리뷰어는 아래 넷 중 하나를 고릅니다.
 
-`NEEDS_HUMAN`은 자동 루프의 중단 사유입니다. 자동 병합 후보는 안전하고 완결된 리뷰에서 `PASS`와 4점 이상을 받아야 합니다. 위험도는 라벨만 정하며 위험도 구간별 사람 승인 조건은 없습니다. GitHub branch protection에 실제 설정된 승인 수가 있으면 그대로 존중합니다. 점수 미달·모호한 결과·서비스 장애는 자동 병합하지 않습니다.
+- `PASS`: 점수 4점 이상이고 finding이 없거나 `P2`·`P3`만 있을 때. 안전하고 완결된 변경이라 자동 병합 후보가 됩니다. approval job이 현재 head의 `review` check와 모든 필수 check를 다시 확인한 뒤 Squash auto-merge를 큐에 넣습니다.
+- `COMMENT`: `P0`·`P1`은 없지만 점수가 4점 미만이거나, 4점 이상이어도 머지 전에 고쳐야 할 `P2`가 남았을 때. 현재는 **머지하지 않습니다.** 지적을 PR 코멘트 리뷰로 남기고 "리뷰 반려" 이슈로 넘겨 루프가 같은 브랜치를 고칩니다. 점수 4점 미만인 `PASS`도 같은 경로로 처리합니다.
+- `REQUEST_CHANGES`: `P0`·`P1`이 하나라도 있을 때. 머지 금지이며 GitHub request changes(작성자 본인 계정이면 코멘트)를 남기고 `needs-human`으로 멈춥니다.
+- `NEEDS_HUMAN`: 출력이 모호하거나 필요한 근거가 없거나 서비스·권한 경계에 걸릴 때. 자동 루프를 멈춥니다.
+
+위험도는 라벨만 정하며 점수·결정·위험도 구간별 사람 승인 조건을 바꾸지 않습니다. GitHub branch protection에 실제 설정된 승인 수가 있으면 그대로 존중합니다. 점수 미달·모호한 결과·서비스 장애는 자동 병합하지 않습니다.
 
 `REQUEST_CHANGES`가 하나라도 있으면 PR은 머지할 수 없습니다.
 

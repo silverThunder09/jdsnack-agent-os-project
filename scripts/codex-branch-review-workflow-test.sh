@@ -177,8 +177,10 @@ FALLBACK_SCRIPT="$ROOT_DIR/scripts/review-backend-fallback.ps1"
 [[ -f "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh" ]] || fail "실제 Git pre-push 진입 계약 테스트가 없습니다."
 cmp -s "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" "$ROOT_DIR/.claude/skills/review-loop/SKILL.md" \
   || fail 'Codex와 Claude review-loop skill 내용이 동기화되지 않았습니다.'
-grep -Fq -- '현재 primary reviewer는 Codex이므로 Claude 호출 없이 바로 읽기 전용 리뷰를 실행합니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
-  || fail 'review-loop skill이 Codex 직접 리뷰 경로를 설명하지 않습니다.'
+grep -Fq -- '현재 primary reviewer는 Claude입니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
+  || fail 'review-loop skill이 Claude 우선 리뷰 경로를 설명하지 않습니다.'
+grep -Fq -- 'code-reviewer.md' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
+  || fail 'review-loop skill이 루브릭 정본 문서를 가리키지 않습니다.'
 grep -Fq -- 'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
   || fail 'review-loop skill이 PASS 점수와 report artifact 조건을 설명하지 않습니다.'
 [[ -f "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh" ]] || fail "빈 branch diff pre-push 계약 테스트가 없습니다."
@@ -535,7 +537,8 @@ fi
 grep -Fq -- '$summaryLines.Count -ne 7' "$FALLBACK_SCRIPT" || fail 'review_summary는 정확히 7개의 구조화 줄만 허용해야 합니다.'
 grep -Fq -- '$rubricMatches.Count -ne 1' "$FALLBACK_SCRIPT" || fail 'review_summary rubric 중복을 차단하지 않습니다.'
 grep -Fq -- "summarySeparatorPattern = '(?:\\u2014|:)'" "$FALLBACK_SCRIPT" || fail 'review_summary must accept only the current and transition separators.'
-grep -Fq -- 'PASS\s*$summarySeparatorPattern\s+.{10,}$' "$FALLBACK_SCRIPT" || fail 'review_summary rubric은 지원하는 구분자로 PASS를 제한해야 합니다.'
+grep -Fq -- '(PASS|FAIL)\s*$summarySeparatorPattern\s+.{10,}$' "$FALLBACK_SCRIPT" || fail 'review_summary rubric은 지원하는 구분자로 PASS·FAIL을 제한해야 합니다.'
+grep -Fq -- 'if ($passCount -ne $Score)' "$FALLBACK_SCRIPT" || fail 'review_summary 점수는 PASS rubric 개수와 같아야 합니다.'
 grep -Fq -- 'score rationale:\s+$($Score)/5\s*$summarySeparatorPattern\s+.{10,}$' "$FALLBACK_SCRIPT" || fail 'review_summary 점수 설명도 지원하는 구분자로 제한해야 합니다.'
 grep -Fq -- '"<rubric>: PASS: ..."' "$FALLBACK_SCRIPT" || fail 'trusted review prompt는 ASCII colon 구분자를 요청해야 합니다.'
 grep -Fq -- '"score rationale: <reported score>/5: ..."' "$FALLBACK_SCRIPT" || fail 'trusted score prompt는 ASCII colon 구분자를 요청해야 합니다.'
@@ -714,7 +717,7 @@ fi
 diff -u <(sed 's/\r$//' "$CLAUDE_SKILL") <(sed 's/\r$//' "$AGENTS_SKILL") >/dev/null || fail ".claude와 .agents의 review-loop 스킬이 서로 다릅니다."
 for skill_contract in \
     'bash scripts/pr-contract-test.sh <N>' \
-    '현재 primary reviewer는 Codex이므로 Claude 호출 없이 바로 읽기 전용 리뷰를 실행합니다.' \
+    '현재 primary reviewer는 Claude입니다.' \
     'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' \
     'REQUEST_CHANGES는 GitHub review로 한 번 제출합니다.' \
     'COMMENT, NEEDS_HUMAN, score 4 미만은 정식 comment review를 남기고 자동 병합을 중단합니다.' \
@@ -727,7 +730,7 @@ for skill_contract in \
     'needs-human으로 멈춥니다.' \
     '현재 실행의 review check도 GitHub가 SUCCESS/pass로 완료한 경우에만 인정하며' \
     'check-run의 `head_sha`·`external_id`가 현재 PR head와 일치하는지 확인합니다.' \
-    'Codex는 구현·테스트와 현재 기본 PR 리뷰'; do
+    'Claude는 기본 PR 리뷰와 Codex 한도 시 폴백'; do
     assert_file_contains "$CLAUDE_SKILL" "$skill_contract" 'review-loop skill contract is missing'
 done
 if grep -Fq -- 'gh pr review <N> --approve' "$CLAUDE_SKILL" || grep -Fq -- 'gh pr merge <N>' "$CLAUDE_SKILL"; then

@@ -2,11 +2,22 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["decision", "score", "risk", "findings", "review_summary"],
+  "required": [
+    "decision",
+    "score",
+    "risk",
+    "findings",
+    "review_summary"
+  ],
   "properties": {
     "decision": {
       "type": "string",
-      "enum": ["PASS", "COMMENT", "REQUEST_CHANGES", "NEEDS_HUMAN"]
+      "enum": [
+        "PASS",
+        "COMMENT",
+        "REQUEST_CHANGES",
+        "NEEDS_HUMAN"
+      ]
     },
     "score": {
       "type": "integer",
@@ -15,7 +26,11 @@
     },
     "risk": {
       "type": "string",
-      "enum": ["Light", "Standard", "High-risk"]
+      "enum": [
+        "Light",
+        "Standard",
+        "High-risk"
+      ]
     },
     "findings": {
       "type": "array",
@@ -23,11 +38,19 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "text"],
+        "required": [
+          "severity",
+          "text"
+        ],
         "properties": {
           "severity": {
             "type": "string",
-            "enum": ["P0", "P1", "P2", "P3"]
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
           },
           "text": {
             "type": "string",
@@ -41,22 +64,135 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "correctness",
         "contract",
         "tests",
+        "error_handling",
+        "scope",
         "security",
-        "maintainability",
         "score_rationale",
         "conclusion"
       ],
       "properties": {
-        "correctness": { "type": "string", "minLength": 10, "pattern": "^[^\\r\\n]+$" },
-        "contract": { "type": "string", "minLength": 10, "pattern": "^[^\\r\\n]+$" },
-        "tests": { "type": "string", "minLength": 10, "pattern": "^[^\\r\\n]+$" },
-        "security": { "type": "string", "minLength": 10, "pattern": "^[^\\r\\n]+$" },
-        "maintainability": { "type": "string", "minLength": 10, "pattern": "^[^\\r\\n]+$" },
-        "score_rationale": { "type": "string", "minLength": 10, "pattern": "^[^\\r\\n]+$" },
-        "conclusion": { "type": "string", "minLength": 20, "pattern": "^[^\\r\\n]+$" }
+        "contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "result",
+            "text"
+          ],
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 10,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          }
+        },
+        "tests": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "result",
+            "text"
+          ],
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 10,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          }
+        },
+        "error_handling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "result",
+            "text"
+          ],
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 10,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          }
+        },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "result",
+            "text"
+          ],
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 10,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          }
+        },
+        "security": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "result",
+            "text"
+          ],
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "minLength": 10,
+              "pattern": "^[^\\r\\n]+$"
+            }
+          }
+        },
+        "score_rationale": {
+          "type": "string",
+          "minLength": 10,
+          "pattern": "^[^\\r\\n]+$"
+        },
+        "conclusion": {
+          "type": "string",
+          "minLength": 20,
+          "pattern": "^[^\\r\\n]+$"
+        }
       }
     }
   }

@@ -229,6 +229,14 @@ function Get-CurrentPullRequest {
     }
 }
 
+function Test-NeedsHumanLabel {
+    param($PullRequest)
+
+    # A person stopped this PR on purpose; a passing re-review must not turn
+    # Squash auto-merge back on.
+    return @($PullRequest.labels | Where-Object { [string]$_.name -eq 'needs-human' }).Count -gt 0
+}
+
 function Assert-ReviewedPullRequestIsCurrent {
     $pullRequest = Get-CurrentPullRequest
     if ($pullRequest.state -ne 'open') {
@@ -880,7 +888,7 @@ if ([string]$riskAssessment.autoMergePolicy -eq 'blocked') {
     Stop-NeedsHuman "Automatic merge is blocked by policy for risk band $($riskAssessment.riskBand); the approval gate will not report success for this merge policy."
 }
 # Recheck the target immediately before queueing Squash auto-merge for this exact commit.
-[void](Assert-ReviewedPullRequestIsCurrent)
+$pullRequestBeforeMerge = Assert-ReviewedPullRequestIsCurrent
 $mergeStateJson = & $script:ghPath pr view $PullRequestNumber --repo $Repository --json state,autoMergeRequest,mergeStateStatus
 if ([int]$LASTEXITCODE -ne 0) {
     Stop-NeedsHuman 'Could not verify auto-merge state after approval.'
@@ -889,6 +897,15 @@ try {
     $mergeState = $mergeStateJson | ConvertFrom-Json
 } catch {
     Stop-NeedsHuman 'Auto-merge verification returned invalid JSON.'
+}
+if (Test-NeedsHumanLabel -PullRequest $pullRequestBeforeMerge) {
+    if ($mergeState.state -ne 'MERGED' -and $null -ne $mergeState.autoMergeRequest) {
+        & $script:ghPath pr merge $PullRequestNumber --repo $Repository --disable-auto
+        if ([int]$LASTEXITCODE -ne 0) {
+            Stop-NeedsHuman 'The PR has the needs-human label, but its existing Squash auto-merge request could not be disabled. Disable auto-merge on the PR manually.'
+        }
+    }
+    Stop-NeedsHuman 'The PR has the needs-human label; Squash auto-merge was not queued. Remove the label to let the next passing review queue it.'
 }
 if ($mergeState.state -ne 'MERGED' -and $null -eq $mergeState.autoMergeRequest) {
     & $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto
