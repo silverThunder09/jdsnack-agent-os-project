@@ -901,6 +901,9 @@ try {
 if (Test-NeedsHumanLabel -PullRequest $pullRequestBeforeMerge) {
     if ($mergeState.state -ne 'MERGED' -and $null -ne $mergeState.autoMergeRequest) {
         & $script:ghPath pr merge $PullRequestNumber --repo $Repository --disable-auto
+        if ([int]$LASTEXITCODE -ne 0) {
+            Stop-NeedsHuman 'The PR has the needs-human label, but its existing Squash auto-merge request could not be disabled. Disable auto-merge on the PR manually.'
+        }
     }
     Stop-NeedsHuman 'The PR has the needs-human label; Squash auto-merge was not queued. Remove the label to let the next passing review queue it.'
 }

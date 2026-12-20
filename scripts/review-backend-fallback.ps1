@@ -437,6 +437,13 @@ function Invoke-Tool {
             [Environment]::SetEnvironmentVariable([string]$EnvironmentName, $null, 'Process')
         }
         $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        # Windows PowerShell 5.1 decodes native stdout with the console code
+        # page; without UTF-8 here, Korean review text from Claude turns into
+        # mojibake and fails the structured review contract.
+        try {
+            [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        } catch {
+        }
         if (-not [string]::IsNullOrWhiteSpace($WorkingDirectory)) {
             Set-Location -LiteralPath $WorkingDirectory
         }
