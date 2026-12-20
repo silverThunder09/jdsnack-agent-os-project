@@ -143,6 +143,36 @@ grep -Fq 'cancel-in-progress: false' "$WORKFLOW" \
 # repository file, and the issue is written with the runner's own gh login so
 # the dispatcher trusts it (GITHUB_TOKEN-created issues start no workflow).
 grep -Fq -- '- PR CI Router' "$WORKFLOW" || fail 'detector must keep listening to PR CI Router completions'
+# issue-582 TC-06: only Router PR completions reach repair, including both
+# success and failure. Independent main publish/manual checks cannot wake it.
+ruby -ryaml -e '
+  workflow = YAML.load_file(ARGV.fetch(0))
+  triggers = workflow.fetch("on") { workflow.fetch(true) }
+  abort "Only Router completions may trigger CI feedback" unless triggers.fetch("workflow_run") == { "workflows" => ["PR CI Router"], "types" => ["completed"] }
+  gate = workflow.dig("jobs", "repair", "if").gsub(/\s+/, " ").strip
+  expected = "( github.event_name != \x27workflow_run\x27 || ( github.event.workflow_run.name == \x27PR CI Router\x27 && github.event.workflow_run.event == \x27pull_request\x27 && startsWith(github.event.workflow_run.head_branch, \x27codex/\x27) ) )"
+  abort "Feedback must only accept Router PR runs of Codex branches, regardless of conclusion" unless gate.end_with?(" && #{expected}") && !gate.include?("workflow_run.conclusion")
+  # Evaluate the three predicates as bound in the workflow against completed
+  # run payloads; success and failure must both reach the existing detector.
+  name, event = gate.scan(/github\.event\.workflow_run\.(?:name|event) == \x27([^\x27]+)\x27/).flatten
+  prefix = gate.match(/startsWith\(github\.event\.workflow_run\.head_branch, \x27([^\x27]+)\x27\)/)[1]
+  [
+    ["PR CI Router", "pull_request", "codex/example", "success", true],
+    ["PR CI Router", "pull_request", "codex/example", "failure", true],
+    ["PR CI Router", "pull_request", "main", "failure", false],
+    ["PR CI Router", "pull_request", "feature/example", "failure", false],
+    ["PR CI Router", "workflow_dispatch", "codex/example", "failure", false],
+    ["Container Flow", "push", "main", "failure", false],
+    ["Container Flow", "workflow_dispatch", "codex/example", "failure", false],
+    ["Backend CI", "workflow_dispatch", "main", "failure", false],
+    ["Frontend CI", "workflow_dispatch", "main", "success", false],
+    ["Docs Harness", "workflow_dispatch", "main", "failure", false]
+  ].each do |workflow_name, source_event, branch, conclusion, accepted|
+    selected = triggers.dig("workflow_run", "workflows").include?(workflow_name) &&
+      workflow_name == name && source_event == event && branch.start_with?(prefix)
+    abort "Unexpected feedback selection: #{workflow_name}/#{source_event}/#{branch}/#{conclusion}" unless selected == accepted
+  end
+' "$WORKFLOW"
 grep -Fq -- 'if [ "$GITHUB_EVENT_NAME" != "workflow_run" ] || [ "$detector_code" = 20 ]; then' "$WORKFLOW" \
     || fail 'CI rejection must run only for completed CI runs and never after needs_human'
 grep -Fq -- '.workflow_run.head_repository.full_name' "$WORKFLOW" \

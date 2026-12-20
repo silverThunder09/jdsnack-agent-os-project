@@ -1,11 +1,6 @@
 name: Backend CI
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'backend/**'
   workflow_dispatch:
 
 permissions:

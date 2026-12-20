@@ -74,7 +74,7 @@ CI 실패는 base 브랜치 보호 규칙의 required status check와 일치하�
 
 ## 운영 경계
 
-- 감지기는 polling loop를 내장하지 않습니다. `.github/workflows/pr-feedback-detector.yml`이 PR·리뷰·반려 Issue·선택된 CI Router 완료 이벤트마다 한 번 호출합니다.
+- 감지기는 polling loop를 내장하지 않습니다. `.github/workflows/pr-feedback-detector.yml`의 CI 완료 이벤트는 `PR CI Router`의 `pull_request` 실행 및 `codex/*` head만 허용합니다. 성공·실패 모두 기존 현재 PR/head 검증에 연결합니다. main의 GHCR 게시와 독립 CI·컨테이너 수동 실행은 반려·재실행·연속 실패 초기화를 기동하지 않습니다. 리뷰·반려 Issue·수동 감지기 이벤트 계약도 유지합니다.
 - 이벤트 workflow는 감지 결과를 요약만 하고 Codex를 실행하지 않습니다. self-hosted runner 서비스 안에서는 Codex가 띄우는 git·빌드 하위 프로세스가 시작되지 않기 때문입니다(Windows 0xc0000142, 2026-12-09 #401). `리뷰 반려` Issue 수정은 [루프 워커](loop-worker.md)가 담당합니다([PR 자동화 루프](pr-automation-loop.md)).
 - Windows self-hosted workflow는 PowerShell에서 `jq.exe`를 찾고 그 경로를 `GITHUB_PATH`에 추가한 뒤 Git Bash를 시작합니다. runner의 Chocolatey 경로가 Git Bash의 기본 `PATH`에 빠져 감지와 자동수리가 중단되지 않도록 합니다.
 - 임의 사용자가 로컬 runner에서 코드를 실행하지 못하도록 이슈·댓글·리뷰 이벤트는 `OWNER`, `MEMBER`, `COLLABORATOR` 작성자만 통과합니다.

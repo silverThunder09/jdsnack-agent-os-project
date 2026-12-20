@@ -27,6 +27,67 @@ for workflow in backend-ci.yml frontend-ci.yml container.yml docs-harness.yml; d
     assert_not_contains "$file" '  pull_request:'
 done
 
+# issue-582 AC-05/AC-06, TC-05/TC-06: the previous main verification
+# paths are covered by the PR Router, and the independent checks remain manual.
+ruby -ryaml -e '
+  directory = ARGV.fetch(0)
+  load_workflow = ->(name) { YAML.load_file(File.join(directory, name)) }
+  triggers = ->(workflow) { workflow.fetch("on") { workflow.fetch(true) } }
+  router = load_workflow.call("pr-ci-router.yml")
+  abort "Router must cover every PR" unless triggers.call(router) == { "pull_request" => nil }
+  jobs = router.fetch("jobs")
+  filter_step = jobs.dig("detect", "steps").find { |step| step["id"] == "filter" }
+  filters = YAML.safe_load(filter_step.dig("with", "filters"))
+  previous_paths = {
+    "backend" => %w[backend/**],
+    "frontend" => %w[frontend/**],
+    "docs" => %w[.agent-os/** .github/ISSUE_TEMPLATE/** docs/** evals/** scripts/** AGENTS.md README.md backends.json backend/README.md frontend/README.md],
+    "container" => %w[backend/** frontend/** compose.local.yaml compose.prod.yaml scripts/smoke-test.sh]
+  }
+  previous_paths.each do |area, paths|
+    abort "PR Router lost main verification paths for #{area}" unless (paths - filters.fetch(area)).empty?
+  end
+  { "backend" => ["backend-ci.yml", "backend-ci", "Test and build backend", ["gradle test", "gradle bootJar"]],
+    "frontend" => ["frontend-ci.yml", "frontend-ci", "Test and build frontend", ["npm ci", "npm run lint", "npm run test", "npm run build"]],
+    "docs" => ["docs-harness.yml", "docs-harness", "Validate Agent OS docs", ["bash scripts/docs-harness.sh"]] }.each do |area, (file, id, name, commands)|
+    workflow = load_workflow.call(file)
+    abort "#{file} must be manual only" unless triggers.call(workflow) == { "workflow_dispatch" => nil }
+    manual = workflow.fetch("jobs").fetch(id)
+    pr = jobs.fetch(area)
+    abort "Required check renamed" unless manual["name"] == name && pr["name"] == name
+    abort "Manual suite must run without conditions or dependencies" if manual.key?("if") || manual.key?("needs")
+    abort "Manual commands changed" unless (commands - manual.fetch("steps").filter_map { |step| step["run"] }).empty?
+    abort "PR job no longer selected" unless pr["if"] == "${{ needs.detect.outputs.#{area} == \x27true\x27 }}"
+    pr_commands = pr.fetch("steps").filter_map { |step| step["run"] }
+    abort "PR job lost verification commands" unless commands.all? { |command| pr_commands.any? { |run| run == command || run.start_with?(command + " --") } }
+  end
+  container = load_workflow.call("container.yml")
+  abort "Container publish trigger changed" unless triggers.call(container) == {
+    "push" => { "branches" => ["main"], "paths" => previous_paths.fetch("container") }, "workflow_dispatch" => nil
+  }
+  container_jobs = container.fetch("jobs")
+  abort "Unexpected container jobs" unless container_jobs.keys.sort == %w[backend-container compose-smoke publish-images].sort
+  ["backend-container", "compose-smoke"].each do |id|
+    job = container_jobs.fetch(id)
+    pr = jobs.fetch(id.tr("-", "_"))
+    abort "Verification must be manual only" unless job["if"] == "github.event_name == \x27workflow_dispatch\x27" && !job.key?("needs")
+    abort "PR container verification changed" unless pr["if"] == "${{ needs.detect.outputs.container == \x27true\x27 }}" && pr["name"] == job["name"]
+  end
+  health = container_jobs.dig("backend-container", "steps").find { |step| step["name"] == "Check health endpoint" }
+  smoke = container_jobs.dig("compose-smoke", "steps").find { |step| step["name"] == "Run smoke test" }
+  abort "Manual health/smoke missing" unless health.fetch("run").include?("http://localhost:8080/api/health") && smoke["run"] == "bash ./scripts/smoke-test.sh"
+  publish = container_jobs.fetch("publish-images")
+  abort "Publish must be independent and main push only" unless !publish.key?("needs") && publish["if"] == "github.event_name == \x27push\x27 && github.ref == \x27refs/heads/main\x27"
+  abort "Publish permissions changed" unless publish["permissions"] == { "contents" => "read", "packages" => "write" }
+  %w[backend frontend].each do |app|
+    step = publish.fetch("steps").find { |item| item["name"] == "Build and push #{app} image" }
+    image = "ghcr.io/silverthunder09/jdsnack-#{app}"
+    abort "Missing image tags" unless step.dig("with", "push") == true && step.dig("with", "tags").lines.map(&:strip) == ["#{image}:latest", "#{image}:${{ github.sha }}"]
+  end
+  pull = publish.fetch("steps").last
+  abort "Published SHA pull verification missing" unless pull["run"] == "docker compose -f compose.prod.yaml pull" && pull.dig("env", "JDSNACK_IMAGE_TAG") == "${{ github.sha }}"
+' "$ROOT_DIR/.github/workflows"
+
 assert_contains "$ROUTER" 'name: PR CI Router'
 assert_contains "$ROUTER" "- 'backend/**'"
 assert_contains "$ROUTER" "- 'frontend/**'"
