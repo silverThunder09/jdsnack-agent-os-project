@@ -251,7 +251,9 @@ jobs:
     name: Playwright fixture browser evidence
     needs: detect
     if: ${{ needs.detect.outputs.frontend == 'true' }}
-    runs-on: ubuntu-latest
+    # Playwright does not ship Chromium for ubuntu-latest (26.04) yet; pin the
+    # hosted image Playwright supports until it does.
+    runs-on: ubuntu-24.04
     # Evidence job completes before the gate, but does not add a merge condition.
     continue-on-error: true
     timeout-minutes: 20

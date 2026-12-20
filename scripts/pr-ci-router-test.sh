@@ -150,7 +150,7 @@ ruby -ryaml -e '
   jobs = YAML.load_file(ARGV.fetch(0)).fetch("jobs")
   browser = jobs.fetch("browser_evidence")
   abort "Browser evidence must be selected for frontend changes" unless browser["if"] == "${{ needs.detect.outputs.frontend == '\''true'\'' }}"
-  abort "Browser job must be optional on hosted runner" unless browser["runs-on"] == "ubuntu-latest" && browser["continue-on-error"] == true
+  abort "Browser job must be optional on hosted runner" unless browser["runs-on"] == "ubuntu-24.04" && browser["continue-on-error"] == true
   gate = jobs.fetch("gate")
   abort "Gate must wait for browser evidence without requiring success" unless gate.fetch("needs").include?("browser_evidence") &&
     !gate.fetch("steps").first.values_at("if", "env", "run").to_s.include?("browser_evidence")
