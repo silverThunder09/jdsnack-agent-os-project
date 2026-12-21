@@ -859,6 +859,49 @@ git --git-dir="$recovery_remote" show codex/plan-sync-400:.agent-os/specs/curren
   grep -qx -- '- 구현 상태: `completed`'
 diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/recovery-body.md")
 
+# Codex app-server transport (#615): the client runs against a fake server,
+# and run_codex falls back to exec only when the app server cannot start.
+if command -v node >/dev/null 2>&1; then
+  node --test "$ROOT_DIR/scripts/codex-app-server-run-test.mjs" > "$TEST_ROOT/app-server-client-test" 2>&1 \
+    || { tail -n 40 "$TEST_ROOT/app-server-client-test" >&2; exit 1; }
+  transport_fns="$(for fn in run_codex codex_transport codex_app_server_client run_codex_app_server; do
+    sed -n "/^$fn() {/,/^}/p" "$ROOT_DIR/scripts/autonomous-spec-loop.sh"; done)"
+  test "$(printf '%s\n' "$transport_fns" | grep -c '() {$')" -eq 4
+  transport_run() {
+    env "$@" bash -c 'CODEX_TRANSPORT_UNAVAILABLE_EXIT=75; ROOT_DIR="$1"; branch=codex/transport-T1
+'"$transport_fns"'
+run_codex exec --cd /work --sandbox workspace-write --model m "프롬프트"' _ "$ROOT_DIR"
+  }
+  test "$(CODEX_BIN=codex bash -c "$transport_fns"'
+codex_transport')" = exec
+  test "$(CODEX_BIN=/mnt/c/x/codex.exe bash -c "$transport_fns"'
+codex_transport')" = app-server
+  test "$(CODEX_BIN=/mnt/c/x/codex.exe JDSNACK_CODEX_TRANSPORT=exec bash -c "$transport_fns"'
+codex_transport')" = exec
+  cat > "$TEST_ROOT/bin/exec-codex" <<'FIXTURE'
+#!/usr/bin/env bash
+printf 'exec ran: %s\n' "$*"
+FIXTURE
+  printf '#!/usr/bin/env bash\nexit "$NODE_FIXTURE_EXIT"\n' > "$TEST_ROOT/bin/node-fixture"
+  chmod +x "$TEST_ROOT/bin/exec-codex" "$TEST_ROOT/bin/node-fixture"
+  transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
+    JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=75 > "$TEST_ROOT/transport-out" 2>&1
+  grep -q 'codex app-server unavailable; running this turn with codex exec' "$TEST_ROOT/transport-out"
+  grep -q 'exec ran: exec --cd /work' "$TEST_ROOT/transport-out"
+  transport_exit=0
+  transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
+    JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=1 > "$TEST_ROOT/transport-out" 2>&1 || transport_exit=$?
+  test "$transport_exit" -eq 1
+  if grep -q 'exec ran' "$TEST_ROOT/transport-out"; then
+    echo 'a failed app-server turn must not be repeated with exec' >&2
+    exit 1
+  fi
+  transport_run CODEX_BIN="$ROOT_DIR/scripts/test-fixtures/fake-codex-app-server/codex" \
+    JDSNACK_CODEX_TRANSPORT=app-server FAKE_APP_SERVER_MODE=complete > "$TEST_ROOT/transport-out" 2>&1
+  grep -q 'Starting Codex app-server turn for codex/transport-T1' "$TEST_ROOT/transport-out"
+  grep -q '구현 완료' "$TEST_ROOT/transport-out"
+fi
+
 # Run the WSL-specific fixture last so it cannot mask an earlier regression
 # when the document harness reports the known host error as a warning.
 profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
