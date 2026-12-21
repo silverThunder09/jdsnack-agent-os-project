@@ -67,14 +67,13 @@ jobs:
               - 'scripts/install-git-hooks-test.sh'
               - 'scripts/approve-trusted-hook-bootstrap.sh'
               # Loop runner scripts are tested by the Workflow CI suite jobs.
-              - 'scripts/autonomous-spec-loop*.sh'
               - 'scripts/loop-*.sh'
+              - 'scripts/autonomous_spec_loop.py'
               - 'scripts/loop-run.mjs'
               - 'scripts/loop-execute.mjs'
               - 'scripts/loop-worker-drain.py'
               - 'scripts/install-loop-worker*.ps1'
               - 'scripts/install-loop-node.sh'
-              - 'scripts/publish-codex-branch*.sh'
               - 'scripts/test-fixtures/fake-gh/**'
 
       - name: Require valid path selection
@@ -400,10 +399,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - suite: loop-dispatcher-test
-            command: bash scripts/loop-dispatcher-test.sh
-          - suite: loop-worker-test
-            command: bash scripts/loop-worker-test.sh
+          - suite: loop-queue-test
+            command: bash scripts/loop-queue-test.sh
           - suite: loop-run-test
             command: bash scripts/loop-run-test.sh
           - suite: loop-feedback-file-test

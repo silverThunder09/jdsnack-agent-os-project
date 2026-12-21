@@ -27,14 +27,11 @@
 - `ci-test-evidence.py`: PR Router의 경로 선택 요약을 게시하고 trusted 리뷰 경로에서 GitHub API로 현재 PR·run attempt·job·check·merge checkout과 trusted Router blob을 대조해 독립 스위트 실행 결과만 수집합니다. `python3 scripts/ci-test-evidence-test.py`로 출처·실패·크기 제한 fixture를 검증합니다.
 - `loop-feedback.sh`: 리뷰 반려·필수 CI 실패를 같은 브랜치 수리 이슈로 되돌리는 연결부(`file`·`detect`·`scan`). 테스트는 `loop-feedback-{file,detect,scan}-test.sh`.
 - `autonomous_spec_loop.py`: Spec 완료·승격·티켓 디스패치 결정을 결정론적으로 계산합니다.
-- `loop-dispatcher.sh`: Windows self-hosted Actions의 Git Bash에서 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고.
-- `loop-run.mjs`: 형 PC WSL의 Linux Node.js로 도는 루프 실행기(ADR-048). 슬롯마다 따로 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 `install-loop-node.sh`로 Node.js를 받은 뒤 작업 스케줄러에 등록합니다. 테스트는 `loop-run-test.sh`.
-- `loop-worker.sh`: 예전 bash 워커. `install-loop-worker.ps1 -Runner bash`로 되돌릴 때만 쓰며 7단계에서 지웁니다. `loop-common.sh`는 디스패처와 이 워커가 공유하는 라벨·표식 함수입니다.
-- `loop-dispatcher-test.sh`·`loop-worker-test.sh`: `test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 내 큐·라벨·복구 계약을 검증합니다. 디스패처 fixture는 Windows Git Bash에서도 Python 3 및 jq를 PATH에 두고 `PYTHON_BIN=python bash scripts/loop-dispatcher-test.sh`로 실행할 수 있습니다.
-- `loop-execute.mjs`: Node 워커가 `--decision-file` 또는 `--resume-worktree`로 호출하는 실행기입니다. Codex의 Spec 계획과 구현, 수리, 커밋, 로컬 PR 검사, 최신 main 반영, 게시와 원격 SHA 확인을 한 프로세스에서 처리합니다. 모델 폴백과 작업 사본 복구 계약은 기존과 같습니다. 검사 실패는 21, 차단은 20으로 전달합니다.
-- `autonomous-spec-loop.sh`: Bash 되돌리기용 실행기입니다. 7단계에서 기존 워커와 함께 정리합니다.
+- `loop-queue.sh`: 작업 고르기 연결부(ADR-050). 개발자 PC의 `loop-run.mjs`가 주기마다·항목이 끝난 직후 불러 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고. 테스트는 `loop-queue-test.sh`(`test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 냄).
+- `loop-run.mjs`: 개발자 PC WSL의 Linux Node.js로 도는 루프 실행기(ADR-048). loop-queue로 작업을 고르고, 슬롯마다 따로 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 `install-loop-node.sh`로 Node.js를 받은 뒤 작업 스케줄러에 등록합니다. 테스트는 `loop-run-test.sh`.
+- `loop-common.sh`: `loop-queue.sh`와 `loop-feedback.sh`가 공유하는 라벨·표식 함수입니다.
+- `loop-execute.mjs`: Node 워커가 `--decision-file` 또는 `--resume-worktree`로 호출하는 실행기입니다. Codex의 Spec 계획과 구현, 수리, 커밋, 로컬 PR 검사, 최신 main 반영, 게시와 원격 SHA 확인을 한 프로세스에서 처리합니다. 모델 폴백과 작업 사본 복구 계약은 기존과 같습니다. 검사 실패는 21, 차단은 20으로 전달합니다. `--publish`는 같은 게시 검증만 따로 실행합니다. 테스트는 `loop-execute-test.sh`·`loop-execute-publish-test.sh`(둘 다 `loop-run-test.sh`와 문서 하네스가 실행).
 - `create-codex-worktree.sh`: 최신 `origin/main`에서 Codex worktree를 생성합니다. Windows `codex.exe` 실행 경로에서는 WSL Git worktree 메타데이터 대신 `.git` 디렉터리를 가진 standalone clone을 사용합니다.
-- `publish-codex-branch.sh`: Bash 되돌리기용 게시기입니다. Node 실행기의 게시 검증도 같은 계약을 따릅니다.
 - `sync-main-checkout.sh`: 머지 후 변경 없는 primary `main` checkout만 `origin/main`으로 fast-forward합니다.
 - `sync-main-checkout-test.sh`: primary `main` 동기화의 clean/dirty/ahead/feature branch 계약을 검증합니다.
 
@@ -66,7 +63,7 @@ flowchart LR
 - CI는 [Docs Harness workflow](../.github/workflows/docs-harness.yml)에서 readiness gate를 실행합니다.
 - 모델 eval은 의도적으로 CI에서 실행하지 않습니다. API 비용 대신 필요할 때만 로컬 Codex 사용 한도를 소모합니다.
 - 서비스 변경은 [아키텍처 지도](../docs/ARCHITECTURE.md)와 활성 spec의 수용 기준을 함께 확인합니다.
-- `.github/workflows/autonomous-loop.yml`은 디스패처만 실행합니다. Codex 실행은 형 PC의 루프 워커가 맡습니다.
+- 작업 고르기와 Codex 실행은 개발자 PC의 루프 실행기(`loop-run.mjs`)가 맡습니다. Actions 디스패처 워크플로는 7단계에서 지웠습니다(ADR-050).
 
 ## Commands
 

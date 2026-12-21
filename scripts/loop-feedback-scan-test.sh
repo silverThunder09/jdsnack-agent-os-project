@@ -92,12 +92,13 @@ code=$?
 set -e
 [ "$code" = 20 ] && printf '%s' "$out" | jq -e '.reason == "pull_request_list_failed"' >/dev/null || fail "a failed PR listing must stop with needs_human: $code $out"
 
-# Wiring: the worker runs the scan between items; no workflow runs per CI completion.
-worker="$ROOT_DIR/scripts/loop-worker.sh"
-grep -q 'FEEDBACK_SECONDS="${JDSNACK_LOOP_FEEDBACK_SECONDS:-300}"' "$worker" || fail 'the worker must scan every 5 minutes by default'
-grep -q 'bash "$REPO/scripts/loop-feedback.sh" scan --state "$STATE_DIR/feedback-seen"' "$worker" || fail 'the worker must run the scan with its own state file'
-awk '/^ensure_token$/ { token = NR } /^run_feedback_scan$/ { scan = NR } /^cleanup_item_clones$/ { clean = NR } END { exit !(token && scan > token && clean > scan) }' "$worker" \
-  || fail 'the worker must scan after it has a token and before it takes an item'
+# Wiring: loop-run runs the scan on its own pass; no workflow runs per CI completion.
+runner="$ROOT_DIR/scripts/loop-run.mjs"
+grep -Fq "feedbackSeconds: intEnv('JDSNACK_LOOP_FEEDBACK_SECONDS', 300)" "$runner" || fail 'loop-run must scan every 5 minutes by default'
+grep -Fq "'scripts/loop-feedback.sh'), 'scan', '--state'" "$runner" || fail 'loop-run must run the scan with its own state file'
+grep -Fq "path.join(this.cfg.stateDir, 'feedback-seen')" "$runner" || fail 'loop-run must keep the scan state in its state directory'
+awk '/async tick\(\)/ { tick = NR } tick && /ensureToken\(\)/ && !token { token = NR } tick && /await this.feedbackScan\(\)/ && !scan { scan = NR } tick && /this.fillSlots\(\)/ && !fill { fill = NR } END { exit !(token && scan > token && fill > scan) }' "$runner" \
+  || fail 'loop-run must scan after it has a token and before it takes an item'
 [ ! -e "$ROOT_DIR/.github/workflows/pr-feedback-detector.yml" ] || fail 'the per-CI-run feedback workflow must be removed'
 grep -q 'bash scripts/loop-feedback.sh file \\' "$ROOT_DIR/.github/workflows/codex-branch-review.yml" || fail 'the review workflow must file rejections through loop-feedback'
 for old in file-review-rejection.sh pr-feedback-detector.sh; do

@@ -2,10 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PUBLISH=("$ROOT_DIR/scripts/publish-codex-branch.sh")
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  PUBLISH=(node "$ROOT_DIR/scripts/loop-execute.mjs" --publish)
-fi
+PUBLISH=(node "$ROOT_DIR/scripts/loop-execute.mjs" --publish)
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-publish.XXXXXX")"
 
 cleanup() {
@@ -219,14 +216,12 @@ git -C "$TEST_ROOT/work" merge-base --is-ancestor "$ticket_sha" "$retained_sha"
 git -C "$TEST_ROOT/work" merge-base --is-ancestor "$main_sha" "$retained_sha"
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
 expected_validation_count=4
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  validation_code=0
-  FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
-      "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main --preflight-attempt 2 || validation_code=$?
-  assert_eq 20 "$validation_code" 'preflight repair revalidates current main'
-  test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
-  expected_validation_count=5
-fi
+validation_code=0
+FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main --preflight-attempt 2 || validation_code=$?
+assert_eq 20 "$validation_code" 'preflight repair revalidates current main'
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+expected_validation_count=5
 validation_code=0
 FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
     "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume || validation_code=$?
@@ -308,11 +303,11 @@ touch "$spec/"{api-spec.md,ui-spec.md,plan.md}
 printf '| REQ-01 | AC-01 | TC-01 | api-spec.md | T1 |\n\n- REQ-01 / AC-01 / TC-01 검증 완료\n' > "$spec/traceability.md"
 cp "$ROOT_DIR/scripts/docs-harness.sh" "$docs_work/scripts/"
 touch "$docs_work/scripts/"{check-ai-readiness.py,autonomous_spec_loop.py}
-for test_script in loop-feedback-detect notify-needs-human backends-contract pr-contract-test publish-codex-branch create-codex-worktree sync-main-checkout; do
+for test_script in loop-feedback-detect notify-needs-human backends-contract pr-contract-test loop-execute-publish create-codex-worktree sync-main-checkout; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$docs_work/scripts/$test_script-test.sh"
     chmod +x "$docs_work/scripts/$test_script-test.sh"
 done
-cat > "$docs_work/scripts/autonomous-spec-loop-test.sh" <<'EOF'
+cat > "$docs_work/scripts/loop-execute-test.sh" <<'EOF'
 #!/usr/bin/env bash
 if [ "${HARNESS_FIXTURE_FAILURE:-}" = windows ]; then
     echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
@@ -321,7 +316,7 @@ fi
 echo 'unexpected harness regression' >&2
 exit 75
 EOF
-chmod +x "$docs_work/scripts/autonomous-spec-loop-test.sh"
+chmod +x "$docs_work/scripts/loop-execute-test.sh"
 git -C "$docs_work" add scripts README.md AGENTS.md .agent-os/standards/index.yml
 git -C "$docs_work" commit -qm 'test(loop): 문서 하네스 대역 준비'
 git -C "$docs_work" push -q origin main
@@ -360,4 +355,4 @@ grep -Fq 'warning: docs harness hit the Windows profile fixture issue (#418)' <<
 grep -Fq '문서 하네스의 Windows 전용 오류는 경고 처리' "$body"
 assert_eq "$(git -C "$docs_work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/docs-preflight)" 'warning still publishes the validated head'
 
-printf 'Codex branch publish tests passed\n'
+printf 'loop-execute publish tests passed\n'

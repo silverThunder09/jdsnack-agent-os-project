@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// loop-run: the owner-PC loop runner (thin loop steps 6a/6b).
+// loop-run: the owner-PC loop runner (thin loop steps 6a/6b/7).
 //
-// Runs inside WSL under the owner's GitHub and Codex sign-ins. Each slot takes
-// a `loop:queued` work item, runs it through loop-execute.mjs without a
-// time limit, opens the PR, and reports start, progress and result in one
-// issue comment. Unlike loop-worker.sh, every slot runs on its own: a free slot
-// takes new work on the next poll while the other slot is still busy (#604).
+// Runs inside WSL under the owner's GitHub and Codex sign-ins. It asks
+// loop-queue for the next work item (ADR-050), and each slot takes a
+// `loop:queued` work item, runs it through loop-execute.mjs without a time
+// limit, opens the PR, and reports start, progress and result in one issue
+// comment. Every slot runs on its own: a free slot takes new work on the next
+// poll while the other slot is still busy (#604).
 //
 // Modes:
 //   --once   one pass: fill each free slot once, wait for them, exit
@@ -14,8 +15,7 @@
 //            it, and start it again after each reload or crash
 //
 // One runner per WSL user: every mode holds an exclusive flock on
-// worker-mode.guard, which loop-worker.sh also takes, so the two runners never
-// work the queue at the same time.
+// worker-mode.guard, so two runners never work the queue at the same time.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -65,9 +65,9 @@ function config(argv) {
     heartbeatSeconds: intEnv('JDSNACK_LOOP_HEARTBEAT_SECONDS', 300, { min: 1 }),
     maxAttempts: intEnv('JDSNACK_LOOP_MAX_ATTEMPTS', 3, { min: 1 }),
     feedbackSeconds: intEnv('JDSNACK_LOOP_FEEDBACK_SECONDS', 300),
+    queueSeconds: intEnv('JDSNACK_LOOP_QUEUE_SECONDS', 120),
     limitRetryMinutes: intEnv('JDSNACK_LOOP_LIMIT_RETRY_MINUTES', 60),
     slots: process.env.JDSNACK_LOOP_SLOTS || '1',
-    dispatchWorkflow: process.env.JDSNACK_LOOP_DISPATCH_WORKFLOW || 'autonomous-loop.yml',
     trustedAuthor: process.env.JDSNACK_LOOP_TRUSTED_AUTHOR || 'github-actions[bot]',
     ghBin: process.env.GH_BIN || 'gh',
     guardDir: process.env.JDSNACK_LOOP_GUARD_DIR || path.join(os.homedir(), '.local/state/jdsnack-loop/guards'),
@@ -80,7 +80,7 @@ function config(argv) {
       process.stdout.write('Usage: scripts/loop-run.mjs [--once | --serve | --loop] [--repo PATH]\n\n'
         + 'Environment: GITHUB_REPOSITORY, GH_BIN, CODEX_BIN, JDSNACK_LOOP_HOME, JDSNACK_LOOP_SLOTS (1 or 2),\n'
         + 'JDSNACK_LOOP_POLL_SECONDS, JDSNACK_LOOP_HEARTBEAT_SECONDS, JDSNACK_LOOP_MAX_ATTEMPTS,\n'
-        + 'JDSNACK_LOOP_FEEDBACK_SECONDS.\n');
+        + 'JDSNACK_LOOP_FEEDBACK_SECONDS, JDSNACK_LOOP_QUEUE_SECONDS.\n');
       process.exit(0);
     } else fail(`unknown option ${arg}`);
   }
@@ -258,6 +258,7 @@ export class Runner {
     this.reserved = new Set(); // earlier items whose retained copy a slot is publishing
     this.stopping = false;
     this.wake = null;
+    this.queueDue = true; // pick work on the first pass after a start or reload
     this.tokenFromEnv = Boolean(process.env.GH_TOKEN);
     for (const dir of [cfg.stateDir, cfg.logDir, cfg.worktreeRoot]) fs.mkdirSync(dir, { recursive: true });
   }
@@ -329,14 +330,21 @@ export class Runner {
     this.addLabel(number, add);
   }
 
-  // Newest trusted marker the dispatcher wrote in the body or a comment.
+  // Markers count only from the former Actions dispatcher or the repository
+  // owner, whose sign-in loop-queue uses on this PC (ADR-050).
+  trusted(login) {
+    const name = String(login ?? '').toLowerCase();
+    return name !== '' && (name === this.cfg.trustedAuthor.toLowerCase()
+      || name === this.cfg.repository.split('/')[0].toLowerCase());
+  }
+
+  // Newest trusted marker loop-queue wrote in the body or a comment.
   itemPayload(number) {
-    const author = this.cfg.trustedAuthor;
     const texts = [];
     const issue = this.tryApi(`issues/${number}`);
-    if (issue?.user?.login === author) texts.push(issue.body ?? '');
+    if (this.trusted(issue?.user?.login)) texts.push(issue.body ?? '');
     for (const comment of this.tryApi(`issues/${number}/comments?per_page=100`) ?? []) {
-      if (comment.user?.login === author) texts.push(comment.body ?? '');
+      if (this.trusted(comment.user?.login)) texts.push(comment.body ?? '');
     }
     const found = texts.join('\n').match(new RegExp(`<!-- ${ITEM_MARKER}:[A-Za-z0-9+/=]* -->`, 'g'));
     if (!found) return null;
@@ -349,14 +357,15 @@ export class Runner {
     }
   }
 
-  wakeDispatcher() {
-    if (this.tryApi(`actions/workflows/${this.cfg.dispatchWorkflow}/dispatches`, { method: 'POST', fields: { ref: 'main' } }) === undefined) {
-      log('could not wake the dispatcher; it runs again on the next GitHub event');
-    }
+  // An item ended: pick the next one on the next pass instead of waiting for
+  // QUEUE_SECONDS, and start that pass now.
+  queueSoon() {
+    this.queueDue = true;
+    this.wake?.();
   }
 
   // ----------------------------------------------------------- item state
-  // Same files as loop-worker.sh, so an item can move between the two runners.
+  // Per-item state files under the state directory (item-N.json, blocked-N.resume).
   stateFile(number) {
     return path.join(this.cfg.stateDir, `item-${number}.json`);
   }
@@ -618,7 +627,7 @@ export class Runner {
       this.setLabels(number, LABEL.failed, LABEL.running, LABEL.queued);
       this.addLabel(number, LABEL.needsHuman);
     }
-    this.wakeDispatcher();
+    this.queueSoon();
   }
 
   finishFailedItem(ctx, exitCode, logFile, elapsed) {
@@ -1017,31 +1026,52 @@ export class Runner {
     const now = nowEpoch();
     if (now - last < this.cfg.feedbackSeconds) return;
     fs.writeFileSync(stamp, `${now}\n`);
-    const code = await new Promise((resolve) => {
-      const child = spawn('bash', [path.join(this.cfg.repo, 'scripts/loop-feedback.sh'), 'scan', '--state',
-        path.join(this.cfg.stateDir, 'feedback-seen')], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const code = await this.logged('feedback', 'bash', [path.join(this.cfg.repo, 'scripts/loop-feedback.sh'), 'scan', '--state',
+      path.join(this.cfg.stateDir, 'feedback-seen')]);
+    if (code !== 0) log(`feedback scan exited with ${code}`);
+  }
+
+  // loop-queue picks the next work item (ADR-050): every QUEUE_SECONDS, and on
+  // the pass after an item ends. It only writes issues and labels.
+  async queueScan() {
+    if (this.cfg.queueSeconds <= 0) return;
+    const stamp = path.join(this.cfg.stateDir, 'queue-scan.last');
+    const last = Number(readText(stamp).trim()) || 0;
+    const now = nowEpoch();
+    if (!this.queueDue && now - last < this.cfg.queueSeconds) return;
+    this.queueDue = false;
+    fs.writeFileSync(stamp, `${now}\n`);
+    const code = await this.logged('queue', 'bash', [path.join(this.cfg.repo, 'scripts/loop-queue.sh'), '--repo', this.cfg.repo,
+      '--event', 'schedule', '--event-key', `loop-run:${now}`, '--apply'], { ...process.env, JDSNACK_LOOP_SLOTS: String(this.cfg.slots) });
+    if (code !== 0) log(`queue exited with ${code}`);
+  }
+
+  // Runs a connector script and copies its output lines into the runner log.
+  logged(label, command, args, env = process.env) {
+    return new Promise((resolve) => {
+      const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
       let buffered = '';
       const onData = (chunk) => {
         buffered += chunk;
         const lines = buffered.split('\n');
         buffered = lines.pop();
-        for (const line of lines) log(`feedback: ${line}`);
+        for (const line of lines) log(`${label}: ${line}`);
       };
       child.stdout.setEncoding('utf8').on('data', onData);
       child.stderr.setEncoding('utf8').on('data', onData);
       child.on('error', () => resolve(127));
       child.on('close', (exit) => {
-        if (buffered) log(`feedback: ${buffered}`);
+        if (buffered) log(`${label}: ${buffered}`);
         resolve(exit ?? 1);
       });
     });
-    if (code !== 0) log(`feedback scan exited with ${code}`);
   }
 
   // Housekeeping shared by every pass. Never runs while a slot reads the clone.
   async tick() {
     if (!this.ensureToken()) return;
     await this.feedbackScan();
+    await this.queueScan();
     try {
       this.cleanupItemClones();
     } catch (error) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Shared helpers for the loop dispatcher (GitHub Actions) and the loop worker (owner PC).
+# Shared helpers for loop-queue and loop-feedback (both run on the owner PC).
 # Work items are GitHub issues. Their state lives in labels; the decision to
-# execute lives in a base64 marker written only by the trusted dispatcher.
+# execute lives in a base64 marker written only by a trusted author.
 
 LOOP_LABEL_QUEUED="loop:queued"
 LOOP_LABEL_RUNNING="loop:running"
@@ -39,6 +39,15 @@ loop_repo() {
   printf '%s\n' "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
 }
 
+loop_trusted_json() {
+  # Markers count only from these authors: the former Actions dispatcher
+  # (github-actions[bot]) and the repository owner, whose sign-in loop-queue
+  # uses on the PC (ADR-050). Lower case; compare with ascii_downcase.
+  local repo
+  repo="$(loop_repo)"
+  loop_jq -cn --arg bot "$LOOP_TRUSTED_AUTHOR" --arg owner "${repo%%/*}" '[$bot, $owner] | map(ascii_downcase) | unique'
+}
+
 loop_open_issue_numbers_with_label() {
   local label="$1"
   loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues?state=open&labels=${label}&per_page=100&sort=created&direction=asc" --paginate \
@@ -64,14 +73,14 @@ loop_encode_marker() {
 
 loop_item_payload() {
   # Prints the newest trusted marker payload for an issue (body or comments).
-  local number="$1" author_filter texts encoded
-  author_filter="$LOOP_TRUSTED_AUTHOR"
+  local number="$1" trusted texts encoded
+  trusted="$(loop_trusted_json)" || return 1
   texts="$(
     {
-      loop_gh api "repos/$(loop_repo)/issues/$number" \
-        --jq "select(.user.login == \"$author_filter\") | .body // empty"
-      loop_gh api "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
-        --jq ".[] | select(.user.login == \"$author_filter\") | .body // empty"
+      loop_gh api "repos/$(loop_repo)/issues/$number" |
+        loop_jq -r --argjson trusted "$trusted" 'select(.user.login | ascii_downcase | IN($trusted[])) | .body // empty'
+      loop_gh api "repos/$(loop_repo)/issues/$number/comments?per_page=100" |
+        loop_jq -r --argjson trusted "$trusted" '.[] | select(.user.login | ascii_downcase | IN($trusted[])) | .body // empty'
     } 2>/dev/null
   )" || true
   encoded="$(printf '%s\n' "$texts" | grep -o "<!-- $LOOP_ITEM_MARKER:[A-Za-z0-9+/=]* -->" | tail -n 1 |
