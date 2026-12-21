@@ -313,3 +313,9 @@
 - 결정: PC 워커를 WSL 안 Linux Node.js로 도는 `scripts/loop-run.mjs` 한 프로세스로 바꾸고, 슬롯마다 따로 폴링해 빈 슬롯이 다른 슬롯 작업 중에도 새 항목을 집게 합니다. 배제는 `worker-mode.guard` flock 하나, feedback scan·정리·한도 재개는 주기마다 돌며, 예전 워커는 설치 `-Runner bash`로 7단계까지 남깁니다.
 - 상태: `accepted` (2026-12-21 Issue #627, #604)
 - 상세: [adr-048-loop-run-node-runner](../adr/adr-048-loop-run-node-runner.md)
+
+## ADR-049 Node 작업 실행기와 게시 검증 통합
+
+- 결정: 항목마다 `scripts/loop-execute.mjs` Node 프로세스가 작업 사본 생성, Spec 승격·구현·수리, 커밋, 로컬 PR 검사, 최신 main 반영·재검증, 게시와 원격 SHA 확인을 처리합니다. Codex 한도 시 Claude 구현 폴백과 Claude 리뷰 장애 시 Codex 리뷰 폴백은 그대로이며, 기존 Bash 실행기·게시기는 `-Runner bash` 되돌리기용으로 7단계까지 남깁니다.
+- 상태: `accepted` (2026-12-21 Issue #629)
+- 상세: [adr-049-loop-execute-node-publish](../adr/adr-049-loop-execute-node-publish.md)
