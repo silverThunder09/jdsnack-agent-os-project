@@ -625,10 +625,16 @@ wait_for labels_are "213" '["loop:done"]'
 jq --argjson issue "$(parallel_issue 214 '["loop:queued"]')" --argjson other "$(parallel_issue 215 '[]')" \
   '.issues += [$issue, $other]' "$FAKE_GH_STATE" > "$TEST_ROOT/next.json" && mv "$TEST_ROOT/next.json" "$FAKE_GH_STATE"
 wait_for test -f "$BARRIER/214.ready"
+# Earlier serve/drain tests append to the same log. Wait for an acknowledgement
+# from this run, rather than a message written by a previous runner.
+drain_log_offset=$(wc -l < "$TEST_ROOT/serve.err")
+current_drain_ack() {
+  tail -n "+$((drain_log_offset + 1))" "$TEST_ROOT/serve.err" | grep -Fq 'stopping: waiting for running items to finish'
+}
 timeout 60 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" --loop-home "$JDSNACK_LOOP_HOME" > "$TEST_ROOT/drain-node.log" &
 drainer=$!
 wait_for grep -Fq 'Stopping loop runner' "$TEST_ROOT/drain-node.log"
-wait_for grep -Fq 'stopping: waiting for running items to finish' "$TEST_ROOT/serve.err"
+wait_for current_drain_ack
 set_fixture_label 215 loop:queued
 sleep 2.5
 kill -0 "$drainer" || fail 'reinstall must wait for the running item'
