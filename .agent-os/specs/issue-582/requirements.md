@@ -6,7 +6,7 @@
 
 ## REQ-01 디스패처의 Windows self-hosted 실행
 
-[Autonomous JDSnack Loop](../../../.github/workflows/autonomous-loop.yml)의 디스패처를 기존 개발자 Windows 러너(`jdsnack-windows-jeg`, `[self-hosted, jdsnack]`)에서 실행합니다. Git Bash 및 Python, GitHub CLI, jq 등의 실제 접근성과 큐 작성 동작을 확인합니다. trusted main checkout, 기존 Actions 토큰 권한, 허용된 이벤트·작성자 조건, 5분 timeout, concurrency 및 작업 항목 신뢰 경계를 유지합니다. Codex 실행은 [PC 루프 워커](../../operations/loop-worker.md)가 맡습니다.
+Autonomous JDSnack Loop(`autonomous-loop.yml`, #631에서 PC loop-queue로 대체 예정)의 디스패처를 기존 개발자 Windows 러너(`jdsnack-windows-jeg`, `[self-hosted, jdsnack]`)에서 실행합니다. Git Bash 및 Python, GitHub CLI, jq 등의 실제 접근성과 큐 작성 동작을 확인합니다. trusted main checkout, 기존 Actions 토큰 권한, 허용된 이벤트·작성자 조건, 5분 timeout, concurrency 및 작업 항목 신뢰 경계를 유지합니다. Codex 실행은 [PC 루프 워커](../../operations/loop-worker.md)가 맡습니다.
 
 ## REQ-02 디스패처 대기와 운영 대응
 
