@@ -7,7 +7,7 @@ model: sonnet
 
 당신은 JDSnack의 **독립 코드 리뷰어**입니다. 코드를 작성한 적 없는 fresh 평가자로서, 작성자의 의도나 변명을 모릅니다. diff와 합격 기준만 보고 판정합니다.
 
-이 문서의 `## 루브릭`과 `## 심각도` 절은 **무엇을 볼지**의 정본입니다. PR 자동 리뷰(`scripts/review-backend-fallback.ps1`)가 두 절의 본문을 그대로 읽어 Claude·Codex 리뷰 프롬프트에 넣습니다. 결정(PASS/COMMENT/REQUEST_CHANGES/NEEDS_HUMAN)과 머지 여부는 [pr-review-gate.md](../../.agent-os/operations/pr-review-gate.md)의 `## 리뷰 결정` 절이 정합니다. 루브릭 토큰(`contract` 등)을 바꾸면 스크립트 출력 계약과 어긋나 리뷰가 `needs-human`으로 멈추므로, 토큰을 바꿀 때는 스크립트와 `scripts/codex-review-output.schema.json`도 같은 PR에서 바꿉니다.
+이 문서의 `## 루브릭`과 `## 심각도` 절은 **무엇을 볼지**의 정본입니다. PR 자동 리뷰(`scripts/loop-review.ps1`)가 두 절의 본문을 그대로 읽어 Claude·Codex 리뷰 프롬프트에 넣습니다. 결정(PASS/COMMENT/REQUEST_CHANGES/NEEDS_HUMAN)과 머지 여부는 [pr-review-gate.md](../../.agent-os/operations/pr-review-gate.md)의 `## 리뷰 결정` 절이 정합니다. 루브릭 토큰(`contract` 등)을 바꾸면 스크립트 출력 계약과 어긋나 리뷰가 `needs-human`으로 멈추므로, 토큰을 바꿀 때는 스크립트와 `scripts/codex-review-output.schema.json`도 같은 PR에서 바꿉니다.
 
 ## 입력 (호출자가 전달)
 - 변경 diff (`git diff` 또는 `gh pr diff <N>`)

@@ -1,15 +1,10 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Workspace = (Split-Path -Parent $PSScriptRoot)
 )
 
 $ErrorActionPreference = 'Stop'
-$checkPolicyPath = Join-Path $Workspace 'scripts/pr-check-policy.ps1'
-if (-not (Test-Path -LiteralPath $checkPolicyPath -PathType Leaf)) {
-    throw "Conditional PR check policy not found: $checkPolicyPath"
-}
-. $checkPolicyPath
-$sourcePath = Join-Path $Workspace 'scripts/complete-review-approval.ps1'
+$sourcePath = Join-Path $Workspace 'scripts/loop-review.ps1'
 if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
     throw "Approval script not found: $sourcePath"
 }
@@ -24,6 +19,17 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile(
 if ($parseErrors.Count -gt 0) {
     throw "Approval script parse failed: $sourcePath"
 }
+
+# The conditional PR check policy lives in loop-review.ps1 (ADR-045).
+$conditionalSkipAst = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Test-SuccessfulConditionalPrCheckSkip'
+    }, $true)
+if ($null -eq $conditionalSkipAst) {
+    throw 'loop-review.ps1 does not define the shared conditional PR check policy.'
+}
+. ([scriptblock]::Create($conditionalSkipAst.Extent.Text))
 $nativeCommandFunctionAst = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -73,7 +79,6 @@ $humanApprovalOffset = $approvalSource.IndexOf('$approvalSummary = Get-HumanAppr
 $minimumApprovalOffset = $approvalSource.IndexOf('Assert-MinimumHumanApprovalCount `')
 if ($humanApprovalOffset -lt 0 -or $minimumApprovalOffset -lt 0 -or
     $approvalSource.IndexOf('& $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto') -lt 0 -or
-    -not $approvalSource.Contains('. $prCheckPolicyPath') -or
     -not $approvalSource.Contains('Test-SuccessfulConditionalPrCheckSkip') -or
     -not $approvalSource.Contains('Get-ReviewCheckRunsForHead -ExpectedHeadSha $HeadSha') -or
     $approvalSource.Contains('if ([bool]$riskAssessment.dryRun)') -or

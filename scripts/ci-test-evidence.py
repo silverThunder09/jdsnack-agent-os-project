@@ -44,8 +44,8 @@ SUITES.update({
     ) for name in (
         'install-loop-worker-test', 'review-risk-test', 'secure-review-temp-acl-contract-test',
         'codex-review-outcome-parser-test', 'verify-trusted-hook-bundle-acl-test',
-        'verify-codex-auth-permissions-test', 'review-backend-fallback-contract-test',
-        'complete-review-approval-contract-test',
+        'verify-codex-auth-permissions-test', 'loop-review-review-test',
+        'loop-review-approve-test',
     )
 })
 SUITES.update({name: f'./scripts/{name}.sh' for name in (

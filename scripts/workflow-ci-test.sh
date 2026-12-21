@@ -226,12 +226,12 @@ if command -v cygpath >/dev/null 2>&1; then
     || { echo 'scripts/verify-codex-auth-permissions-test.ps1 is missing' >&2; exit 1; }
   run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/verify-codex-auth-permissions-test.ps1" -Workspace "$ROOT_DIR"
 fi
-test -f "$ROOT_DIR/scripts/review-backend-fallback-contract-test.ps1" \
-  || { echo 'scripts/review-backend-fallback-contract-test.ps1 is missing' >&2; exit 1; }
-run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/review-backend-fallback-contract-test.ps1" -Workspace "$ROOT_DIR"
-test -f "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
-  || { echo 'scripts/complete-review-approval-contract-test.ps1 is missing' >&2; exit 1; }
-run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" -Workspace "$ROOT_DIR"
+test -f "$ROOT_DIR/scripts/loop-review-review-test.ps1" \
+  || { echo 'scripts/loop-review-review-test.ps1 is missing' >&2; exit 1; }
+run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/loop-review-review-test.ps1" -Workspace "$ROOT_DIR"
+test -f "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
+  || { echo 'scripts/loop-review-approve-test.ps1 is missing' >&2; exit 1; }
+run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/loop-review-approve-test.ps1" -Workspace "$ROOT_DIR"
 run_suite bash "$ROOT_DIR/scripts/pre-push-ai-review-test.sh"
 for trusted_hook in \
   "$ROOT_DIR/scripts/trusted-hooks/pre-commit" \
