@@ -277,3 +277,9 @@
 - 결정: Windows 루프 워커는 `codex exec` 대신 `scripts/codex-app-server-run.mjs`로 app-server 턴을 실행해 데스크톱 앱에 기록을 남깁니다. 시작 실패 때만 exec로 다시 실행하고, `JDSNACK_CODEX_TRANSPORT=exec`로 되돌립니다.
 - 상태: `accepted` (2026-12-21 Issue #615)
 - 상세: [adr-042-codex-app-server-transport](../adr/adr-042-codex-app-server-transport.md)
+
+## ADR-043 루프 에이전트 규칙을 프롬프트에서 문서로 옮기기
+
+- 결정: 루프 실행기가 Codex·Claude에게 주는 규칙의 정본은 `.agent-os/operations/loop-agent-guide.md`입니다. 프롬프트는 작업 종류, 읽을 절 이름, 실행마다 달라지는 값만 담습니다.
+- 상태: `accepted` (2026-12-21 Issue #617)
+- 상세: [adr-043-loop-rules-in-guide](../adr/adr-043-loop-rules-in-guide.md)
