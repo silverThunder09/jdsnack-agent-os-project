@@ -1139,4 +1139,99 @@ $protection | ConvertTo-Json -Depth 10 -Compress
 }
 
 
+# ADR-046 (#588): after queueing Squash auto-merge, a COMMENT handled as PASS
+# files its P2/P3 findings as one follow-up bug issue per PR.
+foreach ($functionName in @('Get-ReviewFindingLines', 'New-ReviewFollowUpIssueBody', 'Publish-ReviewFollowUpIssue')) {
+    $followUpAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq $functionName
+        }, $true)
+    if ($null -eq $followUpAst) {
+        throw "$functionName function was not found."
+    }
+    . ([scriptblock]::Create($followUpAst.Extent.Text))
+}
+$queueIndex = $approvalSource.IndexOf('& $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto')
+$followUpIndex = $approvalSource.IndexOf('$followUpIssue = Publish-ReviewFollowUpIssue -Report $report')
+if ($followUpIndex -lt 0 -or $followUpIndex -lt $queueIndex) {
+    throw '#588: the follow-up issue must be filed only after Squash auto-merge is queued.'
+}
+$workflowSource = [System.IO.File]::ReadAllText((Join-Path $Workspace '.github/workflows/codex-branch-review.yml'), [System.Text.Encoding]::UTF8)
+if ($workflowSource -notmatch '(?s)  queue_squash:.*?permissions:\s*\r?\n(?:\s+[a-z-]+: (?:read|write)\r?\n)*?\s+issues: write') {
+    throw '#588: queue_squash needs issues: write to file the follow-up issue.'
+}
+
+$followUpTempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('jdsnack-review-followup-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $followUpTempRoot -Force | Out-Null
+try {
+    & {
+        $PullRequestNumber = 579
+        $Repository = 'owner/jdsnack'
+        $script:ghPath = Join-Path $followUpTempRoot 'gh.ps1'
+        $env:JDSNACK_FOLLOWUP_LOG = Join-Path $followUpTempRoot 'gh.log'
+        $env:JDSNACK_FOLLOWUP_ISSUES = Join-Path $followUpTempRoot 'issues.json'
+        $env:JDSNACK_FOLLOWUP_BODY = Join-Path $followUpTempRoot 'body.md'
+        @'
+$arguments = @($args | ForEach-Object { [string]$_ })
+Add-Content -LiteralPath $env:JDSNACK_FOLLOWUP_LOG -Value ($arguments -join '|')
+if ($arguments[0] -eq 'api' -and $arguments[1] -eq 'user') { Write-Output 'owner'; $global:LASTEXITCODE = 0; return }
+if ($arguments -contains '--paginate') { Get-Content -LiteralPath $env:JDSNACK_FOLLOWUP_ISSUES -Raw; $global:LASTEXITCODE = 0; return }
+if ($arguments -contains 'POST') {
+    $bodyArgument = $arguments | Where-Object { $_ -like 'body=@*' } | Select-Object -First 1
+    Copy-Item -LiteralPath $bodyArgument.Substring(6) -Destination $env:JDSNACK_FOLLOWUP_BODY
+    Write-Output '901'; $global:LASTEXITCODE = 0; return
+}
+$global:LASTEXITCODE = 1
+'@ | Set-Content -LiteralPath $script:ghPath -Encoding utf8
+
+        $mergedReport = @"
+# Review Result
+
+- decision: PASS
+- decision note: COMMENT 4/5 with only P2/P3 findings is handled as PASS; the findings go to a follow-up bug issue (ADR-046)
+- score: 4/5
+- reviewed head SHA: $('b' * 40)
+
+## Findings
+
+- P2 빈 목록 집계가 0 대신 오류를 냅니다.
+- P3 로그 문구가 다른 단계와 다릅니다.
+
+## Summary
+
+- conclusion: 남은 P2·P3는 머지를 막지 않습니다.
+"@
+        '[[]]' | Set-Content -LiteralPath $env:JDSNACK_FOLLOWUP_ISSUES -Encoding utf8
+        $created = Publish-ReviewFollowUpIssue -Report $mergedReport
+        $log = @(Get-Content -LiteralPath $env:JDSNACK_FOLLOWUP_LOG)
+        $post = @($log | Where-Object { $_ -match '\|POST\|' })
+        if ($created -ne 901 -or $post.Count -ne 1 -or $post[0] -notmatch [regex]::Escape('title=[Bug] 리뷰 후속: PR #579 남은 P2·P3 지적') -or $post[0] -match 'labels') {
+            throw "#588: the follow-up bug issue was not created once without labels: $($log -join ' / ')"
+        }
+        $body = [System.IO.File]::ReadAllText($env:JDSNACK_FOLLOWUP_BODY, [System.Text.Encoding]::UTF8)
+        foreach ($expected in @('<!-- jdsnack-review-followup:pr-579 -->', '### Work type', 'Bug', '### Problem or requirement', '/owner/jdsnack/pull/579', '- P2 빈 목록 집계', '- P3 로그 문구', '### Acceptance notes')) {
+            if (-not $body.Contains($expected)) { throw "#588: the follow-up issue body is missing '$expected'." }
+        }
+
+        # A rerun reuses the existing issue instead of opening a duplicate.
+        Clear-Content -LiteralPath $env:JDSNACK_FOLLOWUP_LOG
+        "[[{`"number`": 900, `"body`": `"<!-- jdsnack-review-followup:pr-579 -->\nold`"}]]" | Set-Content -LiteralPath $env:JDSNACK_FOLLOWUP_ISSUES -Encoding utf8
+        $reused = Publish-ReviewFollowUpIssue -Report $mergedReport
+        if ($reused -ne 900 -or @(Get-Content -LiteralPath $env:JDSNACK_FOLLOWUP_LOG | Where-Object { $_ -match '\|POST\|' }).Count -ne 0) {
+            throw '#588: a rerun opened a duplicate follow-up issue.'
+        }
+
+        # A plain PASS (no decision note) files nothing.
+        Clear-Content -LiteralPath $env:JDSNACK_FOLLOWUP_LOG
+        if ($null -ne (Publish-ReviewFollowUpIssue -Report ($mergedReport -replace '(?m)^- decision note:.*\r?\n', '')) -or
+            @(Get-Content -LiteralPath $env:JDSNACK_FOLLOWUP_LOG).Count -ne 0) {
+            throw '#588: a plain PASS filed a follow-up issue.'
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $followUpTempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item Env:JDSNACK_FOLLOWUP_LOG, Env:JDSNACK_FOLLOWUP_ISSUES, Env:JDSNACK_FOLLOWUP_BODY -ErrorAction SilentlyContinue
+}
+
 Write-Output 'Complete review approval contract tests passed'
