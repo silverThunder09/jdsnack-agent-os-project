@@ -307,3 +307,9 @@
 - 결정: `file-review-rejection.sh`·`pr-feedback-detector.sh`를 `scripts/loop-feedback.sh`(`file`·`detect`·`scan`) 하나로 합치고, CI 실패 감지는 루프 워커가 5분마다 부르는 `scan`으로 옮겨 `pr-feedback-detector.yml`을 없앱니다. 리뷰 반려는 리뷰 워크플로가 바로 남깁니다.
 - 상태: `accepted` (2026-12-21 Issue #624)
 - 상세: [adr-047-loop-feedback-connector](../adr/adr-047-loop-feedback-connector.md)
+
+## ADR-048 PC 워커를 Node loop-run으로 바꾸고 슬롯마다 따로 돌기
+
+- 결정: PC 워커를 WSL 안 Linux Node.js로 도는 `scripts/loop-run.mjs` 한 프로세스로 바꾸고, 슬롯마다 따로 폴링해 빈 슬롯이 다른 슬롯 작업 중에도 새 항목을 집게 합니다. 배제는 `worker-mode.guard` flock 하나, feedback scan·정리·한도 재개는 주기마다 돌며, 예전 워커는 설치 `-Runner bash`로 7단계까지 남깁니다.
+- 상태: `accepted` (2026-12-21 Issue #627, #604)
+- 상세: [adr-048-loop-run-node-runner](../adr/adr-048-loop-run-node-runner.md)

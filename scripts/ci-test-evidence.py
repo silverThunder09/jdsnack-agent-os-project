@@ -32,7 +32,7 @@ KNOWN_JOBS = set(JOB_FILTERS) | {
 }
 SUITES = {
     name: f'bash scripts/{name}.sh' for name in (
-        'loop-dispatcher-test', 'loop-worker-test', 'loop-feedback-file-test', 'loop-feedback-scan-test',
+        'loop-dispatcher-test', 'loop-worker-test', 'loop-run-test', 'loop-feedback-file-test', 'loop-feedback-scan-test',
         'pr-contract-test-test', 'pr-review-gate-test', 'pre-push-git-invocation-test',
         'install-git-hooks-test', 'pre-push-empty-diff-test', 'pre-push-ai-review-test',
         'backends-contract-test', 'real-url-e2e-test',
