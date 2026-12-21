@@ -3,6 +3,10 @@ set -euo pipefail
 export JDSNACK_BUILD_TOOLS=native  # stay on fixture tools inside WSL
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Keep the existing Workflow CI suite name and verify the new item/publish
+# path against the same isolated fixtures as the Bash rollback path.
+JDSNACK_TEST_NODE_EXECUTOR=1 bash "$ROOT_DIR/scripts/publish-codex-branch-test.sh"
+JDSNACK_TEST_NODE_EXECUTOR=1 bash "$ROOT_DIR/scripts/autonomous-spec-loop-test.sh"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-run-test.XXXXXX")"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"' EXIT
 
@@ -23,7 +27,7 @@ REPO="$TEST_ROOT/repo"
 mkdir -p "$REPO/scripts" "$REPO/.github"
 cp "$ROOT_DIR/backends.json" "$REPO/"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$REPO/.github/"
-cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-run.mjs,autonomous-spec-loop.sh,publish-codex-branch.sh,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
+cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-run.mjs,loop-execute.mjs,autonomous-spec-loop.sh,publish-codex-branch.sh,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
 git -C "$REPO" init -q -b main
 git -C "$REPO" -c user.name=t -c user.email=t@example.com add -A
 git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm fixture
@@ -44,6 +48,7 @@ printf 'issue_title=%s\n' "${JDSNACK_ISSUE_TITLE:-}"
 timeout 3 cat >/dev/null || { echo 'executor stdin was left open' >&2; exit 99; }
 case "${EXECUTOR_MODE:-ok}" in
   ok)
+    if [ -n "${EXECUTOR_HUP_FILE:-}" ]; then touch "$EXECUTOR_HUP_FILE"; fi
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
     echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
@@ -128,6 +133,14 @@ labels_of() { jq -c --argjson n "$1" '.issues[] | select(.number == $n) | .label
 status_of() { jq -r --argjson n "$1" '[.comments[] | select(.issue == $n and (.body | contains("jdsnack-loop-status")))] | last | .body' "$FAKE_GH_STATE"; }
 # Like the scheduled task, keep the worker's stdin open for the whole run.
 run_worker() { node "$REPO/scripts/loop-run.mjs" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60); }
+wait_for() {
+  local tick
+  for (( tick=0; tick<300; tick++ )); do
+    if "$@"; then return 0; fi
+    sleep 0.1
+  done
+  fail "timed out waiting for $*"
+}
 # Pure formatting helpers are exported by the runner.
 runner_fn() { node --input-type=module -e "import * as r from '$REPO/scripts/loop-run.mjs'; const out = r[process.argv[1]](...process.argv.slice(2)); if (out !== '') console.log(out);" "$@"; }
 
@@ -431,9 +444,9 @@ test -z "$(git -C "$seed" ls-remote "$remote" refs/heads/codex/conflict-T1)"
 # 8. Closing the launching console sends SIGHUP to the whole session;
 #    the worker and the executor must keep running and finish the item.
 set_state "{\"issues\":[$(ticket_issue 109 '["loop:queued"]')]}"
-EXECUTOR_SLEEP=3 setsid node "$REPO/scripts/loop-run.mjs" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60) &
+EXECUTOR_SLEEP=3 EXECUTOR_HUP_FILE="$TEST_ROOT/hup-started" setsid node "$REPO/scripts/loop-run.mjs" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60) &
 hup_pid=$!
-sleep 1.5
+wait_for test -e "$TEST_ROOT/hup-started"
 kill -HUP -- "-$hup_pid" 2>/dev/null || kill -HUP "$hup_pid"
 wait "$hup_pid" || true
 [ "$(labels_of 109)" = '["loop:done"]' ] || fail "SIGHUP must not stop the worker: $(labels_of 109)"
@@ -516,14 +529,6 @@ spec_payload='{"version":1,"kind":"spec","key":"spec:parallel","decision":{"stat
 parallel_issue() { ticket_issue "$1" "$2" '' "${spec_payload//parallel/parallel-$1}"; }
 export BARRIER="$TEST_ROOT/barrier"
 mkdir "$BARRIER"
-wait_for() {
-  local tick
-  for (( tick=0; tick<300; tick++ )); do
-    if "$@"; then return 0; fi
-    sleep 0.1
-  done
-  fail "timed out waiting for $*"
-}
 set_fixture_label() {
   "$GH_BIN" api -X POST "repos/$GITHUB_REPOSITORY/issues/$1/labels" -f "labels[]=$2" >/dev/null
 }
@@ -620,9 +625,10 @@ wait_for labels_are "213" '["loop:done"]'
 jq --argjson issue "$(parallel_issue 214 '["loop:queued"]')" --argjson other "$(parallel_issue 215 '[]')" \
   '.issues += [$issue, $other]' "$FAKE_GH_STATE" > "$TEST_ROOT/next.json" && mv "$TEST_ROOT/next.json" "$FAKE_GH_STATE"
 wait_for test -f "$BARRIER/214.ready"
-timeout 60 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" > "$TEST_ROOT/drain-node.log" &
+timeout 60 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" --loop-home "$JDSNACK_LOOP_HOME" > "$TEST_ROOT/drain-node.log" &
 drainer=$!
 wait_for grep -Fq 'Stopping loop runner' "$TEST_ROOT/drain-node.log"
+wait_for grep -Fq 'stopping: waiting for running items to finish' "$TEST_ROOT/serve.err"
 set_fixture_label 215 loop:queued
 sleep 2.5
 kill -0 "$drainer" || fail 'reinstall must wait for the running item'

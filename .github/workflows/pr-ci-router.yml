@@ -70,6 +70,7 @@ jobs:
               - 'scripts/autonomous-spec-loop*.sh'
               - 'scripts/loop-*.sh'
               - 'scripts/loop-run.mjs'
+              - 'scripts/loop-execute.mjs'
               - 'scripts/loop-worker-drain.py'
               - 'scripts/install-loop-worker*.ps1'
               - 'scripts/install-loop-node.sh'

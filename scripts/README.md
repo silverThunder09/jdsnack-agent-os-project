@@ -31,9 +31,10 @@
 - `loop-run.mjs`: 형 PC WSL의 Linux Node.js로 도는 루프 실행기(ADR-048). 슬롯마다 따로 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 `install-loop-node.sh`로 Node.js를 받은 뒤 작업 스케줄러에 등록합니다. 테스트는 `loop-run-test.sh`.
 - `loop-worker.sh`: 예전 bash 워커. `install-loop-worker.ps1 -Runner bash`로 되돌릴 때만 쓰며 7단계에서 지웁니다. `loop-common.sh`는 디스패처와 이 워커가 공유하는 라벨·표식 함수입니다.
 - `loop-dispatcher-test.sh`·`loop-worker-test.sh`: `test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 내 큐·라벨·복구 계약을 검증합니다. 디스패처 fixture는 Windows Git Bash에서도 Python 3 및 jq를 PATH에 두고 `PYTHON_BIN=python bash scripts/loop-dispatcher-test.sh`로 실행할 수 있습니다.
-- `autonomous-spec-loop.sh`: 워커가 `--decision-file`로 호출하는 실행기입니다. Codex가 `backends.json`의 `documentation-planning.model`로 Spec을 계획하고 `implementation.model`로 티켓·버그를 구현하며, 후보 시작 조건 대기는 `needs_human`·notice·step summary와 종료 코드 0으로 보고하고 작업을 중단합니다. 나머지 차단·실행 오류는 종료 코드 20입니다.
+- `loop-execute.mjs`: Node 워커가 `--decision-file` 또는 `--resume-worktree`로 호출하는 실행기입니다. Codex의 Spec 계획과 구현, 수리, 커밋, 로컬 PR 검사, 최신 main 반영, 게시와 원격 SHA 확인을 한 프로세스에서 처리합니다. 모델 폴백과 작업 사본 복구 계약은 기존과 같습니다. 검사 실패는 21, 차단은 20으로 전달합니다.
+- `autonomous-spec-loop.sh`: Bash 되돌리기용 실행기입니다. 7단계에서 기존 워커와 함께 정리합니다.
 - `create-codex-worktree.sh`: 최신 `origin/main`에서 Codex worktree를 생성합니다. Windows `codex.exe` 실행 경로에서는 WSL Git worktree 메타데이터 대신 `.git` 디렉터리를 가진 standalone clone을 사용합니다.
-- `publish-codex-branch.sh`: 작업 브랜치 일치·stale `origin/main` 기준을 확인하고 브랜치 ref로 pre-push를 실행한 뒤 원격 SHA를 검증합니다.
+- `publish-codex-branch.sh`: Bash 되돌리기용 게시기입니다. Node 실행기의 게시 검증도 같은 계약을 따릅니다.
 - `sync-main-checkout.sh`: 머지 후 변경 없는 primary `main` checkout만 `origin/main`으로 fast-forward합니다.
 - `sync-main-checkout-test.sh`: primary `main` 동기화의 clean/dirty/ahead/feature branch 계약을 검증합니다.
 

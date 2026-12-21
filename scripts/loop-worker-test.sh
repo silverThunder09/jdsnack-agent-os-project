@@ -768,7 +768,7 @@ timeout 30 bash "$other_install/loop-worker.sh" --repo "$REPO" --loop &
 other_poll=$!
 wait_for test -f "$BARRIER/drain-cycle.ready"
 wait_for test -f "$BARRIER/drain-other.ready"
-timeout 30 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" > "$TEST_ROOT/drain.log" &
+timeout 30 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" --loop-home "$JDSNACK_LOOP_HOME" > "$TEST_ROOT/drain.log" &
 drainer=$!
 wait_for grep -Fq 'Waiting for existing worker cycles' "$TEST_ROOT/drain.log"
 kill -0 "$drainer" || fail 'reinstall must wait for the active worker cycle'

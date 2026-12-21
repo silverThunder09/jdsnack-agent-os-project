@@ -8,6 +8,10 @@ export JDSNACK_BUILD_TOOLS=native
 unset JDSNACK_LOOP_STATE_DIR JDSNACK_WORKTREE_TMPDIR JDSNACK_LOOP_SLOTS
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+EXECUTOR=(bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh")
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  EXECUTOR=(node "$ROOT_DIR/scripts/loop-execute.mjs")
+fi
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
 cleanup() { [ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
@@ -38,14 +42,20 @@ set +e
 missing_jq_output="$(
   PATH="$TEST_ROOT/bin:$PATH" \
   JQ_BIN=missing-jq \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key missing-jq
 )"
 missing_jq_code=$?
 set -e
-test "$missing_jq_code" -eq 20
-grep -q '"status":"needs_human"' <<<"$missing_jq_output"
-grep -q '"reason":"jq_unavailable"' <<<"$missing_jq_output"
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  # The Node executor parses JSON directly; jq is no longer its dependency.
+  test "$missing_jq_code" -eq 0
+  grep -q '"status":"idle"' <<<"$missing_jq_output"
+else
+  test "$missing_jq_code" -eq 20
+  grep -q '"status":"needs_human"' <<<"$missing_jq_output"
+  grep -q '"reason":"jq_unavailable"' <<<"$missing_jq_output"
+fi
 
 # A queue awaiting a product signal must stop work without failing CI.
 printf 'active_specs: []\n' > "$TEST_ROOT/.agent-os/standards/index.yml"
@@ -59,7 +69,7 @@ EOF
 summary_path="$TEST_ROOT/step-summary.md"
 set +e
 waiting_output="$(SECURITY_BIN=missing-security GITHUB_STEP_SUMMARY="$summary_path" \
-  JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key waiting:fixture --apply)"
 waiting_code=$?
 set -e
@@ -79,7 +89,7 @@ mkdir -p "$TEST_ROOT/.agent-os/runtime"
 printf 'invalid json\n' > "$TEST_ROOT/.agent-os/runtime/autonomous-loop-state.json"
 set +e
 invalid_output="$(SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=fixture \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key invalid:fixture --apply)"
 invalid_code=$?
 set -e
@@ -96,7 +106,7 @@ sed 's/구현 상태: `completed`/구현 상태: `in-progress`/' \
   "$TEST_ROOT/completed-plan.md" > "$TEST_ROOT/.agent-os/specs/current/plan.md"
 set +e
 blocked_output="$(SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=fixture \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key blocked:fixture --apply)"
 blocked_code=$?
 set -e
@@ -117,7 +127,7 @@ json.dump({"version": 1, "candidates": [json.loads(sys.argv[2]), {
 }]}, open(path, "w"), indent=2)
 PY
 
-output="$(JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+output="$(JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
   --repo "$TEST_ROOT" --event push --event-key merge:fixture --apply)"
 printf '%s\n' "$output"
 test -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
@@ -134,7 +144,7 @@ cat > "$TEST_ROOT/issue.json" <<'EOF'
 }
 EOF
 rm -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
-issue_output="$(JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+issue_output="$(JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
   --repo "$TEST_ROOT" --event issues --event-key issue:77 --event-path "$TEST_ROOT/issue.json" --apply)"
 printf '%s\n' "$issue_output"
 grep -q '"status": "dispatch_issue"' "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
@@ -150,7 +160,7 @@ cat > "$TEST_ROOT/feature-issue.json" <<'EOF'
 }
 EOF
 rm -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
-feature_output="$(JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+feature_output="$(JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
   --repo "$TEST_ROOT" --event issues --event-key issue:88 --event-path "$TEST_ROOT/feature-issue.json" --apply)"
 printf '%s\n' "$feature_output"
 grep -q '"status": "promote_spec"' "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
@@ -339,7 +349,7 @@ run_ticket() {
     JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/codex-sessions" \
     JDSNACK_PR_BODY_FILE="$TEST_ROOT/ticket-body.md" JDSNACK_LOOP_FAILURE_FILE="$TEST_ROOT/ticket-failure" \
     JDSNACK_CODEX_LIMIT_RECHECK_SECONDS=0 \
-    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" \
       --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
       --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
   if [ "$actual_exit" -ne "$expected_exit" ]; then
@@ -573,7 +583,7 @@ run_bug() {
     CODEX_FIXTURE_PATH="$changed_file" CODEX_FIXTURE_PDF="$ROOT_DIR/frontend/e2e/fixtures/resume-image-only.pdf" \
     CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_WORKTREE_TMPDIR= \
     JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
-    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" \
       --decision-file "$TEST_ROOT/bug-decision.json" --event-key "bug:$issue_number" \
       --apply > "$TEST_ROOT/bug-output" 2>&1 || actual_exit=$?
   if [ "$actual_exit" -ne "$expected_exit" ]; then
@@ -677,7 +687,7 @@ GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_E
   CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
   CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
   JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+  "${EXECUTOR[@]}" --repo "$runner_repo" \
     --decision-file "$TEST_ROOT/repair-decision.json" --event-key repair:401 \
     --apply > "$TEST_ROOT/repair-output" 2>&1 || repair_exit=$?
 if [ "$repair_exit" -ne 0 ]; then
@@ -789,13 +799,18 @@ gh() {
   esac
 }
 export -f gh
+cat > "$TEST_ROOT/bin/gh-promotion-fixture" <<'EOF'
+#!/usr/bin/env bash
+gh "$@"
+EOF
+chmod +x "$TEST_ROOT/bin/gh-promotion-fixture"
 mkdir "$TEST_ROOT/promotion-meta"
 PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" \
-  PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN=gh GITHUB_REPOSITORY=fixture/repo \
+  PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
   GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 JDSNACK_LOOP_EXECUTOR=real \
   GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com \
   JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+  "${EXECUTOR[@]}" --repo "$runner_repo" \
     --decision-file "$TEST_ROOT/promotion.json" --event-key promotion:fixture --apply \
     > "$TEST_ROOT/promotion-output" 2>&1 || { cat "$TEST_ROOT/promotion-output" >&2; exit 1; }
 
@@ -864,7 +879,7 @@ recovery() {
   jq -cn --arg sha "$1" '{status:"reconcile_ticket", spec_slug:"current", ticket_id:"T1", pull:400, merge_sha:$sha}' > "$recovery_decision"
   GH_BIN=true CODEX_BIN=missing-codex CLAUDE_BIN=missing-claude \
   JDSNACK_PR_BODY_FILE="$TEST_ROOT/recovery-body.md" JDSNACK_WORKTREE_TMPDIR="$TEST_ROOT/recovery-worktrees" \
-    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$recovery_repo" \
+    "${EXECUTOR[@]}" --repo "$recovery_repo" \
       --decision-file "$recovery_decision" --event-key "recovery:$1" --apply > "$TEST_ROOT/recovery-output" 2>&1
 }
 recovery_code=0
@@ -889,9 +904,19 @@ if command -v node >/dev/null 2>&1; then
     sed -n "/^$fn() {/,/^}/p" "$ROOT_DIR/scripts/autonomous-spec-loop.sh"; done)"
   test "$(printf '%s\n' "$transport_fns" | grep -c '() {$')" -eq 4
   transport_run() {
-    env "$@" bash -c 'CODEX_TRANSPORT_UNAVAILABLE_EXIT=75; ROOT_DIR="$1"; branch=codex/transport-T1
+    if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+      env "$@" JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/empty-sessions" node --input-type=module -e '
+        const {Executor} = await import(process.argv[2]);
+        const executor = new Executor({"--repo": process.argv[3]});
+        executor.worktree = process.argv[3]; executor.branch = "codex/transport-T1";
+        const result = await executor.runCodex({model:"m",effort:"low"}, "프롬프트");
+        process.exitCode = result.code;
+      ' transport "$ROOT_DIR/scripts/loop-execute.mjs" "$TEST_ROOT"
+    else
+      env "$@" bash -c 'CODEX_TRANSPORT_UNAVAILABLE_EXIT=75; ROOT_DIR="$1"; branch=codex/transport-T1
 '"$transport_fns"'
 run_codex exec --cd /work --sandbox workspace-write --model m "프롬프트"' _ "$ROOT_DIR"
+    fi
   }
   test "$(CODEX_BIN=codex bash -c "$transport_fns"'
 codex_transport')" = exec
@@ -908,7 +933,11 @@ FIXTURE
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
     JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=75 > "$TEST_ROOT/transport-out" 2>&1
   grep -q 'codex app-server unavailable; running this turn with codex exec' "$TEST_ROOT/transport-out"
-  grep -q 'exec ran: exec --cd /work' "$TEST_ROOT/transport-out"
+  if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+    grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
+  else
+    grep -q 'exec ran: exec --cd /work' "$TEST_ROOT/transport-out"
+  fi
   transport_exit=0
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
     JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=1 > "$TEST_ROOT/transport-out" 2>&1 || transport_exit=$?
@@ -928,9 +957,18 @@ fi
 guide_fn="$(sed -n '/^loop_guide() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
 test "$(printf '%s\n' "$guide_fn" | grep -c '() {$')" -eq 1
 guide_run() {
-  bash -c 'LOOP_GUIDE=.agent-os/operations/loop-agent-guide.md; ROOT_DIR="$1"; worktree="$2"
+  if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+    node --input-type=module -e '
+      const {Executor} = await import(process.argv[2]);
+      const executor = new Executor({"--repo": process.argv[3]});
+      executor.worktree = process.argv[4];
+      process.stdout.write(executor.guide("리뷰 반려 수리"));
+    ' guide "$ROOT_DIR/scripts/loop-execute.mjs" "$ROOT_DIR" "$1"
+  else
+    bash -c 'LOOP_GUIDE=.agent-os/operations/loop-agent-guide.md; ROOT_DIR="$1"; worktree="$2"
 '"$guide_fn"'
 loop_guide "리뷰 반려 수리"' _ "$ROOT_DIR" "$1"
+  fi
 }
 mkdir -p "$TEST_ROOT/old-branch"
 guide_run "$TEST_ROOT/old-branch" > "$TEST_ROOT/guide-out"
@@ -948,6 +986,23 @@ fi
 # when the document harness reports the known host error as a warning.
 profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
 test -n "$profile_fn"
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  profile_result() {
+    JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN="$1" node --input-type=module -e '
+      const {windowsProfile} = await import(process.argv[2]);
+      const profile = windowsProfile();
+      if (!profile) process.exitCode = 1;
+      else process.stdout.write(profile);
+    ' profile "$ROOT_DIR/scripts/loop-execute.mjs"
+  }
+  test "$(profile_result /mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe)" = /mnt/c/Users/dev
+  if profile_result /opt/codex/codex.exe; then
+    echo 'Node windowsProfile must fail without cmd.exe or a profile path' >&2
+    exit 1
+  fi
+  printf 'Node autonomous Spec loop tests passed\n'
+  exit 0
+fi
 test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
   bash -c "$profile_fn"'
 windows_profile_dir')" = /mnt/c/Users/dev

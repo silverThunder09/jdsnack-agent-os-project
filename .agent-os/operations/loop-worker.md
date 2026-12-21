@@ -5,7 +5,7 @@
 | 부분 | 실행 위치 | 하는 일 |
 |---|---|---|
 | 디스패처 | Windows `jdsnack-windows-jeg` (`[self-hosted, jdsnack]`), Git Bash, 5분 제한 ([autonomous-loop.yml](../../.github/workflows/autonomous-loop.yml) → [loop-dispatcher.sh](../../scripts/loop-dispatcher.sh)) | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
-| 워커 | 형 PC, Windows 작업 스케줄러 → WSL의 Linux Node.js ([loop-run.mjs](../../scripts/loop-run.mjs), 되돌리기용 [loop-worker.sh](../../scripts/loop-worker.sh)) | 빈 슬롯마다 `loop:queued` 항목 하나를 가져가 형 계정의 `gh`·Codex 로그인으로 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh) `--decision-file`을 실행합니다. 슬롯은 따로 돌아 한 슬롯이 일하는 중에도 다른 슬롯이 새 항목을 집습니다. 기본 용량은 1슬롯입니다. |
+| 워커 | 형 PC, Windows 작업 스케줄러 → WSL의 Linux Node.js ([loop-run.mjs](../../scripts/loop-run.mjs), 되돌리기용 [loop-worker.sh](../../scripts/loop-worker.sh)) | 빈 슬롯마다 `loop:queued` 항목 하나를 가져가 형 계정의 `gh`·Codex 로그인으로 [loop-execute.mjs](../../scripts/loop-execute.mjs) `--decision-file`을 실행합니다. 슬롯은 따로 돌아 한 슬롯이 일하는 중에도 다른 슬롯이 새 항목을 집습니다. 기본 용량은 1슬롯입니다. |
 | 리뷰·머지 | 기존 Actions | 변경 없음 ([PR 자동화 루프](pr-automation-loop.md)) |
 
 ## 작업 항목
@@ -48,6 +48,7 @@
 - WSL 사용자당 실행기는 하나입니다. `~/.local/state/jdsnack-loop/guards/worker-mode.guard`를 배타 잠금하며, 예전 `loop-worker.sh`도 같은 파일을 잠그므로 둘이 함께 큐를 잡지 않습니다. 두 번째 실행기는 바로 끝납니다.
 - 상태 댓글, 라벨, `state/item-N.json`·`blocked-N.resume`, 슬롯 잠금 폴더(`worker.lock`·`worker-slot-N.lock`)와 로그 이름은 예전 워커와 같습니다. 아래 "워커 동작"의 상태·실패·복구 규칙은 두 실행기에 똑같이 적용됩니다. 이슈별·슬롯별 `.guard` 파일 잠금 설명은 예전 워커에만 해당합니다.
 - 재설치 배수는 `loop-run.mjs`에 SIGTERM을 보냅니다. 실행기는 새 작업을 집지 않고 실행 중 항목을 끝낸 뒤 종료하며, 설치 스크립트는 그때까지 기다립니다.
+- 6b부터 각 항목은 [loop-execute.mjs](../../scripts/loop-execute.mjs)의 독립 Node 프로세스에서 구현과 게시를 함께 처리합니다. 기존 Bash 실행기·게시기는 `-Runner bash` 되돌리기용으로 남습니다. [ADR-049](../adr/adr-049-loop-execute-node-publish.md)
 - Linux Node.js는 설치 스크립트가 [install-loop-node.sh](../../scripts/install-loop-node.sh)로 `~/.local/share/jdsnack-loop/node-v24.19.0`에 받습니다(공식 SHASUMS256 확인). WSL에 `curl`·`tar`·`xz`·`sha256sum`이 필요합니다.
 - 예전 워커로 되돌리기: `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Runner bash`(기존 `-LoopHome`·`-Slots`도 같이 지정). 7단계에서 예전 워커를 지울 때까지 남깁니다.
 

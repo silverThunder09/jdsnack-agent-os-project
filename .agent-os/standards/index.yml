@@ -120,6 +120,9 @@ documents:
     - scripts/autonomous_spec_loop.py
     - scripts/autonomous-spec-loop.sh
     - scripts/autonomous-spec-loop-test.sh
+    - scripts/loop-execute.mjs
+    - scripts/loop-run.mjs
+    - scripts/loop-run-test.sh
     - scripts/loop-common.sh
     - scripts/loop-dispatcher.sh
     - scripts/loop-dispatcher-test.sh

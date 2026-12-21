@@ -6,6 +6,7 @@ A loop-run process stops taking work on SIGTERM and exits once its running
 items finish, so it only needs the signal and a wait.
 """
 
+import argparse
 import os
 from pathlib import Path
 import signal
@@ -42,7 +43,19 @@ def is_jdsnack_worker(script):
     )
 
 
-def workers():
+def matches_loop_home(process, loop_home):
+    if loop_home is None:
+        return True
+    # The test harness supplies its unique home. A fixture drain must never
+    # signal the owner's separately installed worker or another fixture.
+    try:
+        values = (process / "environ").read_bytes().split(b"\0")
+    except (ProcessLookupError, FileNotFoundError, PermissionError):
+        return False
+    return os.fsencode(f"JDSNACK_LOOP_HOME={loop_home}") in values
+
+
+def workers(loop_home=None):
     for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
         try:
             args = os.fsdecode(cmdline.read_bytes()).rstrip("\0").split("\0")
@@ -54,6 +67,8 @@ def workers():
         if script.name not in WORKER_SCRIPTS:
             continue
         process = cmdline.parent
+        if not matches_loop_home(process, loop_home):
+            continue
         if script.is_absolute():
             source = process / "root" / script.relative_to(script.anchor)
         else:
@@ -65,7 +80,7 @@ def workers():
 RUNNER_ID = b"RUNNER_ID = 'jdsnack-loop-run'"
 
 
-def node_runners():
+def node_runners(loop_home=None):
     for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
         try:
             args = os.fsdecode(cmdline.read_bytes()).rstrip("\0").split("\0")
@@ -77,6 +92,8 @@ def node_runners():
         if script.name != "loop-run.mjs":
             continue
         process = cmdline.parent
+        if not matches_loop_home(process, loop_home):
+            continue
         if script.is_absolute():
             source = process / "root" / script.relative_to(script.anchor)
         else:
@@ -88,18 +105,18 @@ def node_runners():
             continue
 
 
-def drain():
+def drain(loop_home=None):
     paused = set()
     signaled = set()
     announced_wait = False
     try:
         while True:
-            runners = list(node_runners())
+            runners = list(node_runners(loop_home))
             for pid in set(runners) - signaled:
-                print(f"Stopping loop runner {pid}; it finishes running items first", flush=True)
-                send(pid, signal.SIGTERM)
+                if send(pid, signal.SIGTERM):
+                    print(f"Stopping loop runner {pid}; it finishes running items first", flush=True)
                 signaled.add(pid)
-            active = list(workers())
+            active = list(workers(loop_home))
             if not active:
                 if not runners:
                     break
@@ -120,7 +137,7 @@ def drain():
                     print("Waiting for existing worker cycles to finish before reinstalling.", flush=True)
                     announced_wait = True
             # A cycle could have forked between the first scan and SIGSTOP.
-            elif all(is_stopped(pid) for pid in pollers) and not any(pid not in pollers for pid, _, _ in workers()):
+            elif all(is_stopped(pid) for pid in pollers) and not any(pid not in pollers for pid, _, _ in workers(loop_home)):
                 for pid, script in pollers.items():
                     print(f"Stopping worker poller {pid} ({script})", flush=True)
                     send(pid, signal.SIGTERM)
@@ -129,7 +146,7 @@ def drain():
             # Confirm the pollers exited before returning to Task Scheduler.
             time.sleep(0.2)
     finally:
-        for pid, _, is_poller in workers():
+        for pid, _, is_poller in workers(loop_home):
             if is_poller and pid in paused:
                 send(pid, signal.SIGCONT)
 
@@ -155,6 +172,9 @@ def interrupted(signum, _frame):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--loop-home", help="drain only processes launched with this JDSNACK_LOOP_HOME")
+    args = parser.parse_args()
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
-    drain()
+    drain(args.loop_home)

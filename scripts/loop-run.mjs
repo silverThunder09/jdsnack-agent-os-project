@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// loop-run: the owner-PC loop runner (thin loop step 6a, ADR-048).
+// loop-run: the owner-PC loop runner (thin loop steps 6a/6b).
 //
 // Runs inside WSL under the owner's GitHub and Codex sign-ins. Each slot takes
-// a `loop:queued` work item, runs it through autonomous-spec-loop.sh without a
+// a `loop:queued` work item, runs it through loop-execute.mjs without a
 // time limit, opens the PR, and reports start, progress and result in one
 // issue comment. Unlike loop-worker.sh, every slot runs on its own: a free slot
 // takes new work on the next poll while the other slot is still busy (#604).
@@ -87,7 +87,7 @@ function config(argv) {
   if (cfg.slots !== '1' && cfg.slots !== '2') fail('JDSNACK_LOOP_SLOTS must be 1 or 2');
   cfg.slots = Number(cfg.slots);
   cfg.repository = process.env.GITHUB_REPOSITORY || fail('GITHUB_REPOSITORY is required');
-  cfg.executor = process.env.JDSNACK_LOOP_EXECUTOR_SCRIPT || path.join(cfg.repo, 'scripts/autonomous-spec-loop.sh');
+  cfg.executor = process.env.JDSNACK_LOOP_EXECUTOR_SCRIPT || path.join(cfg.repo, 'scripts/loop-execute.mjs');
   cfg.stateDir = path.join(loopHome, 'state');
   cfg.logDir = path.join(loopHome, 'logs');
   cfg.worktreeRoot = path.join(loopHome, 'worktrees');
@@ -703,12 +703,13 @@ export class Runner {
     return path.join(this.cfg.logDir, `${prefix}-${stamp}.${Math.random().toString(36).slice(2, 8)}.log`);
   }
 
-  // Runs a bash script with stdin closed and SIGHUP ignored: closing the
+  // Runs the item executor with stdin closed and SIGHUP ignored: closing the
   // launching console sends SIGHUP to the whole WSL session (#298).
   runScript(args, env, logFile) {
     return new Promise((resolve) => {
       const out = fs.openSync(logFile, 'a');
-      const child = spawn('bash', ['-c', "trap '' HUP; exec \"$@\"", 'bash', ...args], { env, stdio: ['ignore', out, out] });
+      const command = args[0].endsWith('.mjs') ? [process.execPath, ...args] : args;
+      const child = spawn('bash', ['-c', "trap '' HUP; exec \"$@\"", 'bash', ...command], { env, stdio: ['ignore', out, out] });
       child.on('error', (error) => {
         fs.appendFileSync(logFile, `${error.message}\n`);
         fs.closeSync(out);
@@ -723,7 +724,7 @@ export class Runner {
 
   async publishRetainedClone(ctx, clone, env, logFile) {
     fs.appendFileSync(logFile, `Retrying publish from retained Codex worktree: ${clone}\n`);
-    const args = [path.join(this.cfg.repo, 'scripts/autonomous-spec-loop.sh'), '--repo', this.cfg.repo, '--resume-worktree', clone];
+    const args = [path.join(this.cfg.repo, 'scripts/loop-execute.mjs'), '--repo', this.cfg.repo, '--resume-worktree', clone];
     if (ctx.kind === 'issue') args.push('--resume-issue', String(ctx.number));
     const code = await this.runScript(args, env, logFile);
     if (code !== 0) {
