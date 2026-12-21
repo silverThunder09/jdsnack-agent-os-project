@@ -91,7 +91,7 @@ function errorText(error) {
     .filter(Boolean).join(' ');
 }
 
-export async function run(options, { spawnImpl = spawn, out = process.stdout } = {}) {
+export async function run(options, { spawnImpl = spawn, out = process.stdout, err = process.stderr } = {}) {
   const print = (text) => { if (text) out.write(`${text}\n`); };
   let child;
   try {
@@ -211,6 +211,7 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout } =
   const turn = await request('turn/start', { threadId, input: [{ type: 'text', text: options.prompt }] });
   if (turn.error) {
     print(`error: ${errorText(turn.error)}`);
+    err.write(`codex service error: ${errorText(turn.error)}\n`);
     stop();
     return 1;
   }
@@ -218,6 +219,7 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout } =
   child.stdin.end();
   stop();
   if (result.status === 'completed') return 0;
+  if (result.error) err.write(`codex service error: ${result.error}\n`);
   print(`codex turn ${result.status}${result.error ? `: ${result.error}` : ''}`);
   return 1;
 }

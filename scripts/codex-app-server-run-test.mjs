@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, appServerArgs, run } from './codex-app-server-run.mjs';
+import { isServiceLimit } from './loop-execute.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fake = join(here, 'test-fixtures', 'fake-codex-app-server', 'codex');
@@ -20,13 +21,15 @@ async function runFake(mode, threadLog) {
   if (threadLog) process.env.JDSNACK_CODEX_THREAD_LOG = join(dir, 'threads.tsv');
   else delete process.env.JDSNACK_CODEX_THREAD_LOG;
   let output = '';
+  let errors = '';
   const out = { write: (text) => { output += text; } };
+  const err = { write: (text) => { errors += text; } };
   const options = parseArgs(['--codex', fake, '--name', '[루프] codex/x-T1', '--', ...execArgs]);
-  const code = await run(options, { out });
+  const code = await run(options, { out, err });
   const entries = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const threads = threadLog ? readFileSync(process.env.JDSNACK_CODEX_THREAD_LOG, 'utf8') : '';
   rmSync(dir, { recursive: true, force: true });
-  return { code, output, entries, threads };
+  return { code, output, errors, entries, threads };
 }
 
 test('parses the exec arguments the loop passes', () => {
@@ -57,10 +60,12 @@ test('a completed turn exits 0 and starts a saved, named thread', async () => {
 });
 
 test('a failed turn exits 1 and ends with the limit text the loop looks for', async () => {
-  const { code, output } = await runFake('fail', false);
+  const { code, output, errors } = await runFake('fail', false);
   assert.equal(code, 1);
   const lastLine = output.trim().split('\n').at(-1);
   assert.match(lastLine, /codex turn failed: .*usage limit/);
+  assert.equal(isServiceLimit(errors), true);
+  assert.equal(isServiceLimit('+ERROR: You have hit your usage limit.\nERROR: unrelated test failed'), false);
 });
 
 test('an approval request is declined instead of waiting', async () => {

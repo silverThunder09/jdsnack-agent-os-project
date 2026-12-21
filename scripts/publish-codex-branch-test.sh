@@ -218,6 +218,15 @@ retained_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
 git -C "$TEST_ROOT/work" merge-base --is-ancestor "$ticket_sha" "$retained_sha"
 git -C "$TEST_ROOT/work" merge-base --is-ancestor "$main_sha" "$retained_sha"
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+expected_validation_count=4
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  validation_code=0
+  FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
+      "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main --preflight-attempt 2 || validation_code=$?
+  assert_eq 20 "$validation_code" 'preflight repair revalidates current main'
+  test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+  expected_validation_count=5
+fi
 validation_code=0
 FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
     "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume || validation_code=$?
@@ -225,7 +234,7 @@ assert_eq 20 "$validation_code" 'resume still blocks a failing test'
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
 CODEX_PUSH_ATTEMPTS=1 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
 assert_eq "$retained_sha" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/revalidate)" 'resume publishes the retained SHA'
-assert_eq 4 "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'tests ran on each publish attempt'
+assert_eq "$expected_validation_count" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'tests ran on each publish attempt'
 
 # Advance main again after a successful push to model a lost acknowledgement.
 git -C "$TEST_ROOT/work" switch -q main

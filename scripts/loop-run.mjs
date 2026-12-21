@@ -632,6 +632,7 @@ export class Runner {
       case 'main_merge_conflict': headline = `main 변경과 충돌 (종료 코드 ${exitCode})`; break;
       case 'main_validation_failed': headline = `main 반영 후 테스트 실패 (종료 코드 ${exitCode})`; break;
       case 'local_preflight_failed': headline = `실패: 게시 전 PR 계약 또는 문서 하네스 검사 (종료 코드 ${exitCode})`; break;
+      case 'codex_execution_failed': headline = `실패: Codex 실행 오류 (종료 코드 ${exitCode})`; break;
       case 'validated_pr_failed': headline = `실패: 검증된 제목·본문으로 PR 확인 또는 생성 (종료 코드 ${exitCode})`; break;
       case 'local_preflight_repair_limit':
         outcome = 'blocked';

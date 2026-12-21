@@ -182,6 +182,15 @@ printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n-
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
 cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
 mkdir -p "$runner_repo/.agent-os/operations"
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  mkdir -p "$runner_repo/backend"
+  cat > "$runner_repo/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+printf 'validated backend after repair\n' >> "$CODEX_EXEC_LOG.preflight-build"
+EOF
+fi
 cp "$ROOT_DIR/.agent-os/operations/loop-agent-guide.md" "$runner_repo/.agent-os/operations/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
@@ -260,6 +269,7 @@ if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
 fi
 if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
   printf 'fixed\n' > "$3/fix.txt"
+  if [ "$CODEX_FIXTURE_CHANGE" = selfreview-fail ]; then exit 42; fi
   exit 0
 fi
 if grep -Fq -- '--- 검사 로그 ---' "$CODEX_EXEC_LOG.prompt"; then
@@ -302,7 +312,12 @@ case "$CODEX_FIXTURE_CHANGE" in
     printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
     echo "ERROR: You've hit your usage limit. Try again later." >&2
     exit 1 ;;
-  dirty)
+  quota-text)
+    printf '%s\n' '+ERROR: You hit your usage limit (source fixture)' >&1
+    printf '%s\n' 'ERROR: unrelated test failed' >&2
+    exit 42
+    ;;
+  dirty|selfreview-fail)
     fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
     mkdir -p "$(dirname "$fixture_path")"
     printf '%s\n' 'draft to recover' > "$fixture_path"
@@ -509,6 +524,15 @@ test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = '
 test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
 
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  reset_ticket_branch
+  JDSNACK_SELF_REVIEW_FIX=1 CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview-failed CODEX_FIXTURE_CHANGE=selfreview-fail \
+    run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+  grep -Fq 'Codex fix round failed; publishing the reviewed commit' "$TEST_ROOT/ticket-output"
+  test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+  if git --git-dir="$runner_remote" cat-file -e "$ticket_branch:fix.txt" 2>/dev/null; then exit 1; fi
+fi
+
 # Codex stopping on its quota hands the same step to Claude without approval;
 # Claude continues on Codex's partial work, and the run publishes.
 reset_ticket_branch
@@ -542,6 +566,11 @@ test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
 if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then
   echo 'a plain Codex failure must not start the Claude fallback' >&2
   exit 1
+fi
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  TICKET_EVENT_KEY=ticket:quota-source CODEX_FIXTURE_CHANGE=quota-text run_ticket "$TEST_ROOT/bin/codex-fixture" 42
+  test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
+  if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then exit 1; fi
 fi
 find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 git -C "$runner_repo" push -q origin "refs/remotes/origin/main:refs/heads/$ticket_branch" 2>/dev/null || true
@@ -761,6 +790,9 @@ jq '(.candidates[] | select(.id == "finished")) |= (.status="completed" | .spec_
 mv "$queue.next" "$queue"
 mkdir -p .agent-os/adr
 printf '# ADR link moved to archive\n' > .agent-os/adr/adr-001-fixture.md
+if [ "${PROMOTION_MUTATE_PRESERVED:-0}" = 1 ]; then
+  printf 'unexpected file\n' > .agent-os/specs/current/untracked.md
+fi
 EOF
 chmod +x "$TEST_ROOT/bin/spec-planner-fixture"
 
@@ -805,6 +837,17 @@ gh "$@"
 EOF
 chmod +x "$TEST_ROOT/bin/gh-promotion-fixture"
 mkdir "$TEST_ROOT/promotion-meta"
+if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
+  promotion_code=0
+  PROMOTION_MUTATE_PRESERVED=1 GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
+    GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 \
+    JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" --decision-file "$TEST_ROOT/promotion.json" \
+    --event-key promotion:preserved-fixture --apply > "$TEST_ROOT/promotion-preserved-output" 2>&1 || promotion_code=$?
+  test "$promotion_code" -eq 20
+  grep -q '"reason":"promotion_changed_preserved_spec"' "$TEST_ROOT/promotion-preserved-output"
+  test -z "$(git --git-dir="$runner_remote" for-each-ref --format='%(refname)' 'refs/heads/automation/spec-*')"
+fi
 PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" \
   PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
   GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 JDSNACK_LOOP_EXECUTOR=real \
