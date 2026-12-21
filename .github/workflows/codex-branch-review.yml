@@ -424,7 +424,7 @@ jobs:
         run: |
           set -euo pipefail
           report="$(cygpath -u "$RUNNER_TEMP")/review-artifact/review-${PR_NUMBER}.md"
-          result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \
+          result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/loop-feedback.sh file \
             --pr "$PR_NUMBER" --report "$report" \
             --decision "$REVIEW_DECISION" --score "$REVIEW_SCORE" --run-url "$REVIEW_RUN_URL")"
           printf '%s\n' "$result"

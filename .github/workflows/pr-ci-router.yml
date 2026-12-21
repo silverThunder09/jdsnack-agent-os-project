@@ -72,7 +72,6 @@ jobs:
               - 'scripts/loop-worker-drain.py'
               - 'scripts/install-loop-worker*.ps1'
               - 'scripts/publish-codex-branch*.sh'
-              - 'scripts/file-review-rejection*.sh'
               - 'scripts/test-fixtures/fake-gh/**'
 
       - name: Require valid path selection
@@ -402,8 +401,8 @@ jobs:
             command: bash scripts/loop-dispatcher-test.sh
           - suite: loop-worker-test
             command: bash scripts/loop-worker-test.sh
-          - suite: file-review-rejection-test
-            command: bash scripts/file-review-rejection-test.sh
+          - suite: loop-feedback-file-test
+            command: bash scripts/loop-feedback-file-test.sh
           - suite: pr-contract-test-test
             command: bash scripts/pr-contract-test-test.sh
           - suite: pr-review-gate-test
@@ -436,8 +435,8 @@ jobs:
             command: pwsh -NoProfile -File scripts/loop-review-approve-test.ps1 -Workspace .
           - suite: pr-ci-router-test
             command: ./scripts/pr-ci-router-test.sh
-          - suite: pr-feedback-workflow-test
-            command: ./scripts/pr-feedback-workflow-test.sh
+          - suite: loop-feedback-scan-test
+            command: bash scripts/loop-feedback-scan-test.sh
           - suite: codex-branch-review-workflow-test
             command: ./scripts/codex-branch-review-workflow-test.sh
           - suite: ci-test-evidence-test

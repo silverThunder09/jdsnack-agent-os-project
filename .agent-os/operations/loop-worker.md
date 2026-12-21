@@ -110,4 +110,4 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 
 ## 범위 밖
 
-- `리뷰 반려` 이슈가 아닌 PR 피드백(필수 CI 실패, 리뷰 `CHANGES_REQUESTED`, 변경량 초과)은 `pr-feedback-detector.yml`이 감지만 하고 자동 수정하지 않습니다.
+- 워커는 항목을 집기 전에 [루프 피드백](loop-feedback.md) `scan`을 `JDSNACK_LOOP_FEEDBACK_SECONDS`(기본 300초, 0이면 끔)마다 한 번 돌려 열린 루프 PR의 필수 CI 실패를 반려 이슈로 남기고 일시적 실패를 한 번 재실행합니다. 상태 파일은 `state/feedback-seen`, 결과는 워커 로그의 `feedback:` 줄입니다. 리뷰 `CHANGES_REQUESTED`와 변경량 초과는 감지만 하고 자동 수정하지 않습니다.

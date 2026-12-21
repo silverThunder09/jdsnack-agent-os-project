@@ -57,7 +57,7 @@ while IFS= read -r path; do
 done < <(grep -E '^[[:space:]]+- ' .agent-os/standards/index.yml | sed 's/^[[:space:]]*- //')
 
 python3 scripts/check-ai-readiness.py
-./scripts/pr-feedback-detector-test.sh
+./scripts/loop-feedback-detect-test.sh
 ./scripts/notify-needs-human-test.sh
 ./scripts/backends-contract-test.sh
 ./scripts/pr-contract-test-test.sh
