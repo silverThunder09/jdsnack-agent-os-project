@@ -271,3 +271,9 @@
 - 결정: 루브릭·심각도는 `code-reviewer.md`, 결정은 `pr-review-gate.md`가 정본이고 리뷰 스크립트는 두 문서를 읽어 프롬프트에 넣습니다. PR의 Spec만 넘기고, `needs-human` PR은 자동 머지를 켜지 않습니다.
 - 상태: `accepted` (2026-12-21 Issue #610)
 - 상세: [adr-041-review-rules-from-documents](../adr/adr-041-review-rules-from-documents.md)
+
+## ADR-042 루프 Codex 실행을 app-server로 바꾸기
+
+- 결정: Windows 루프 워커는 `codex exec` 대신 `scripts/codex-app-server-run.mjs`로 app-server 턴을 실행해 데스크톱 앱에 기록을 남깁니다. 시작 실패 때만 exec로 다시 실행하고, `JDSNACK_CODEX_TRANSPORT=exec`로 되돌립니다.
+- 상태: `accepted` (2026-12-21 Issue #615)
+- 상세: [adr-042-codex-app-server-transport](../adr/adr-042-codex-app-server-transport.md)
