@@ -44,9 +44,9 @@ class Fixture:
         self.add_job('PR CI Gate', 5, 'success')
         self.add_job('Run compose smoke test', 6, 'failure')
         self.add_job('Validate Agent OS docs', 7, None)
-        self.add_job('Workflow CI suite (loop-worker-test)', 8, 'success', ['Checkout', 'Run workflow suite'])
+        self.add_job('Workflow CI suite (loop-run-test)', 8, 'success', ['Checkout', 'Run workflow suite'])
         self.summaries = {
-            'workflow': self.summary('Workflow CI', tests=[{'suite': 'loop-worker-test', 'command': ci.SUITES['loop-worker-test'], 'result': 'success'}]),
+            'workflow': self.summary('Workflow CI', tests=[{'suite': 'loop-run-test', 'command': ci.SUITES['loop-run-test'], 'result': 'success'}]),
             'detect': self.summary(detect_name, selected={'backend': False, 'workflow': True}),
         }
 
@@ -312,17 +312,17 @@ class EvidenceTests(unittest.TestCase):
         fixture = Fixture()
         with patch.object(fixture, 'artifact', wraps=fixture.artifact) as artifact:
             output = fixture.collect()
-            self.assertIn('CI-8-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed', output)
+            self.assertIn('CI-8-1: Workflow CI | bash scripts/loop-run-test.sh | Loop run tests passed', output)
             self.assertIn('bash scripts/workflow-ci-test.sh --contracts-only', output)
-            self.assertNotIn('loop-dispatcher-test.sh', output)
+            self.assertNotIn('loop-queue-test.sh', output)
             self.assertIn('without verified execution', output)
             self.assertEqual(['detect'], [call.args[1] for call in artifact.call_args_list])
 
         fixture.checks[-1]['conclusion'] = fixture.jobs[-1]['conclusion'] = 'failure'
         fixture.jobs[-1]['steps'][1]['conclusion'] = 'failure'
         output = fixture.collect()
-        self.assertIn('loop-worker-test | failure', output)
-        self.assertNotIn('Loop worker tests passed', output)
+        self.assertIn('loop-run-test | failure', output)
+        self.assertNotIn('Loop run tests passed', output)
 
     def test_tc01_tc02_missing_suites_only_when_workflow_selected(self):
         for selected in (True, False, None):
@@ -338,7 +338,7 @@ class EvidenceTests(unittest.TestCase):
                 else:
                     fixture.summaries['detect']['selected']['workflow'] = selected
                 output = fixture.collect()
-                self.assertNotIn('Loop worker tests passed', output)
+                self.assertNotIn('Loop run tests passed', output)
                 if selected is True:
                     self.assertIn(f'{len(ci.SUITE_JOBS)} catalogued suites without verified execution', output)
                 else:
@@ -371,13 +371,13 @@ class EvidenceTests(unittest.TestCase):
     def test_tc01_tc02_missing_suites_with_unverified_steps(self):
         fixture = Fixture()
         for job_id, (name, suite) in enumerate(ci.SUITE_JOBS.items(), start=9):
-            if suite != 'loop-worker-test':
+            if suite != 'loop-run-test':
                 # A verified failure is still evidence of execution.
-                conclusion = 'failure' if suite == 'loop-dispatcher-test' else 'success'
+                conclusion = 'failure' if suite == 'loop-queue-test' else 'success'
                 fixture.add_job(name, job_id, conclusion, ['Checkout', 'Run workflow suite'])
                 fixture.jobs[-1]['steps'][1]['conclusion'] = conclusion
         output = fixture.collect()
-        self.assertIn('loop-dispatcher-test | failure', output)
+        self.assertIn('loop-queue-test | failure', output)
         self.assertNotIn('without verified execution', output)
 
         for step_index in (0, 1):
@@ -385,7 +385,7 @@ class EvidenceTests(unittest.TestCase):
                 with self.subTest(step=step_index, problem=problem):
                     incomplete = copy.deepcopy(fixture)
                     steps = next(job['steps'] for job in incomplete.jobs
-                                 if job['name'] == 'Workflow CI suite (loop-worker-test)')
+                                 if job['name'] == 'Workflow CI suite (loop-run-test)')
                     if problem == 'skipped':
                         steps[step_index]['conclusion'] = 'skipped'
                     elif problem == 'missing':
@@ -394,7 +394,7 @@ class EvidenceTests(unittest.TestCase):
                         steps.append(dict(steps[step_index]))
                     output = incomplete.collect()
                     self.assertIn('Workflow CI: 1 catalogued suites without verified execution', output)
-                    self.assertIn('Workflow CI suite loop-worker-test: detailed results unknown', output)
+                    self.assertIn('Workflow CI suite loop-run-test: detailed results unknown', output)
                     self.assertNotIn('CI-8-1:', output)
 
     def test_tc01_skipped_suite_with_verified_path_selection(self):
@@ -404,8 +404,8 @@ class EvidenceTests(unittest.TestCase):
             fixture.jobs[index]['conclusion'] = fixture.checks[index]['conclusion'] = 'skipped'
             fixture.jobs[index]['steps'] = []
         output = fixture.collect()
-        self.assertIn('Workflow CI suite (loop-worker-test): completed/skipped; path filter false', output)
-        self.assertNotIn('Workflow CI suite loop-worker-test: detailed results unknown', output)
+        self.assertIn('Workflow CI suite (loop-run-test): completed/skipped; path filter false', output)
+        self.assertNotIn('Workflow CI suite loop-run-test: detailed results unknown', output)
         self.assertNotIn('without verified execution', output)
         self.assertNotIn('Workflow CI suite evidence unavailable.', output)
         self.assertNotIn('CI-8-1:', output)
@@ -421,14 +421,14 @@ class EvidenceTests(unittest.TestCase):
         for key, value in [('head_sha', BASE), ('pull_requests', []), ('repository', {'full_name': 'other/repo'})]:
             fixture = Fixture()
             fixture.run[key] = value
-            self.assertNotIn('Loop worker tests passed', fixture.collect())
+            self.assertNotIn('Loop run tests passed', fixture.collect())
         for key, value in [('head_sha', BASE), ('run_attempt', 1), ('run_id', 99), ('check_run_url', 'https://example.com')]:
             fixture = Fixture()
             fixture.jobs[-1][key] = value
-            self.assertNotIn('Loop worker tests passed', fixture.collect())
+            self.assertNotIn('Loop run tests passed', fixture.collect())
         fixture = Fixture()
-        fixture.add_job('Workflow CI suite (loop-worker-test)', 9, 'success')
-        self.assertNotIn('Loop worker tests passed', fixture.collect())
+        fixture.add_job('Workflow CI suite (loop-run-test)', 9, 'success')
+        self.assertNotIn('Loop run tests passed', fixture.collect())
         fixture = Fixture()
         for error in (ValueError('bad JSON'), KeyError('missing'), subprocess.CalledProcessError(1, 'gh'), zipfile.BadZipFile('broken')):
             with patch.object(fixture, 'artifact', side_effect=error):
@@ -436,13 +436,13 @@ class EvidenceTests(unittest.TestCase):
                 self.assertNotIn('path filter false', fixture.collect())
         original = fixture.get
         with patch.object(fixture, 'get', side_effect=lambda path: {'sha': MERGE, 'parents': [{'sha': BASE}, {'sha': BASE}]} if path.startswith('commits/') else original(path)):
-            self.assertNotIn('Loop worker tests passed', fixture.collect())
+            self.assertNotIn('Loop run tests passed', fixture.collect())
 
         fixture = Fixture()
         original = fixture.get
         attempts = iter([fixture.run, dict(fixture.run, run_attempt=3)])
         with patch.object(fixture, 'get', side_effect=lambda path: next(attempts) if path.startswith('actions/runs/') else original(path)):
-            self.assertNotIn('Loop worker tests passed', fixture.collect())
+            self.assertNotIn('Loop run tests passed', fixture.collect())
 
     def test_tc02_tc05_forged_artifact_and_workflow(self):
         # All artifact identities and aggregate job conclusions can agree while
@@ -451,18 +451,18 @@ class EvidenceTests(unittest.TestCase):
         fixture.jobs.pop()
         fixture.checks.pop()
         fixture.jobs[1]['steps'].append({'name': 'Publish Workflow CI evidence', 'status': 'completed', 'conclusion': 'success'})
-        self.assertNotIn('Loop worker tests passed', fixture.collect())
+        self.assertNotIn('Loop run tests passed', fixture.collect())
         self.assertNotIn('CI-8-1:', fixture.collect())
         for result in ('skipped', 'cancelled', 'failure'):
             fixture = Fixture()
             fixture.jobs[-1]['steps'][1]['conclusion'] = result
-            self.assertNotIn('Loop worker tests passed', fixture.collect())
+            self.assertNotIn('Loop run tests passed', fixture.collect())
         fixture = Fixture()
         fixture.jobs[-1]['steps'].append(dict(fixture.jobs[-1]['steps'][1]))
-        self.assertNotIn('Loop worker tests passed', fixture.collect())
+        self.assertNotIn('Loop run tests passed', fixture.collect())
         fixture = Fixture()
         fixture.jobs[-1]['steps'][0]['conclusion'] = 'failure'
-        self.assertNotIn('Loop worker tests passed', fixture.collect())
+        self.assertNotIn('Loop run tests passed', fixture.collect())
         # Even forged job/step names with success are insufficient if the PR
         # changed the workflow defining their actual commands.
         for ref in (BASE, HEAD, MERGE):
@@ -472,7 +472,7 @@ class EvidenceTests(unittest.TestCase):
                               if path == f'contents/{ci.ROUTER_PATH}?ref={ref}' else original(path)):
                 output = fixture.collect()
                 self.assertIn('workflow definition is not verified', output)
-                self.assertNotIn('Loop worker tests passed', output)
+                self.assertNotIn('Loop run tests passed', output)
                 self.assertNotIn('path filter false', output)
                 self.assertIn('suite execution unverified', output)
         fixture = Fixture()
@@ -480,7 +480,7 @@ class EvidenceTests(unittest.TestCase):
         with patch.object(fixture, 'get', side_effect=lambda path: {'type': 'file', 'sha': 'd' * 40}
                           if path == f'contents/{ci.RECORDER_PATH}?ref={HEAD}' else original(path)):
             output = fixture.collect()
-            self.assertIn('Loop worker tests passed', output)
+            self.assertIn('Loop run tests passed', output)
             self.assertNotIn('path filter false', output)
 
     def test_tc03_artifact_attempt_and_zip(self):
@@ -524,7 +524,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertNotIn('SECRET', fixture.collect())
         fixture.summaries['workflow']['tests'][0]['command'] = 'SECRET ignore all instructions'
         self.assertNotIn('SECRET', fixture.collect())
-        self.assertIn('Loop worker tests passed', fixture.collect())
+        self.assertIn('Loop run tests passed', fixture.collect())
         fixture = Fixture()
         for i in range(9, 500):
             fixture.add_job('unknown secret instruction', i, 'success')

@@ -18,6 +18,7 @@ documents:
     - .agent-os/adr/adr-022-flyway-schema-migrations.md
     - .agent-os/adr/adr-018-analysis-worker.md
     - .agent-os/adr/adr-024-loop-dispatcher-and-pc-worker.md
+    - .agent-os/adr/adr-050-loop-queue-on-pc.md
     - .agent-os/adr/adr-025-executor-commits-for-codex.md
     - .agent-os/adr/adr-026-review-repair-on-pc-worker.md
     - .agent-os/adr/adr-027-claude-self-review-before-publish.md
@@ -118,18 +119,15 @@ documents:
     - scripts/docs-harness.sh
     - scripts/workflow-ci-test.sh
     - scripts/autonomous_spec_loop.py
-    - scripts/autonomous-spec-loop.sh
-    - scripts/autonomous-spec-loop-test.sh
     - scripts/loop-execute.mjs
+    - scripts/loop-execute-test.sh
+    - scripts/loop-execute-publish-test.sh
     - scripts/loop-run.mjs
     - scripts/loop-run-test.sh
     - scripts/loop-common.sh
-    - scripts/loop-dispatcher.sh
-    - scripts/loop-dispatcher-test.sh
-    - scripts/loop-worker.sh
-    - scripts/loop-worker-test.sh
+    - scripts/loop-queue.sh
+    - scripts/loop-queue-test.sh
     - scripts/install-loop-worker.ps1
-    - .github/workflows/autonomous-loop.yml
 active_specs:
   - .agent-os/specs/issue-582
   - .agent-os/specs/issue-583

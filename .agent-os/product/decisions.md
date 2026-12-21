@@ -319,3 +319,9 @@
 - 결정: 항목마다 `scripts/loop-execute.mjs` Node 프로세스가 작업 사본 생성, Spec 승격·구현·수리, 커밋, 로컬 PR 검사, 최신 main 반영·재검증, 게시와 원격 SHA 확인을 처리합니다. Codex 한도 시 Claude 구현 폴백과 Claude 리뷰 장애 시 Codex 리뷰 폴백은 그대로이며, 기존 Bash 실행기·게시기는 `-Runner bash` 되돌리기용으로 7단계까지 남깁니다.
 - 상태: `accepted` (2026-12-21 Issue #629)
 - 상세: [adr-049-loop-execute-node-publish](../adr/adr-049-loop-execute-node-publish.md)
+
+## ADR-050 작업 고르기를 PC로 옮기고 옛 루프 경로 정리
+
+- 결정: `loop-dispatcher.sh`를 `loop-queue.sh`로 바꾸고 개발자 PC의 `loop-run.mjs`가 120초마다·항목 종료 직후 실행합니다. PC가 만든 항목을 믿도록 표식 신뢰 작성자를 `github-actions[bot]`과 저장소 소유자로 넓히고, 엔진 상태는 실행마다 임시 파일에 둡니다. `autonomous-loop.yml`과 bash 워커·실행기·게시기, `-Runner bash`를 지웁니다.
+- 상태: `accepted` (2026-12-21 Issue #631)
+- 상세: [adr-050-loop-queue-on-pc](../adr/adr-050-loop-queue-on-pc.md)

@@ -128,12 +128,12 @@ try {
     & $installer -LoopHome $oldHome -CodexPath $codex -NoStart
     Assert-Events 'node,drain,register'
     $oldLauncher = Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw
-    # ADR-048: the default runner is loop-run.mjs on the Linux Node.js in WSL.
+    # ADR-048/050: the only runner is loop-run.mjs on the Linux Node.js in WSL.
     if ($oldLauncher -notlike "*exec '/home/worker/.local/share/jdsnack-loop/node-v24.19.0/bin/node' '*/repo/scripts/loop-run.mjs' --loop*") {
-        throw "Default launcher must start loop-run.mjs: $oldLauncher"
+        throw "Launcher must start loop-run.mjs: $oldLauncher"
     }
-    if ((Get-Content -LiteralPath (Join-Path $oldHome 'worker.env') -Raw) -notlike "*export JDSNACK_LOOP_RUNNER='node'*") {
-        throw 'worker.env must record the runner.'
+    if ($oldLauncher -like '*loop-worker.sh*') {
+        throw "The bash worker was removed (ADR-050): $oldLauncher"
     }
 
     $scheduledTask.State = 'Running'
@@ -197,16 +197,9 @@ try {
         throw 'Failed recovery must report the command to restore the previous task.'
     }
 
-    # -Runner bash is the switch back to loop-worker.sh; it needs no Node.js.
     $scheduledTask.State = $null
     $scheduledTask.EnableFails = $false
     $fixtureDrainExitCode = 0
-    & $installer -LoopHome $newHome -CodexPath $codex -Runner bash -NoStart
-    Assert-Events 'drain,register'
-    $bashLauncher = Get-Content -LiteralPath (Join-Path $newHome 'start-worker.ps1') -Raw
-    if ($bashLauncher -notlike "*exec bash '*/repo/scripts/loop-worker.sh' --loop*") {
-        throw "-Runner bash must start loop-worker.sh: $bashLauncher"
-    }
 
     # AC-535-04 / TC-535-04: uninstall still uses the existing stop sequence.
     & $installer -LoopHome $newHome -Uninstall

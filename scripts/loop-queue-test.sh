@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-dispatcher-test.XXXXXX")"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-queue-test.XXXXXX")"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 
 FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
@@ -13,7 +13,7 @@ unset JDSNACK_LOOP_SLOTS JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD
 export JDSNACK_LOOP_NOW_EPOCH="$(date -u -d '2026-12-03T12:00:00Z' +%s)"
 export GITHUB_STEP_SUMMARY="$TEST_ROOT/summary" TEST_ROOT
 
-fail() { printf 'loop dispatcher test failed: %s\n' "$1" >&2; exit 1; }
+fail() { printf 'loop-queue test failed: %s\n' "$1" >&2; exit 1; }
 
 # Reuse the same queue fixtures with Windows native jq/Python under Git Bash.
 if [[ "$OSTYPE" == msys* ]]; then
@@ -61,7 +61,7 @@ export -f sleep
 dispatch() {
   local code=0
   local event="${DISPATCH_EVENT:-push}"
-  bash "$ROOT_DIR/scripts/loop-dispatcher.sh" --repo "$TEST_ROOT/repo" --event "$event" --event-key "$event:1" "$@" \
+  bash "$ROOT_DIR/scripts/loop-queue.sh" --repo "$TEST_ROOT/repo" --event "$event" --event-key "$event:1" "$@" \
     > "$TEST_ROOT/out" 2> "$TEST_ROOT/err" || code=$?
   printf '%s\n' "$code"
 }
@@ -81,7 +81,7 @@ grep -q '"reason":"work_item_active"' "$TEST_ROOT/out" || fail 'active item must
 (
   . "$ROOT_DIR/scripts/loop-common.sh"
   [[ "$(loop_jq -nr --arg value '큐 등록: /codex' '$value')" == '큐 등록: /codex' ]] || fail 'jq output must preserve UTF-8 and LF'
-  payload='{"title":"큐 등록: /codex","paths":["scripts/loop-dispatcher.sh"]}'
+  payload='{"title":"큐 등록: /codex","paths":["scripts/loop-queue.sh"]}'
   marker="$(loop_encode_marker "$payload")"
   [[ "$(printf '%s' "$marker" | decode_marker)" == "$payload" ]] || fail 'trusted marker base64 round trip'
 )
@@ -90,7 +90,7 @@ grep -q '"reason":"work_item_active"' "$TEST_ROOT/out" || fail 'active item must
 set_state '{"issues":[]}'
 for missing in JQ_BIN PYTHON_BIN GH_BIN; do
   code=0
-  env "$missing=missing-dispatcher-fixture-tool" bash "$ROOT_DIR/scripts/loop-dispatcher.sh" --apply > "$TEST_ROOT/out" 2> "$TEST_ROOT/err" || code=$?
+  env "$missing=missing-dispatcher-fixture-tool" bash "$ROOT_DIR/scripts/loop-queue.sh" --apply > "$TEST_ROOT/out" 2> "$TEST_ROOT/err" || code=$?
   [ "$code" = 20 ] || fail "missing $missing exit code"
   jq -e --arg reason "$(printf '%s' "${missing%_BIN}" | tr '[:upper:]' '[:lower:]')_unavailable" \
     '.status == "needs_human" and .reason == $reason' "$TEST_ROOT/out" >/dev/null || fail "missing $missing reason"
@@ -547,9 +547,39 @@ set_state '{"issues":[{"number":22,"title":"[Feature] other","labels":["codex-au
 [ "$(dispatch --apply)" = 0 ] || fail 'pending promotion PR reservation'
 jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion PR must reserve the slot without an open work item'
 
-grep -Eq '^ *group: jdsnack-autonomous-loop$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency group'
-grep -Eq '^ *cancel-in-progress: false$' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'dispatcher concurrency cancellation'
-grep -Fq 'JDSNACK_LOOP_SLOTS: ${{ vars.JDSNACK_LOOP_SLOTS }}' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'Actions slot setting'
-grep -Fq 'JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD: ${{ vars.JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD }}' "$ROOT_DIR/.github/workflows/autonomous-loop.yml" || fail 'Actions weekly threshold setting'
+# ADR-050: on the owner PC loop-queue writes items as the repository owner.
+#   The owner's items count like the former Actions dispatcher's; others do not.
+make_repo active
+failed_body="$(printf -- '- 키: `ticket:current:T1`')"
+for author in fixture FIXTURE; do
+  set_state "$(jq -n --arg body "$failed_body" --arg author "$author" '{"issues":[
+    {"number":50,"title":"[Loop] current T1 구현","body":$body,"labels":["loop:failed","needs-human"],"state":"open","author":$author}]}')"
+  [ "$(dispatch --apply)" = 0 ] || fail "owner item exit code ($author)"
+  grep -Fq '"reason":"ticket_work_item_already_exists"' "$TEST_ROOT/out" || fail "owner item must deduplicate the key ($author)"
+done
+set_state "$(jq -n --arg body "$failed_body" '{"issues":[
+  {"number":50,"title":"[Loop] current T1 구현","body":$body,"labels":["loop:failed","needs-human"],"state":"open","author":"outsider"}]}')"
+[ "$(dispatch --apply)" = 0 ] || fail 'outsider item exit code'
+grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'an outsider item must not reserve the key'
 
-printf 'Loop dispatcher tests passed\n'
+FAKE_GH_ACTOR=fixture
+set_state '{"issues":[]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'owner queue exit code'
+grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'owner queue must enqueue'
+[ "$(jq '[.issues[] | select(.author == "fixture")] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'owner queue must write one item'
+[ "$(dispatch --apply)" = 0 ] || fail 'owner queue rerun exit code'
+grep -Fq '"status":"no_action"' "$TEST_ROOT/out" || fail 'owner item must be seen as active work'
+[ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 1 ] || fail 'owner item must not be queued twice'
+FAKE_GH_ACTOR='github-actions[bot]'
+
+# The long-lived PC clone keeps no engine state from a queue run: an ingested
+# Feature issue must not stay a candidate after it is closed.
+make_repo none
+set_state '{"issues":[{"number":21,"title":"[Feature] next","labels":["codex-auto"]}]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'feature ingest exit code'
+[ ! -e "$TEST_ROOT/repo/.agent-os/runtime/autonomous-loop-state.json" ] || fail 'queue must not write engine state into the clone'
+set_state '{"issues":[]}'
+[ "$(dispatch --apply)" = 0 ] || fail 'closed feature exit code'
+if grep -Fq '"status":"enqueued"' "$TEST_ROOT/out"; then fail 'a closed Feature issue must not be queued from old state'; fi
+
+printf 'loop-queue tests passed\n'

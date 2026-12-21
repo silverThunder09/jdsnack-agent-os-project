@@ -8,11 +8,8 @@ export JDSNACK_BUILD_TOOLS=native
 unset JDSNACK_LOOP_STATE_DIR JDSNACK_WORKTREE_TMPDIR JDSNACK_LOOP_SLOTS
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXECUTOR=(bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh")
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  EXECUTOR=(node "$ROOT_DIR/scripts/loop-execute.mjs")
-fi
-TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
+EXECUTOR=(node "$ROOT_DIR/scripts/loop-execute.mjs")
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-execute-test.XXXXXX")"
 cleanup() { [ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
@@ -47,15 +44,9 @@ missing_jq_output="$(
 )"
 missing_jq_code=$?
 set -e
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  # The Node executor parses JSON directly; jq is no longer its dependency.
-  test "$missing_jq_code" -eq 0
-  grep -q '"status":"idle"' <<<"$missing_jq_output"
-else
-  test "$missing_jq_code" -eq 20
-  grep -q '"status":"needs_human"' <<<"$missing_jq_output"
-  grep -q '"reason":"jq_unavailable"' <<<"$missing_jq_output"
-fi
+# The Node executor parses JSON directly; jq is no longer its dependency.
+test "$missing_jq_code" -eq 0
+grep -q '"status":"idle"' <<<"$missing_jq_output"
 
 # A queue awaiting a product signal must stop work without failing CI.
 printf 'active_specs: []\n' > "$TEST_ROOT/.agent-os/standards/index.yml"
@@ -182,18 +173,16 @@ printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n-
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
 cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
 mkdir -p "$runner_repo/.agent-os/operations"
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  mkdir -p "$runner_repo/backend"
-  cat > "$runner_repo/backend/gradlew" <<'EOF'
+mkdir -p "$runner_repo/backend"
+cat > "$runner_repo/backend/gradlew" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 test "$1" = test
 printf 'validated backend after repair\n' >> "$CODEX_EXEC_LOG.preflight-build"
 EOF
-fi
 cp "$ROOT_DIR/.agent-os/operations/loop-agent-guide.md" "$runner_repo/.agent-os/operations/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
-cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
+cp "$ROOT_DIR/scripts/"create-codex-worktree.sh "$runner_repo/scripts/"
 cp "$ROOT_DIR/scripts/"{pr-contract-test.sh,commit_title.py} "$runner_repo/scripts/"
 mkdir -p "$runner_repo/.github"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$runner_repo/.github/"
@@ -524,14 +513,12 @@ test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = '
 test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
 
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  reset_ticket_branch
-  JDSNACK_SELF_REVIEW_FIX=1 CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview-failed CODEX_FIXTURE_CHANGE=selfreview-fail \
-    run_ticket "$TEST_ROOT/bin/codex-fixture" 0
-  grep -Fq 'Codex fix round failed; publishing the reviewed commit' "$TEST_ROOT/ticket-output"
-  test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
-  if git --git-dir="$runner_remote" cat-file -e "$ticket_branch:fix.txt" 2>/dev/null; then exit 1; fi
-fi
+reset_ticket_branch
+JDSNACK_SELF_REVIEW_FIX=1 CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview-failed CODEX_FIXTURE_CHANGE=selfreview-fail \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fq 'Codex fix round failed; publishing the reviewed commit' "$TEST_ROOT/ticket-output"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+if git --git-dir="$runner_remote" cat-file -e "$ticket_branch:fix.txt" 2>/dev/null; then exit 1; fi
 
 # Codex stopping on its quota hands the same step to Claude without approval;
 # Claude continues on Codex's partial work, and the run publishes.
@@ -567,11 +554,9 @@ if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"
   echo 'a plain Codex failure must not start the Claude fallback' >&2
   exit 1
 fi
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  TICKET_EVENT_KEY=ticket:quota-source CODEX_FIXTURE_CHANGE=quota-text run_ticket "$TEST_ROOT/bin/codex-fixture" 42
-  test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
-  if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then exit 1; fi
-fi
+TICKET_EVENT_KEY=ticket:quota-source CODEX_FIXTURE_CHANGE=quota-text run_ticket "$TEST_ROOT/bin/codex-fixture" 42
+test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
+if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then exit 1; fi
 find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 git -C "$runner_repo" push -q origin "refs/remotes/origin/main:refs/heads/$ticket_branch" 2>/dev/null || true
 
@@ -837,17 +822,15 @@ gh "$@"
 EOF
 chmod +x "$TEST_ROOT/bin/gh-promotion-fixture"
 mkdir "$TEST_ROOT/promotion-meta"
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  promotion_code=0
-  PROMOTION_MUTATE_PRESERVED=1 GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
-    GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 \
-    JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
-    "${EXECUTOR[@]}" --repo "$runner_repo" --decision-file "$TEST_ROOT/promotion.json" \
-    --event-key promotion:preserved-fixture --apply > "$TEST_ROOT/promotion-preserved-output" 2>&1 || promotion_code=$?
-  test "$promotion_code" -eq 20
-  grep -q '"reason":"promotion_changed_preserved_spec"' "$TEST_ROOT/promotion-preserved-output"
-  test -z "$(git --git-dir="$runner_remote" for-each-ref --format='%(refname)' 'refs/heads/automation/spec-*')"
-fi
+promotion_code=0
+PROMOTION_MUTATE_PRESERVED=1 GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
+  GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 \
+  JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
+  "${EXECUTOR[@]}" --repo "$runner_repo" --decision-file "$TEST_ROOT/promotion.json" \
+  --event-key promotion:preserved-fixture --apply > "$TEST_ROOT/promotion-preserved-output" 2>&1 || promotion_code=$?
+test "$promotion_code" -eq 20
+grep -q '"reason":"promotion_changed_preserved_spec"' "$TEST_ROOT/promotion-preserved-output"
+test -z "$(git --git-dir="$runner_remote" for-each-ref --format='%(refname)' 'refs/heads/automation/spec-*')"
 PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" \
   PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
   GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 JDSNACK_LOOP_EXECUTOR=real \
@@ -906,7 +889,7 @@ git init -q -b main "$recovery_repo"
 git -C "$recovery_repo" config user.name test
 git -C "$recovery_repo" config user.email test@example.com
 mkdir -p "$recovery_repo/scripts"
-cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$recovery_repo/scripts/"
+cp "$ROOT_DIR/scripts/"create-codex-worktree.sh "$recovery_repo/scripts/"
 cp -R "$TEST_ROOT/.agent-os" "$recovery_repo/"
 rm -rf "$recovery_repo/.agent-os/runtime"
 plan="$recovery_repo/.agent-os/specs/current/plan.md"
@@ -943,44 +926,28 @@ diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## 
 if command -v node >/dev/null 2>&1; then
   node --test "$ROOT_DIR/scripts/codex-app-server-run-test.mjs" > "$TEST_ROOT/app-server-client-test" 2>&1 \
     || { tail -n 40 "$TEST_ROOT/app-server-client-test" >&2; exit 1; }
-  transport_fns="$(for fn in run_codex codex_transport codex_app_server_client run_codex_app_server; do
-    sed -n "/^$fn() {/,/^}/p" "$ROOT_DIR/scripts/autonomous-spec-loop.sh"; done)"
-  test "$(printf '%s\n' "$transport_fns" | grep -c '() {$')" -eq 4
   transport_run() {
-    if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-      env "$@" JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/empty-sessions" node --input-type=module -e '
-        const {Executor} = await import(process.argv[2]);
-        const executor = new Executor({"--repo": process.argv[3]});
-        executor.worktree = process.argv[3]; executor.branch = "codex/transport-T1";
-        const result = await executor.runCodex({model:"m",effort:"low"}, "프롬프트");
-        process.exitCode = result.code;
-      ' transport "$ROOT_DIR/scripts/loop-execute.mjs" "$TEST_ROOT"
-    else
-      env "$@" bash -c 'CODEX_TRANSPORT_UNAVAILABLE_EXIT=75; ROOT_DIR="$1"; branch=codex/transport-T1
-'"$transport_fns"'
-run_codex exec --cd /work --sandbox workspace-write --model m "프롬프트"' _ "$ROOT_DIR"
-    fi
+    env "$@" JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/empty-sessions" node --input-type=module -e '
+      const {Executor} = await import(process.argv[2]);
+      const executor = new Executor({"--repo": process.argv[3]});
+      executor.worktree = process.argv[3]; executor.branch = "codex/transport-T1";
+      const result = await executor.runCodex({model:"m",effort:"low"}, "프롬프트");
+      process.exitCode = result.code;
+    ' transport "$ROOT_DIR/scripts/loop-execute.mjs" "$TEST_ROOT"
   }
-  test "$(CODEX_BIN=codex bash -c "$transport_fns"'
-codex_transport')" = exec
-  test "$(CODEX_BIN=/mnt/c/x/codex.exe bash -c "$transport_fns"'
-codex_transport')" = app-server
-  test "$(CODEX_BIN=/mnt/c/x/codex.exe JDSNACK_CODEX_TRANSPORT=exec bash -c "$transport_fns"'
-codex_transport')" = exec
   cat > "$TEST_ROOT/bin/exec-codex" <<'FIXTURE'
 #!/usr/bin/env bash
 printf 'exec ran: %s\n' "$*"
 FIXTURE
   printf '#!/usr/bin/env bash\nexit "$NODE_FIXTURE_EXIT"\n' > "$TEST_ROOT/bin/node-fixture"
   chmod +x "$TEST_ROOT/bin/exec-codex" "$TEST_ROOT/bin/node-fixture"
+  # A Linux codex binary defaults to exec; only codex.exe defaults to app-server.
+  transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT= > "$TEST_ROOT/transport-out" 2>&1
+  grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
     JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=75 > "$TEST_ROOT/transport-out" 2>&1
   grep -q 'codex app-server unavailable; running this turn with codex exec' "$TEST_ROOT/transport-out"
-  if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-    grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
-  else
-    grep -q 'exec ran: exec --cd /work' "$TEST_ROOT/transport-out"
-  fi
+  grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
   transport_exit=0
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
     JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=1 > "$TEST_ROOT/transport-out" 2>&1 || transport_exit=$?
@@ -997,21 +964,13 @@ fi
 
 # Loop guide (ADR-043): a branch made before the guide existed still gets the
 # rules, inline from the runner's copy; a branch that has it gets only a pointer.
-guide_fn="$(sed -n '/^loop_guide() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
-test "$(printf '%s\n' "$guide_fn" | grep -c '() {$')" -eq 1
 guide_run() {
-  if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-    node --input-type=module -e '
-      const {Executor} = await import(process.argv[2]);
-      const executor = new Executor({"--repo": process.argv[3]});
-      executor.worktree = process.argv[4];
-      process.stdout.write(executor.guide("리뷰 반려 수리"));
-    ' guide "$ROOT_DIR/scripts/loop-execute.mjs" "$ROOT_DIR" "$1"
-  else
-    bash -c 'LOOP_GUIDE=.agent-os/operations/loop-agent-guide.md; ROOT_DIR="$1"; worktree="$2"
-'"$guide_fn"'
-loop_guide "리뷰 반려 수리"' _ "$ROOT_DIR" "$1"
-  fi
+  node --input-type=module -e '
+    const {Executor} = await import(process.argv[2]);
+    const executor = new Executor({"--repo": process.argv[3]});
+    executor.worktree = process.argv[4];
+    process.stdout.write(executor.guide("리뷰 반려 수리"));
+  ' guide "$ROOT_DIR/scripts/loop-execute.mjs" "$ROOT_DIR" "$1"
 }
 mkdir -p "$TEST_ROOT/old-branch"
 guide_run "$TEST_ROOT/old-branch" > "$TEST_ROOT/guide-out"
@@ -1027,32 +986,17 @@ fi
 
 # Run the WSL-specific fixture last so it cannot mask an earlier regression
 # when the document harness reports the known host error as a warning.
-profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
-test -n "$profile_fn"
-if [ "${JDSNACK_TEST_NODE_EXECUTOR:-0}" = 1 ]; then
-  profile_result() {
-    JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN="$1" node --input-type=module -e '
-      const {windowsProfile} = await import(process.argv[2]);
-      const profile = windowsProfile();
-      if (!profile) process.exitCode = 1;
-      else process.stdout.write(profile);
-    ' profile "$ROOT_DIR/scripts/loop-execute.mjs"
-  }
-  test "$(profile_result /mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe)" = /mnt/c/Users/dev
-  if profile_result /opt/codex/codex.exe; then
-    echo 'Node windowsProfile must fail without cmd.exe or a profile path' >&2
-    exit 1
-  fi
-  printf 'Node autonomous Spec loop tests passed\n'
-  exit 0
-fi
-test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
-  bash -c "$profile_fn"'
-windows_profile_dir')" = /mnt/c/Users/dev
-if PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
-windows_profile_dir' >/dev/null 2>&1; then
+profile_result() {
+  JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN="$1" node --input-type=module -e '
+    const {windowsProfile} = await import(process.argv[2]);
+    const profile = windowsProfile();
+    if (!profile) process.exitCode = 1;
+    else process.stdout.write(profile);
+  ' profile "$ROOT_DIR/scripts/loop-execute.mjs"
+}
+test "$(profile_result /mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe)" = /mnt/c/Users/dev
+if profile_result /opt/codex/codex.exe; then
   echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
   exit 1
 fi
-
-printf 'Autonomous Spec loop tests passed\n'
+printf 'loop-execute tests passed\n'

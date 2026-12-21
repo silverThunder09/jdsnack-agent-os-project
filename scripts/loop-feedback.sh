@@ -199,7 +199,7 @@ ci_load_pr() {
 }
 
 ci_item_branch() {
-  # Same mapping as item_branch() in loop-worker.sh.
+  # Same mapping as itemBranch() in loop-run.mjs.
   "$JQ_BIN" -r '.decision |
     if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
     elif .status == "reconcile_ticket" then "codex/plan-sync-\(.pull)"
@@ -833,7 +833,7 @@ loop_assigned() {
         [[ "$number" =~ ^[0-9]+$ ]] || continue
         payload="$(GITHUB_REPOSITORY="$REPO" loop_item_payload "$number" || true)"
         [ -n "$payload" ] || continue
-        # Same mapping as item_branch() in loop-worker.sh.
+        # Same mapping as itemBranch() in loop-run.mjs.
         item_branch="$("$JQ_BIN" -r '.decision |
             if .status == "dispatch_codex" then "codex/\(.spec_slug)-\(.ticket_id)"
             elif .status == "reconcile_ticket" then "codex/plan-sync-\(.pull)"

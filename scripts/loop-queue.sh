@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Loop dispatcher. Runs briefly in GitHub Actions: decides the next work item
-# from the current repository and issue state, records it as a labeled issue,
-# and exits. It never invokes Codex. The owner-PC worker (loop-worker.sh)
-# executes queued items.
+# loop-queue: the thin loop's work picker (thin loop step 7, ADR-050).
+# loop-run.mjs calls it on the owner PC every JDSNACK_LOOP_QUEUE_SECONDS and
+# right after an item ends. It decides the next work item from the current
+# repository and issue state, records it as a `loop:queued` issue, and exits.
+# It never invokes Codex; loop-run executes queued items.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/loop-common.sh
@@ -24,7 +25,7 @@ WORK_ITEM_LABELS=("$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKE
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/loop-dispatcher.sh [--repo PATH] [--event NAME] [--event-key KEY] [--apply]
+Usage: scripts/loop-queue.sh [--repo PATH] [--event NAME] [--event-key KEY] [--apply]
 
 Without --apply the dispatcher prints the decision and changes nothing.
 Exit codes: 0 decided (including no_action/idle), 20 needs_human.
@@ -68,6 +69,7 @@ needs_human() {
 command -v "$JQ_BIN" >/dev/null 2>&1 || needs_human jq_unavailable
 command -v "$PYTHON_BIN" >/dev/null 2>&1 || needs_human python_unavailable
 command -v "$GH_BIN" >/dev/null 2>&1 || needs_human gh_unavailable
+TRUSTED="$(loop_trusted_json)" || needs_human trusted_authors_unavailable
 case "$SLOTS" in 1|2) ;; *) needs_human invalid_loop_slots ;; esac
 [[ "$CODEX_WEEKLY_THRESHOLD" =~ ^(0|[1-9][0-9]?|100)$ ]] || needs_human invalid_codex_weekly_threshold
 REPO="$(cd "$REPO" && pwd)"
@@ -78,6 +80,16 @@ if [[ "$OSTYPE" == msys* ]]; then
   ENGINE="$(cygpath -am "$ENGINE")"
   REPO="$(cygpath -am "$REPO")"
   export PYTHONUTF8=1
+fi
+
+# Each run decides from GitHub and the checked-out Spec files only. The engine
+# state (ingested issues) lives in a scratch file that ends with the run, so the
+# long-lived PC clone carries nothing from one run to the next (ADR-050).
+ENGINE_STATE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-queue.XXXXXX")"
+trap 'rm -rf "$ENGINE_STATE_DIR"' EXIT
+export JDSNACK_LOOP_ENGINE_STATE="$ENGINE_STATE_DIR/autonomous-loop-state.json"
+if [[ "$OSTYPE" == msys* ]]; then
+  JDSNACK_LOOP_ENGINE_STATE="$(cygpath -am "$JDSNACK_LOOP_ENGINE_STATE")"
 fi
 
 dispatcher_python() {
@@ -205,9 +217,14 @@ list_work_items() {
     -f state=all -f per_page=100 "$@" --jq '.[] | select(.pull_request == null)'
 }
 
+trusted_work_items() {
+  # Work items from a trusted author: the former Actions dispatcher or the owner.
+  list_work_items | loop_jq -c --argjson trusted "$TRUSTED" 'select(.user.login | ascii_downcase | IN($trusted[]))'
+}
+
 work_item_numbers() {
   local key="$1"
-  list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
+  trusted_work_items |
     loop_jq -r --arg key_line "- 키: \`$key\`" --arg done "$LOOP_LABEL_DONE" '
       select(.state == "open" or any(.labels[]; .name == $done))
       | select((.body // "" | split("\n") | index($key_line)) != null)
@@ -218,8 +235,8 @@ assignment_markers() {
   local number="$1" kind="$2" key="$3"
   loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$(loop_repo)/issues/$number/comments?per_page=100" \
     --paginate --jq '.[]' |
-    loop_jq -r --arg author "$LOOP_TRUSTED_AUTHOR" --arg marker "$LOOP_ITEM_MARKER" --arg kind "$kind" --arg key "$key" '
-      select(.user.login == $author)
+    loop_jq -r --argjson trusted "$TRUSTED" --arg marker "$LOOP_ITEM_MARKER" --arg kind "$kind" --arg key "$key" '
+      select(.user.login | ascii_downcase | IN($trusted[]))
       | (.body // "" | split("\n")[]) as $line
       | $line | capture("^<!-- " + $marker + ":(?<encoded>[A-Za-z0-9+/=]+) -->$")
       | try (.encoded | @base64d | fromjson)
@@ -228,14 +245,13 @@ assignment_markers() {
 }
 
 assignment_visible() {
-  local kind="$1" number="$2" key="$3" marker="$4" visible markers body_marker=""
-  local filters=()
+  local kind="$1" number="$2" key="$3" marker="$4" visible markers body_marker="" list=list_work_items
   case "$kind" in
     ticket|spec)
-      filters=(-f "creator=$LOOP_TRUSTED_AUTHOR")
+      list=trusted_work_items
       body_marker="$marker" ;;
   esac
-  visible="$(list_work_items "${filters[@]}" |
+  visible="$("$list" |
     loop_jq -r --argjson number "$number" --arg marker "$body_marker" '
       select(.number == $number)
       | select(any(.labels[]; .name as $label | $ARGS.positional | index($label) != null))
@@ -289,7 +305,7 @@ enqueue() {
     payload="$(loop_jq -cn --arg kind "$kind" --arg key "$key" --arg event "$EVENT_KEY" \
       --argjson decision "$decision" '{version:1, kind:$kind, key:$key, event_key:$event, decision:$decision}')"
     marker="$(loop_encode_marker "$payload")"
-    body="$(printf '자율 루프 작업 항목입니다. 형 PC의 루프 워커가 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
+    body="$(printf '자율 루프 작업 항목입니다. 개발자 PC의 loop-run이 가져가 실행합니다.\n\n- 종류: `%s`\n- 키: `%s`\n- 이벤트: `%s`\n\n%s' "$kind" "$key" "$EVENT_KEY" "$marker")"
   fi
   if [ "$APPLY" = true ]; then
     if [ -n "$target" ]; then
@@ -337,10 +353,10 @@ dispatch_next() {
     repair_branch="$candidate_branch"
     break
   done < <(printf '%s' "$open_repair_issues" | loop_jq -r \
-    --arg trusted "$LOOP_TRUSTED_AUTHOR" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
+    --argjson trusted "$TRUSTED" --arg done "$LOOP_LABEL_DONE" --arg failed "$LOOP_LABEL_FAILED" \
     --arg needs_human "$LOOP_LABEL_NEEDS_HUMAN" '
     .[] | select(.title | test("^리뷰 반려: codex/[A-Za-z0-9._/-]+$"))
-        | select(.author == $trusted or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
+        | select((.author | ascii_downcase | IN($trusted[])) or (.association | IN("OWNER", "MEMBER", "COLLABORATOR")))
         | select([.labels[] | select(. == $done or . == $failed or . == $needs_human)] | length == 0)
         | [.number, (.title | sub("^리뷰 반려: "; ""))] | @tsv')
 
@@ -545,7 +561,7 @@ dispatch_feature() {
           result "{\"status\":\"no_action\",\"reason\":\"spec_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
           return 0
         fi
-        promotion_items="$(list_work_items -f "creator=$LOOP_TRUSTED_AUTHOR" |
+        promotion_items="$(trusted_work_items |
           loop_jq -r 'select(.state == "open" and ((.body // "" | split("\n") | index("- 종류: `spec`")) != null)) | .number')" \
           || needs_human spec_work_item_lookup_failed
         promotion_refs="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/automation/spec-" --jq '.[].ref')" \

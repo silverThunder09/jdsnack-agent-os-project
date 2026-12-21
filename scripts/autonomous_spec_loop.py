@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -237,6 +238,13 @@ def path_conflict(repo: Path, paths: list[str], occupied: list[dict[str, Any]]) 
     return None
 
 
+def state_file(repo: Path) -> Path:
+    # loop-queue points this at a fresh file per run so ingested issues never
+    # outlive the run, as on the former Actions checkout (ADR-050).
+    override = os.environ.get("JDSNACK_LOOP_ENGINE_STATE")
+    return Path(override) if override else repo / ".agent-os/runtime/autonomous-loop-state.json"
+
+
 def load_state(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {"version": 1, "processed_events": [], "signals": []}
@@ -301,7 +309,7 @@ def promotion_scope(repo: Path, specs: list[ActiveSpec], candidate: dict[str, An
         raise LoopError("promotion has no available active spec path")
     paths = [*PROMOTION_PATHS, f"{target}/"]
     if archived:
-        # autonomous-spec-loop.sh stages archive link repairs under both directories.
+        # the executor (loop-execute.mjs) stages archive link repairs under both directories.
         paths.extend([f"{archive_source}/", f"{archive_target}/", ".agent-os/", "docs/"])
     return {"target": target, "archive_source": archive_source, "archive_target": archive_target,
             "preserved": preserved, "paths": valid_paths(repo, paths)}
@@ -345,7 +353,7 @@ def decision(repo: Path, event: str, event_key: str, signals: set[str], slots: i
              occupied: list[dict[str, Any]], excluded_specs: set[str],
              merge_checked: set[str] | None = None) -> dict[str, Any]:
     queue_path = repo / ".agent-os/product/spec-queue.json"
-    state_path = repo / ".agent-os/runtime/autonomous-loop-state.json"
+    state_path = state_file(repo)
     queue = load_json(queue_path)
     state = load_state(state_path)
 
@@ -457,7 +465,7 @@ def record_event(
     completed: str | None = None,
     promoted_candidate: str | None = None,
 ) -> None:
-    state_path = repo / ".agent-os/runtime/autonomous-loop-state.json"
+    state_path = state_file(repo)
     state = load_state(state_path)
     events = list(state.get("processed_events", []))
     if event_key and event_key not in events:
@@ -482,7 +490,7 @@ def record_event(
 
 
 def ingest_issue(repo: Path, issue_number: str, title: str) -> None:
-    state_path = repo / ".agent-os/runtime/autonomous-loop-state.json"
+    state_path = state_file(repo)
     state = load_state(state_path)
     candidates = list(state.get("issue_candidates", []))
     issue_id = f"issue-{issue_number}"
@@ -504,7 +512,7 @@ def ingest_issue(repo: Path, issue_number: str, title: str) -> None:
 
 
 def claim_event(repo: Path, event_key: str, status: str, branch: str) -> None:
-    state_path = repo / ".agent-os/runtime/autonomous-loop-state.json"
+    state_path = state_file(repo)
     state = load_state(state_path)
     state["in_flight"] = {"event_key": event_key, "status": status, "branch": branch}
     write_state(state_path, state)

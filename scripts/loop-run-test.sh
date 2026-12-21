@@ -3,10 +3,10 @@ set -euo pipefail
 export JDSNACK_BUILD_TOOLS=native  # stay on fixture tools inside WSL
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Keep the existing Workflow CI suite name and verify the new item/publish
-# path against the same isolated fixtures as the Bash rollback path.
-JDSNACK_TEST_NODE_EXECUTOR=1 bash "$ROOT_DIR/scripts/publish-codex-branch-test.sh"
-JDSNACK_TEST_NODE_EXECUTOR=1 bash "$ROOT_DIR/scripts/autonomous-spec-loop-test.sh"
+# Keep the existing Workflow CI suite name and run the executor and publish
+# checks of loop-execute.mjs with it.
+bash "$ROOT_DIR/scripts/loop-execute-publish-test.sh"
+bash "$ROOT_DIR/scripts/loop-execute-test.sh"
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-run-test.XXXXXX")"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"' EXIT
 
@@ -18,6 +18,8 @@ export JDSNACK_LOOP_GUARD_DIR="$TEST_ROOT/shared-guards"
 export JDSNACK_LOOP_EXECUTOR_SCRIPT="$TEST_ROOT/executor.sh"
 export JDSNACK_LOOP_HEARTBEAT_SECONDS=1
 export JDSNACK_LOOP_FEEDBACK_SECONDS=0  # loop-feedback scan has its own test
+export JDSNACK_LOOP_QUEUE_SECONDS=0     # loop-queue has its own test; see the queue section
+export QUEUE_LOG="$TEST_ROOT/queue.log"
 unset JDSNACK_LOOP_SLOTS
 
 fail() { printf 'loop-run test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >&2 || true; exit 1; }
@@ -27,7 +29,12 @@ REPO="$TEST_ROOT/repo"
 mkdir -p "$REPO/scripts" "$REPO/.github"
 cp "$ROOT_DIR/backends.json" "$REPO/"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$REPO/.github/"
-cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-run.mjs,loop-execute.mjs,autonomous-spec-loop.sh,publish-codex-branch.sh,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
+cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-run.mjs,loop-execute.mjs,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
+# Stand-in loop-queue: records each call.
+cat > "$REPO/scripts/loop-queue.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|slots=%s\n' "$*" "${JDSNACK_LOOP_SLOTS:-}" >> "$QUEUE_LOG"
+SH
 git -C "$REPO" init -q -b main
 git -C "$REPO" -c user.name=t -c user.email=t@example.com add -A
 git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm fixture
@@ -170,7 +177,7 @@ jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -q '^## 배경 · 문제 (Why)' |
 grep -Fq '**자율 루프 워커** · 실행 시작 · 슬롯 1' "$FAKE_GH_LOG" || fail 'start must show slot 1'
 grep -Fq '**자율 루프 워커** · 실행 중 · 슬롯 1' "$FAKE_GH_LOG" || fail 'progress must show slot 1'
 status_of 100 | grep -Fq '완료 · 슬롯 1' || fail 'finish must show slot 1'
-[ "$(jq -r '.dispatches[0]' "$FAKE_GH_STATE")" = autonomous-loop.yml ] || fail 'worker must wake the dispatcher'
+! grep -q 'actions/workflows' "$FAKE_GH_LOG" || fail 'the runner must not wake an Actions workflow'
 grep -q '"spec_slug":"current"' "$JDSNACK_LOOP_HOME"/logs/item-100-*.log || fail 'executor must receive the decision'
 
 # 1b. An open PR for the branch is reused; without a Codex body the template is used.
@@ -338,6 +345,10 @@ EXECUTOR_MODE=quota_in_code run_worker
 set_state "{\"issues\":[$(ticket_issue 104 '["loop:queued"]' silverThunder09)]}"
 run_worker
 [ "$(labels_of 104)" = '["loop:failed"]' ] || fail "untrusted marker labels: $(labels_of 104)"
+# ADR-050: loop-queue on this PC writes items as the repository owner.
+set_state "{\"issues\":[$(ticket_issue 1041 '["loop:queued"]' fixture)],$branch_commits}"
+run_worker
+[ "$(labels_of 1041)" = '["loop:done"]' ] || fail "owner-written item labels: $(labels_of 1041)"
 
 # 6. An interrupted item without work is re-queued, and fails after the attempt limit.
 set_state "{\"issues\":[$(ticket_issue 105 '["loop:running"]')]}"
@@ -645,5 +656,25 @@ wait "$serve_pid" 2>/dev/null || true
 [ "$(labels_of 214)" = '["loop:done"]' ] || fail 'the running item must finish during the drain'
 [ "$(labels_of 215)" = '["loop:queued"]' ] || fail 'waiting work stays queued for the new runner'
 ! pgrep -f "$REPO/scripts/loop-run.mjs" >/dev/null || fail 'no runner may survive the drain'
+
+# ADR-050: loop-run calls loop-queue on the first pass, every QUEUE_SECONDS,
+# and right after an item ends, with the runner's slot count.
+: > "$QUEUE_LOG"
+set_state '{"issues":[]}'
+JDSNACK_LOOP_QUEUE_SECONDS=120 run_worker
+[ "$(wc -l < "$QUEUE_LOG")" = 1 ] || fail 'the first pass must run loop-queue once'
+grep -Eq -- '--repo .* --event schedule --event-key loop-run:[0-9]+ --apply\|slots=1$' "$QUEUE_LOG" || fail "loop-queue arguments: $(cat "$QUEUE_LOG")"
+: > "$QUEUE_LOG"
+set_state "{\"issues\":[$(ticket_issue 150 '["loop:queued"]')],$branch_commits}"
+JDSNACK_LOOP_QUEUE_SECONDS=120 JDSNACK_LOOP_POLL_SECONDS=1 \
+  setsid node "$REPO/scripts/loop-run.mjs" --serve --repo "$REPO" 2>>"$TEST_ROOT/queue-serve.err" < <(sleep 60) &
+serve_pid=$!
+wait_for labels_are 150 '["loop:done"]'
+queue_after_item() { [ "$(wc -l < "$QUEUE_LOG")" -ge 2 ]; }
+wait_for queue_after_item
+sleep 2.5
+[ "$(wc -l < "$QUEUE_LOG")" = 2 ] || fail "loop-queue must wait QUEUE_SECONDS between idle passes: $(cat "$QUEUE_LOG")"
+kill -TERM -- "-$serve_pid" 2>/dev/null || true
+wait "$serve_pid" 2>/dev/null || true
 
 printf 'Loop run tests passed\n'

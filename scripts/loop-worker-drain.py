@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stop JDSnack pollers and let their existing worker cycles finish.
 
-Covers both runners: loop-worker.sh (bash) and loop-run.mjs (node, ADR-048).
+Covers loop-run.mjs (node, ADR-048) and the removed loop-worker.sh, in case an
+old bash worker still runs during the switch (ADR-050).
 A loop-run process stops taking work on SIGTERM and exits once its running
 items finish, so it only needs the signal and a wait.
 """
