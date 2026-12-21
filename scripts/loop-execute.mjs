@@ -19,7 +19,8 @@ const limitPattern = /usage limit|rate limit|insufficient_quota|429 Too Many Req
 export function isServiceLimit(stderr) {
   return stderr.split('\n').some((line) => {
     const text = line.trimEnd();
-    return /^(?:error:|codex service error:|429 Too Many Requests|401 Unauthorized|Please log in|You(?:'ve| have) hit your usage limit|login required|not logged in)/i.test(text) && limitPattern.test(text);
+    // Codex exec may prefix its diagnostics with a [timestamp].
+    return /^(?:\[[^\]]*\]\s*)?(?:error:|codex service error:|429 Too Many Requests|401 Unauthorized|Please log in|You(?:'ve| have) hit your usage limit|login required|not logged in)/i.test(text) && limitPattern.test(text);
   });
 }
 const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, Number(seconds) * 1000));
@@ -72,8 +73,13 @@ function gitEnvironment() {
     GIT_CONFIG_VALUE_1: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString('base64')}` };
 }
 
+// Children start through bash with SIGHUP ignored: libuv resets ignored
+// signals in children, and closing the launching console sends SIGHUP to the
+// whole WSL session (#298). Codex, Claude and the builds must outlive it.
+const hupSafe = (binary, args) => ['bash', ['-c', "trap '' HUP; exec \"$@\"", 'bash', binary, ...args]];
+
 function command(binary, args, options = {}) {
-  const result = spawnSync(binary, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
+  const result = spawnSync(...hupSafe(binary, args), { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...options });
   return { code: result.status ?? 1, stdout: result.stdout ?? '',
     stderr: result.stderr ?? (result.error ? `${result.error.message}\n` : '') };
 }
@@ -331,7 +337,7 @@ function modelRun(binary, args, { cwd, input, log = output, file } = {}) {
     let lastLines = '';
     let pending = '';
     let errorText = '';
-    const child = spawn(binary, args, { cwd, env: modelEnvironment(), stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const child = spawn(...hupSafe(binary, args), { cwd, env: modelEnvironment(), stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     if (file) fs.writeFileSync(file, '');
     const consume = (chunk) => {
       if (file) fs.appendFileSync(file, chunk);
@@ -1072,6 +1078,8 @@ async function main(args) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // loop-run starts this process with SIGHUP ignored; keep ignoring it here.
+  process.on('SIGHUP', () => {});
   try { await main(process.argv.slice(2)); }
   catch (error) { if (error.message) warn(`${error.message}\n`); process.exitCode = typeof error.code === 'number' ? error.code : 1; }
 }

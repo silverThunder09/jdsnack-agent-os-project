@@ -66,6 +66,7 @@ test('a failed turn exits 1 and ends with the limit text the loop looks for', as
   assert.match(lastLine, /codex turn failed: .*usage limit/);
   assert.equal(isServiceLimit(errors), true);
   assert.equal(isServiceLimit('+ERROR: You have hit your usage limit.\nERROR: unrelated test failed'), false);
+  assert.equal(isServiceLimit('[2026-12-21T10:00:00] ERROR: You have hit your usage limit.'), true);
 });
 
 test('an approval request is declined instead of waiting', async () => {
