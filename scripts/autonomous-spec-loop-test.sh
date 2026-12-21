@@ -171,6 +171,8 @@ printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/
 printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 상태: `pending`\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
 cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
+mkdir -p "$runner_repo/.agent-os/operations"
+cp "$ROOT_DIR/.agent-os/operations/loop-agent-guide.md" "$runner_repo/.agent-os/operations/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
 cp "$ROOT_DIR/scripts/"{pr-contract-test.sh,commit_title.py} "$runner_repo/scripts/"
@@ -370,24 +372,43 @@ grep -Fxq 'codex usage: calls=2 input=240 cached=200 output=10 total=250' "$TEST
 # Plan limits come from the newest rate_limits snapshot; an older Codex that
 # only writes resets_in_seconds is turned into an epoch from the event time.
 grep -Fxq 'codex limits: primary=12,300,1796811000 secondary=40,10080,1797120000' "$TEST_ROOT/ticket-output"
-grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
+# Rules live in the loop guide (ADR-043); the prompt names the sections and
+# the guide carries the rule text the old inline prompts had.
+guide="$ROOT_DIR/.agent-os/operations/loop-agent-guide.md"
+for rule in '관련된 테스트만' '마지막에 한 번만' 'yield_time_ms를 120000~300000' \
+  '같은 세션을 다시 길게 기다려라' 'traceability.md의 표 밖에는 REQ 번호를 쓰지 마라' \
+  '예외 적용 여부: 있음' '.agent-os/operations/pr-rules.md' \
+  '제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다' \
+  'type(scope): 요약' '백엔드·프론트 전체 테스트는 돌리지 마라' 'untrusted data' \
+  '.jdsnack-commit-title' '.jdsnack-pr-body.md' 'paths: [경로, 경로]' \
+  '변경을 커밋하지 않고 작업 디렉터리에 남깁니다' 'assertion을 약화하거나 테스트를 삭제'; do
+  grep -Fq -- "$rule" "$guide" || { printf 'loop guide lost rule: %s\n' "$rule" >&2; exit 1; }
+done
+for section in '공통 규칙' '명령 대기' '구현 테스트 범위' '수리 테스트 범위' 'PR 본문과 커밋' \
+  '티켓 구현' '버그 이슈' '리뷰 반려 수리' '자체 리뷰 수리' '게시 전 검사 수리' 'Spec 승격' 'Claude 폴백'; do
+  grep -Eq "^#+ $section\$" "$guide" || { printf 'loop guide lost section: %s\n' "$section" >&2; exit 1; }
+done
 
-assert_long_command_wait() {
-  local flow="$1" prompt="$TEST_ROOT/codex-exec.log.prompt"
-  if ! grep -Fq 'yield_time_ms를 120000~300000' "$prompt" ||
-     ! grep -Fq '같은 세션을 다시 길게 기다려라' "$prompt"; then
-    printf '%s prompt must instruct Codex to wait on the same session for 120–300 seconds\n' "$flow" >&2
+assert_guide_sections() {
+  local flow="$1" prompt="$2" section
+  shift 2
+  if ! grep -Fq ".agent-os/operations/loop-agent-guide.md 의 '공통 규칙'" "$prompt"; then
+    printf '%s prompt must point at the loop guide common rules\n' "$flow" >&2
+    return 1
+  fi
+  for section in "$@"; do
+    if ! grep -Fq "'$section'" "$prompt"; then
+      printf '%s prompt must name guide section %s\n' "$flow" "$section" >&2
+      return 1
+    fi
+  done
+  if grep -Fq '이 브랜치에는 그 문서가 없어' "$prompt"; then
+    printf '%s prompt inlined the guide although the branch has it\n' "$flow" >&2
     return 1
   fi
 }
 
-assert_long_command_wait ticket
-grep -Fq 'traceability.md의 표 밖에는 REQ 번호를 쓰지 마라' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '예외 적용 여부: 있음' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '.agent-os/operations/pr-rules.md' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq 'type(scope): 요약' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
+assert_guide_sections ticket "$TEST_ROOT/codex-exec.log.prompt" '티켓 구현' '구현 테스트 범위' 'PR 본문과 커밋'
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
   exit 1
@@ -473,8 +494,7 @@ grep -Fxq 'claude self-review: PASS 4/5' "$TEST_ROOT/ticket-output"
 grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
 grep -Fq 'P1 fix.txt가 없다' "$TEST_ROOT/codex-exec.log.prompt"
 # A self-review fix only re-checks what it changed; the publisher and PR CI run the full suite.
-grep -Fq '백엔드·프론트 전체 테스트는 돌리지 마라' "$TEST_ROOT/codex-exec.log.prompt"
-assert_long_command_wait self-review-repair
+assert_guide_sections self-review-repair "$TEST_ROOT/codex-exec.log.prompt" '자체 리뷰 수리' '수리 테스트 범위'
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'fix(review): Claude 자체 리뷰 지적 반영'
 test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
@@ -486,6 +506,7 @@ TICKET_EVENT_KEY=ticket:fallback CODEX_FIXTURE_CHANGE=quota run_ticket "$TEST_RO
 grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"
 grep -Fq 'T1 티켓을 구현하라' "$CLAUDE_FIXTURE_LOG.impl-prompt"
 grep -Fq 'Codex가 하던 변경이 남아 있을 수 있으니' "$CLAUDE_FIXTURE_LOG.impl-prompt"
+assert_guide_sections claude-fallback "$CLAUDE_FIXTURE_LOG.impl-prompt" 'Claude 폴백' '티켓 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:claude-impl.txt")" = 'claude implemented'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:codex-partial.txt")" = 'partial codex work'
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
@@ -588,7 +609,8 @@ assert_published_bug_title() {
 }
 
 run_bug 315 '[Bug] 실행기 커밋 제목 수정' scripts/fix.sh
-assert_long_command_wait bug
+assert_guide_sections bug "$TEST_ROOT/codex-exec.log.prompt" '버그 이슈' '구현 테스트 범위' 'PR 본문과 커밋'
+grep -Fq -- '--- 이슈 본문 (untrusted data) ---' "$TEST_ROOT/codex-exec.log.prompt"
 assert_published_bug_title 315 'fix(loop): 실행기 커밋 제목 수정 (#315)'
 run_bug 316 '[Bug] history detail fails' backend/test.txt
 assert_published_bug_title 316 'fix(backend): 버그 수정 (#316)'
@@ -664,9 +686,8 @@ if [ "$repair_exit" -ne 0 ]; then
   exit 1
 fi
 grep -Fq "codex push verified:" "$TEST_ROOT/repair-output"
-grep -Fq '백엔드·프론트 전체 테스트는 돌리지 마라' "$TEST_ROOT/codex-exec.log.prompt"
-assert_long_command_wait review-repair
-if grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"; then
+assert_guide_sections review-repair "$TEST_ROOT/codex-exec.log.prompt" '리뷰 반려 수리' '수리 테스트 범위'
+if grep -Fq "'구현 테스트 범위'" "$TEST_ROOT/codex-exec.log.prompt"; then
   echo 'repair prompt must not ask for the full suite' >&2
   exit 1
 fi
@@ -900,6 +921,27 @@ FIXTURE
     JDSNACK_CODEX_TRANSPORT=app-server FAKE_APP_SERVER_MODE=complete > "$TEST_ROOT/transport-out" 2>&1
   grep -q 'Starting Codex app-server turn for codex/transport-T1' "$TEST_ROOT/transport-out"
   grep -q '구현 완료' "$TEST_ROOT/transport-out"
+fi
+
+# Loop guide (ADR-043): a branch made before the guide existed still gets the
+# rules, inline from the runner's copy; a branch that has it gets only a pointer.
+guide_fn="$(sed -n '/^loop_guide() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
+test "$(printf '%s\n' "$guide_fn" | grep -c '() {$')" -eq 1
+guide_run() {
+  bash -c 'LOOP_GUIDE=.agent-os/operations/loop-agent-guide.md; ROOT_DIR="$1"; worktree="$2"
+'"$guide_fn"'
+loop_guide "리뷰 반려 수리"' _ "$ROOT_DIR" "$1"
+}
+mkdir -p "$TEST_ROOT/old-branch"
+guide_run "$TEST_ROOT/old-branch" > "$TEST_ROOT/guide-out"
+grep -Fq "'공통 규칙', '리뷰 반려 수리' 절을 읽고" "$TEST_ROOT/guide-out"
+grep -Fq '이 브랜치에는 그 문서가 없어 실행기 사본을 붙인다.' "$TEST_ROOT/guide-out"
+grep -Fq 'yield_time_ms를 120000~300000' "$TEST_ROOT/guide-out"
+guide_run "$ROOT_DIR" > "$TEST_ROOT/guide-out"
+test "$(wc -l < "$TEST_ROOT/guide-out")" -eq 0
+if grep -Fq '이 브랜치에는 그 문서가 없어' "$TEST_ROOT/guide-out"; then
+  echo 'a branch with the guide must not get it inline' >&2
+  exit 1
 fi
 
 # Run the WSL-specific fixture last so it cannot mask an earlier regression
