@@ -58,9 +58,7 @@ jobs:
               - 'scripts/real-url-e2e.sh'
               - 'scripts/real-url-e2e-test.sh'
               - 'scripts/real-url-e2e-cases.json'
-              - 'scripts/review-backend-fallback.ps1'
-              - 'scripts/review-backend-fallback-contract-test.ps1'
-              - 'scripts/reuse-pr-review*.ps1'
+              - 'scripts/loop-review*.ps1'
               - 'scripts/ci-test-evidence*.py'
               - 'scripts/workflow-ci-test.sh'
               - 'scripts/pr-ci-router-test.sh'
@@ -432,10 +430,10 @@ jobs:
             command: pwsh -NoProfile -File scripts/codex-review-outcome-parser-test.ps1 -Workspace .
           - suite: verify-trusted-hook-bundle-acl-test
             command: pwsh -NoProfile -File scripts/verify-trusted-hook-bundle-acl-test.ps1 -Workspace .
-          - suite: review-backend-fallback-contract-test
-            command: pwsh -NoProfile -File scripts/review-backend-fallback-contract-test.ps1 -Workspace .
-          - suite: complete-review-approval-contract-test
-            command: pwsh -NoProfile -File scripts/complete-review-approval-contract-test.ps1 -Workspace .
+          - suite: loop-review-review-test
+            command: pwsh -NoProfile -File scripts/loop-review-review-test.ps1 -Workspace .
+          - suite: loop-review-approve-test
+            command: pwsh -NoProfile -File scripts/loop-review-approve-test.ps1 -Workspace .
           - suite: pr-ci-router-test
             command: ./scripts/pr-ci-router-test.sh
           - suite: pr-feedback-workflow-test

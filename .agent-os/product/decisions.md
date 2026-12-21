@@ -289,3 +289,9 @@
 - 결정: 앱 예약 작업은 할 일 없이 확인할 때마다 입력 2만~4만 토큰을 써서(30분 간격이면 주간 약 2~5%), 루프 Codex는 바깥 app-server로 할 일이 있을 때만 띄웁니다. 프로젝트 귀속·실시간 표시는 목표에서 뺍니다.
 - 상태: `accepted` (2026-12-21 Issue #619)
 - 상세: [adr-044-loop-codex-stays-app-server](../adr/adr-044-loop-codex-stays-app-server.md)
+
+## ADR-045 PR 리뷰 스크립트를 loop-review 하나로 합치기
+
+- 결정: 리뷰 재사용·리뷰·승인 스크립트와 check skip 정책을 `scripts/loop-review.ps1`(`-Step Reuse|Review|Approve`) 하나로 합칩니다. 워크플로 job과 필수 check 이름, 리뷰·승인 권한 분리는 그대로입니다. `review-risk.ps1`은 훅 묶음과 공유하므로 따로 둡니다.
+- 상태: `accepted` (2026-12-21 Issue #621)
+- 상세: [adr-045-loop-review-connector](../adr/adr-045-loop-review-connector.md)

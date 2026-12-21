@@ -2,6 +2,8 @@
 
 ## 실행 순서
 
+리뷰 연결부는 [loop-review.ps1](../../scripts/loop-review.ps1) 하나입니다. 워크플로가 `-Step Reuse`(재사용 확인), `-Step Review`(리뷰), `-Step Approve`(승인 job의 게이트 재확인·자동 머지)를 차례로 부릅니다([ADR-045](../adr/adr-045-loop-review-connector.md)).
+
 1. `.github/workflows/codex-branch-review.yml`은 `PR CI Router` 성공 뒤 trusted base에서 PR의 base/head SHA를 고정하고, head 코드는 checkout하거나 실행하지 않습니다.
 2. 기본 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 값은 `claude`이므로 Claude가 먼저 리뷰합니다([ADR-040](../adr/adr-040-claude-primary-review.md)).
 3. 기본 리뷰어가 Claude로 설정된 경우 유효한 구조화 결과는 그대로 사용합니다. Claude 실행 불가·구독/인증/쿼터 오류·timeout 또는 결과 누락/형식 오류는 Codex 읽기 전용 리뷰로 넘깁니다. 유효한 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달은 backend 장애가 아니므로 Codex로 덮어쓰지 않습니다.
@@ -10,7 +12,7 @@
 
 ## main 반영 후 리뷰 재사용
 
-- 모델 호출 전에 [재사용 스크립트](../../scripts/reuse-pr-review.ps1)가 같은 PR의 직전 완료 실행을 찾습니다. 신뢰된 `main`의 리뷰 워크플로, 이전 head의 GitHub Actions `review` check, 해당 실행 시도의 출처 artifact가 일치해야 합니다. 직전 결과가 재사용이면 기록된 실행 ID와 시도를 따라가며 각 갱신의 Git 이력, 안정 patch ID, 원래 점수와 리뷰어를 검증합니다. 원본 모델 PASS까지 검증되면 재사용합니다. 중간 링크나 검증이 실패하면 전체 리뷰를 실행합니다.
+- 모델 호출 전에 [loop-review.ps1](../../scripts/loop-review.ps1)의 `-Step Reuse`가 같은 PR의 직전 완료 실행을 찾습니다. 신뢰된 `main`의 리뷰 워크플로, 이전 head의 GitHub Actions `review` check, 해당 실행 시도의 출처 artifact가 일치해야 합니다. 직전 결과가 재사용이면 기록된 실행 ID와 시도를 따라가며 각 갱신의 Git 이력, 안정 patch ID, 원래 점수와 리뷰어를 검증합니다. 원본 모델 PASS까지 검증되면 재사용합니다. 중간 링크나 검증이 실패하면 전체 리뷰를 실행합니다.
 - 새 head의 부모가 이전 리뷰 head와 현재 `main`이고, `git merge-tree`로 재계산한 충돌 없는 결과와 실제 트리가 같아야 합니다. 이전·현재 merge-base 기준 안정 patch ID도 일치해야 합니다. 두 부모의 실제 충돌은 실행 요약에 `needs-human`으로 기록하고 종료 코드 20으로 중단합니다. 이 경우 현재 head의 `review` check가 실패로 남습니다.
 - 현재 head의 PR 계약·CI Gate·선행 필수 check를 확인한 뒤 현재 SHA와 위험도 정보를 담은 보고서를 만듭니다. 현재 실행의 `review` check와 PR 댓글에 원본 리뷰 head와 점수를 기록합니다. 체크 게시, 실제 공고 URL E2E, 승인 잡은 기존 경로를 거칩니다.
 - 같은 head에 재사용 결과를 다시 게시하면 기존 `review` check와 PR 자동화 댓글을 갱신합니다. 재실행의 승인용 보고서는 같은 실행 ID에 갱신되고 출처 artifact는 실행 시도별로 보존됩니다.
@@ -26,7 +28,7 @@
 - 구조화 리뷰는 `decision`, `score`(0~5), `risk`, `findings`, `review_summary`를 반환합니다. 자동 병합에는 `PASS`와 4/5 이상이 모두 필요합니다. `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 4점 미만은 병합을 막습니다.
 - `review-risk.ps1`의 위험도 점수·구간은 표시 라벨과 검토 경로만 정합니다. 위험도 구간은 사람 승인 수, 점수 기준 또는 자동 병합 가능 여부를 바꾸지 않습니다.
 - `dryRun=false`입니다. 현재 PR의 base/head SHA가 리뷰 보고서와 일치하고, `Validate PR contract`, `PR CI Gate`, GitHub가 요구한 모든 check가 현재 head에서 통과하며, 미해결 `CHANGES_REQUESTED`가 없을 때 approval job이 Squash auto-merge를 큐에 넣습니다.
-- GitHub가 `skipping`으로 보고한 check는 [`scripts/pr-check-policy.ps1`](../../scripts/pr-check-policy.ps1)에 이름이 명시된 PR Router 경로 선택 job만 성공으로 인정합니다. PR 계약, `PR CI Gate`, `review`, 알 수 없는 필수 check의 skip은 계속 차단합니다.
+- GitHub가 `skipping`으로 보고한 check는 [`scripts/loop-review.ps1`](../../scripts/loop-review.ps1)에 이름이 명시된 PR Router 경로 선택 job만 성공으로 인정합니다. PR 계약, `PR CI Gate`, `review`, 알 수 없는 필수 check의 skip은 계속 차단합니다.
 - 추가 사람 승인 수는 이 저장소의 자동화 정책에서 0입니다. GitHub branch protection에 실제로 설정된 필수 승인 수가 0보다 크면 GitHub 보호 규칙은 그대로 존중합니다. 위험도 라벨만으로 사람 승인을 추가하지 않습니다.
 - review workflow는 `workflow_run`의 기본 브랜치 SHA에서 실행되므로, job 완료 뒤 GitHub Actions `checks:write` 토큰으로 이름이 `review`인 check run을 정확한 PR head SHA에 게시·갱신합니다. approval job은 check-run의 `head_sha`·`external_id`와 PR check 목록의 URL을 대조하고, 같은 workflow run의 `publish_review_check` job과 실제 공고 URL e2e `real_url_e2e` job이 성공한 경우에만 실행됩니다. 그 check와 필수 CI가 모두 통과해야 merge job이 계속됩니다.
 

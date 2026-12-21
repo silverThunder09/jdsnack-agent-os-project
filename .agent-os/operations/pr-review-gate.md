@@ -27,7 +27,7 @@ bash scripts/pr-contract-test.sh <PR_NUMBER>
 
 ## 리뷰 결정
 
-이 절은 **머지할지**의 정본입니다. PR 자동 리뷰(`scripts/review-backend-fallback.ps1`)가 이 절 본문을 그대로 읽어 Claude·Codex 리뷰 프롬프트에 넣습니다. 무엇을 볼지(루브릭·심각도)는 [code-reviewer.md](../../.claude/agents/code-reviewer.md)의 `## 루브릭`·`## 심각도` 절이 정합니다.
+이 절은 **머지할지**의 정본입니다. PR 자동 리뷰(`scripts/loop-review.ps1`)가 이 절 본문을 그대로 읽어 Claude·Codex 리뷰 프롬프트에 넣습니다. 무엇을 볼지(루브릭·심각도)는 [code-reviewer.md](../../.claude/agents/code-reviewer.md)의 `## 루브릭`·`## 심각도` 절이 정합니다.
 
 리뷰어는 아래 넷 중 하나를 고릅니다.
 

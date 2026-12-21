@@ -4,18 +4,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$checkPolicyPath = Join-Path $Workspace 'scripts/pr-check-policy.ps1'
-if (-not (Test-Path -LiteralPath $checkPolicyPath -PathType Leaf)) {
-    throw "Conditional PR check policy not found: $checkPolicyPath"
-}
-. $checkPolicyPath
-$sourcePath = Join-Path $Workspace 'scripts/review-backend-fallback.ps1'
+$sourcePath = Join-Path $Workspace 'scripts/loop-review.ps1'
 if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
     throw "Fallback script not found: $sourcePath"
 }
 $scriptSourcePaths = @(
     $sourcePath
-    (Join-Path $Workspace 'scripts/review-backend-fallback-contract-test.ps1')
+    (Join-Path $Workspace 'scripts/loop-review-review-test.ps1')
 )
 foreach ($scriptSourcePath in $scriptSourcePaths) {
     $scriptBytes = [System.IO.File]::ReadAllBytes($scriptSourcePath)
@@ -38,9 +33,19 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile(
 if ($parseErrors.Count -gt 0) {
     throw "Fallback script parse failed: $sourcePath"
 }
+
+# The conditional PR check policy lives in loop-review.ps1 (ADR-045).
+$conditionalSkipAst = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Test-SuccessfulConditionalPrCheckSkip'
+    }, $true)
+if ($null -eq $conditionalSkipAst) {
+    throw 'loop-review.ps1 does not define the shared conditional PR check policy.'
+}
+. ([scriptblock]::Create($conditionalSkipAst.Extent.Text))
 $fallbackSource = Get-Content -LiteralPath $sourcePath -Raw
-if (-not $fallbackSource.Contains('. $prCheckPolicyPath') -or
-    -not $fallbackSource.Contains('Test-SuccessfulConditionalPrCheckSkip')) {
+if (-not $fallbackSource.Contains('$successfulConditionalSkip = Test-SuccessfulConditionalPrCheckSkip')) {
     throw 'Fallback script does not load and use the shared conditional PR check policy.'
 }
 $ciEvidenceMarker = '--- BEGIN VERIFIED GITHUB CI EVIDENCE ---'

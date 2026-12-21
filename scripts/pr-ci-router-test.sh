@@ -37,7 +37,7 @@ assert_contains "$ROUTER" "- '.agent-os/**'"
 assert_contains "$ROUTER" "- '.github/pull_request_template.md'"
 assert_contains "$ROUTER" "- '.github/workflows/**'"
 assert_contains "$ROUTER" "- 'scripts/codex-branch-review-workflow-test.sh'"
-assert_contains "$ROUTER" "- 'scripts/review-backend-fallback.ps1'"
+assert_contains "$ROUTER" "- 'scripts/loop-review*.ps1'"
 assert_contains "$ROUTER" 'name: PR CI Gate'
 assert_contains "$ROUTER" 'name: Test and build backend'
 assert_contains "$ROUTER" 'name: Test and build frontend'
@@ -139,7 +139,7 @@ ruby -ryaml -ropen3 -e '
 ' "$ROUTER"
 assert_contains "$ROUTER" 'ci-evidence-detect-${{ github.run_attempt }}'
 assert_contains "$ROUTER" "- 'scripts/ci-test-evidence*.py'"
-assert_contains "$ROUTER" "- 'scripts/review-backend-fallback-contract-test.ps1'"
+assert_contains "$ROUTER" "command: pwsh -NoProfile -File scripts/loop-review-review-test.ps1 -Workspace ."
 assert_contains "$ROUTER" "- 'scripts/workflow-ci-test.sh'"
 assert_not_contains "$ROUTER" 'uses: ./.github/workflows/'
 

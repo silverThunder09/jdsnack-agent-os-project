@@ -1,4 +1,4 @@
-param([string]$Workspace = (Split-Path -Parent $PSScriptRoot))
+﻿param([string]$Workspace = (Split-Path -Parent $PSScriptRoot))
 
 $ErrorActionPreference = 'Stop'
 $workflow = Get-Content -Raw -Encoding UTF8 (Join-Path $Workspace '.github/workflows/codex-branch-review.yml')
@@ -289,13 +289,19 @@ try {
     $contextMerge = Invoke-FixtureGit commit-tree $contextTree -p $oldHead -p $contextBase -m 'merge with changed patch context'
 
     $fixtureScripts = New-Item -ItemType Directory -Path (Join-Path $repo 'scripts')
-    foreach ($name in @('reuse-pr-review.ps1', 'pr-check-policy.ps1', 'review-risk.ps1', 'review-policy.json')) {
+    foreach ($name in @('review-risk.ps1', 'review-policy.json')) {
         Copy-Item (Join-Path $Workspace "scripts/$name") $fixtureScripts.FullName
     }
+    Copy-Item (Join-Path $Workspace 'scripts/loop-review.ps1') (Join-Path $fixtureScripts.FullName 'loop-review-real.ps1')
+    # The Review step stands in for a model call; Reuse runs the real connector.
     @'
-param($PullRequestNumber, $Repository, $Workspace, $BaseSha, $HeadSha)
-$fixture.modelCalls.Add($HeadSha)
-'@ | Set-Content -Encoding ASCII (Join-Path $fixtureScripts.FullName 'review-backend-fallback.ps1')
+param($Step, $PullRequestNumber, $Repository, $Workspace, $BaseSha, $HeadSha)
+if ($Step -eq 'Review') {
+    $fixture.modelCalls.Add($HeadSha)
+    return
+}
+& (Join-Path $PSScriptRoot 'loop-review-real.ps1') -Step $Step -PullRequestNumber $PullRequestNumber -Repository $Repository -Workspace $Workspace -BaseSha $BaseSha -HeadSha $HeadSha
+'@ | Set-Content -Encoding ASCII (Join-Path $fixtureScripts.FullName 'loop-review.ps1')
 
     $env:GITHUB_WORKSPACE = $repo
     $env:RUNNER_TEMP = $tempDirectory
