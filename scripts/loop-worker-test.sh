@@ -13,6 +13,7 @@ export JDSNACK_LOOP_HOME="$TEST_ROOT/home"
 export JDSNACK_LOOP_GUARD_DIR="$TEST_ROOT/shared-guards"
 export JDSNACK_LOOP_EXECUTOR_SCRIPT="$TEST_ROOT/executor.sh"
 export JDSNACK_LOOP_HEARTBEAT_SECONDS=1
+export JDSNACK_LOOP_FEEDBACK_SECONDS=0  # loop-feedback scan has its own test
 unset JDSNACK_LOOP_SLOTS
 
 fail() { printf 'loop worker test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >&2 || true; exit 1; }

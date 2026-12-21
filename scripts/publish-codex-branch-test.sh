@@ -296,7 +296,7 @@ touch "$spec/"{api-spec.md,ui-spec.md,plan.md}
 printf '| REQ-01 | AC-01 | TC-01 | api-spec.md | T1 |\n\n- REQ-01 / AC-01 / TC-01 검증 완료\n' > "$spec/traceability.md"
 cp "$ROOT_DIR/scripts/docs-harness.sh" "$docs_work/scripts/"
 touch "$docs_work/scripts/"{check-ai-readiness.py,autonomous_spec_loop.py}
-for test_script in pr-feedback-detector notify-needs-human backends-contract pr-contract-test publish-codex-branch create-codex-worktree sync-main-checkout; do
+for test_script in loop-feedback-detect notify-needs-human backends-contract pr-contract-test publish-codex-branch create-codex-worktree sync-main-checkout; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$docs_work/scripts/$test_script-test.sh"
     chmod +x "$docs_work/scripts/$test_script-test.sh"
 done

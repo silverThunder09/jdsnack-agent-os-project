@@ -6,7 +6,7 @@
 
 ## 발송 범위
 
-- `pr-feedback-detector`가 `needs_human`을 반환할 때
+- `loop-feedback.sh detect`가 `needs_human`을 반환할 때(알림 source 이름은 `pr-feedback-detector`)
 - `jdsnack-review-merge-loop`가 `needs-human`으로 중단할 때
 - 워커 폴백 승인을 요청할 때(`--source worker-fallback`, [worker-backends.md](worker-backends.md)의 폴백 전환 조건)
 

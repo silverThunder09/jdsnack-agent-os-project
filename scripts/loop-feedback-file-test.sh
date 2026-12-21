@@ -12,7 +12,7 @@ fail() { printf 'review rejection test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STA
 set_state() { printf '%s\n' "$1" > "$FAKE_GH_STATE"; }
 printf -- '- decision: NEEDS_HUMAN\n- score: 3\n\n[P2] parser misses the inline heading\n' > "$TEST_ROOT/review.md"
 file_issue() {
-  bash "$ROOT_DIR/scripts/file-review-rejection.sh" --pr "$1" --report "$TEST_ROOT/review.md" \
+  bash "$ROOT_DIR/scripts/loop-feedback.sh" file --pr "$1" --report "$TEST_ROOT/review.md" \
     --decision NEEDS_HUMAN --score 3 --run-url https://example.test/run/1
 }
 pulls='"pulls":[{"number":400,"head":"codex/current-T1","state":"open"},{"number":401,"head":"claude/x","state":"open"}]'
@@ -285,12 +285,12 @@ file_ci() {
   local sha="$1"
   shift
   [ -n "${CI_EVENT_READY:-}" ] || ci_event "$sha"
-  GH_BIN="$CI_GH" bash "$ROOT_DIR/scripts/file-review-rejection.sh" --ci-event "$TEST_ROOT/ci-event.json" \
+  GH_BIN="$CI_GH" bash "$ROOT_DIR/scripts/loop-feedback.sh" file --ci-event "$TEST_ROOT/ci-event.json" \
     --run-head-sha "$sha" --run-head-repo fixture/repo --run-pr-numbers 497 "$@"
 }
 
 pass_ci() {
-  GH_BIN="$CI_GH" bash "$ROOT_DIR/scripts/file-review-rejection.sh" --ci-pass --pr 497 --head-sha "$1" \
+  GH_BIN="$CI_GH" bash "$ROOT_DIR/scripts/loop-feedback.sh" file --ci-pass --pr 497 --head-sha "$1" \
     --run-head-sha "$1" --run-head-repo fixture/repo
 }
 

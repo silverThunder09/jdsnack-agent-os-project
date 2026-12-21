@@ -83,8 +83,8 @@ documents:
     - .github/pull_request_template.md
     - .github/ISSUE_TEMPLATE/pr-failure.yml
     - scripts/pr-review-gate.sh
-    - scripts/pr-feedback-detector.sh
-    - .agent-os/operations/pr-feedback-detector.md
+    - scripts/loop-feedback.sh
+    - .agent-os/operations/loop-feedback.md
     - .agent-os/operations/needs-human-alerts.md
     - .agent-os/operations/worker-backends.md
     - backends.json

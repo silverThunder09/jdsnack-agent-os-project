@@ -23,6 +23,8 @@ MAX_ATTEMPTS="${JDSNACK_LOOP_MAX_ATTEMPTS:-3}"
 EXECUTOR_SCRIPT="${JDSNACK_LOOP_EXECUTOR_SCRIPT:-}"
 DISPATCH_WORKFLOW="${JDSNACK_LOOP_DISPATCH_WORKFLOW:-autonomous-loop.yml}"
 SLOTS="${JDSNACK_LOOP_SLOTS:-1}"
+# Seconds between loop-feedback scans of open loop PRs (0 turns them off).
+FEEDBACK_SECONDS="${JDSNACK_LOOP_FEEDBACK_SECONDS:-300}"
 MODE=once
 
 usage() {
@@ -33,7 +35,8 @@ Usage: scripts/loop-worker.sh [--once | --loop] [--repo PATH]
   --loop   keep polling; refreshes the worker clone to origin/main each cycle
 
 Environment: GITHUB_REPOSITORY, GH_BIN, CODEX_BIN, JDSNACK_LOOP_HOME, JDSNACK_LOOP_SLOTS (1 or 2),
-JDSNACK_LOOP_POLL_SECONDS, JDSNACK_LOOP_HEARTBEAT_SECONDS, JDSNACK_LOOP_MAX_ATTEMPTS.
+JDSNACK_LOOP_POLL_SECONDS, JDSNACK_LOOP_HEARTBEAT_SECONDS, JDSNACK_LOOP_MAX_ATTEMPTS,
+JDSNACK_LOOP_FEEDBACK_SECONDS.
 USAGE
 }
 
@@ -52,6 +55,9 @@ done
 case "$SLOTS" in
   1|2) ;;
   *) printf 'JDSNACK_LOOP_SLOTS must be 1 or 2\n' >&2; exit 2 ;;
+esac
+case "$FEEDBACK_SECONDS" in
+  ''|*[!0-9]*) printf 'JDSNACK_LOOP_FEEDBACK_SECONDS must be a non-negative integer\n' >&2; exit 2 ;;
 esac
 
 STATE_DIR="$LOOP_HOME/state"
@@ -973,6 +979,21 @@ run_slot() (
   done <<< "$candidates"
 )
 
+# Review rejections and required CI failures of open loop PRs become repair
+# issues through loop-feedback (ADR-047). It replaced the workflow that ran per
+# CI completion, so it runs here between items, at most every FEEDBACK_SECONDS.
+run_feedback_scan() {
+  local stamp="$STATE_DIR/feedback-scan.last" now last=0 line
+  [ "$FEEDBACK_SECONDS" -gt 0 ] || return 0
+  now="$(date +%s)"
+  [ -f "$stamp" ] && last="$(cat "$stamp" 2>/dev/null || printf 0)"
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  [ $((now - last)) -ge "$FEEDBACK_SECONDS" ] || return 0
+  printf '%s\n' "$now" > "$stamp"
+  bash "$REPO/scripts/loop-feedback.sh" scan --state "$STATE_DIR/feedback-seen" 2>&1 |
+    while IFS= read -r line; do log "feedback: $line"; done || log "feedback scan exited with $?"
+}
+
 # A single-slot cycle excludes parallel cycles while two-slot cycles may
 # overlap. Both modes use the same item guards for recovery and cleanup.
 exec 6>"$GUARD_DIR/worker-mode.guard"
@@ -982,6 +1003,7 @@ else
   try_lock -s 6 || exit 0
 fi
 ensure_token
+run_feedback_scan
 cleanup_item_clones
 WORKER_SLOT=1
 with_queue_lock resume_limit_blocked_items

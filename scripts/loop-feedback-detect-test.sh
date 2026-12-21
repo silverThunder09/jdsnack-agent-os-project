@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DETECTOR="$ROOT_DIR/scripts/pr-feedback-detector.sh"
-FIXTURE_GH="$ROOT_DIR/scripts/test-fixtures/pr-feedback-detector/gh"
+DETECTOR="$ROOT_DIR/scripts/loop-feedback.sh"
+FIXTURE_GH="$ROOT_DIR/scripts/test-fixtures/loop-feedback/gh"
 ALERT_FIXTURE="$ROOT_DIR/scripts/test-fixtures/needs-human-alert/notify"
 
 assert_eq() {
@@ -24,7 +24,7 @@ run_detector() {
         GH_BIN="$FIXTURE_GH" \
         GH_REPO=fixture/repo \
         PR_FEEDBACK_FIXTURE_SCENARIO="$scenario" \
-        bash "$DETECTOR" --branch "$branch"
+        bash "$DETECTOR" detect --branch "$branch"
     )"
     exit_code=$?
     set -e
@@ -83,7 +83,7 @@ run_pr_view() {
         PR_FEEDBACK_FIXTURE_SCENARIO=ci_failure \
         PR_FEEDBACK_REQUIRED_CHECKS=backend,review \
         FAKE_PR_VIEW="$1" \
-        bash "$DETECTOR" --branch codex/example
+        bash "$DETECTOR" detect --branch codex/example
     )"
     exit_code=$?
     set -e
@@ -122,7 +122,7 @@ output="$(
     GH_BIN="$FIXTURE_GH" \
     GH_REPO=fixture/repo \
     PR_DIFF_LIMIT=not-a-number \
-    bash "$DETECTOR" --branch codex/example
+    bash "$DETECTOR" detect --branch codex/example
 )"
 exit_code=$?
 set -e
@@ -130,7 +130,7 @@ assert_eq 20 "$exit_code" "invalid diff limit exit code"
 assert_eq needs_human "$(printf '%s' "$output" | jq -r .status)" "invalid diff limit status"
 
 set +e
-bash "$DETECTOR" --branch codex/example --diff-limit not-a-number >/dev/null 2>&1
+bash "$DETECTOR" detect --branch codex/example --diff-limit not-a-number >/dev/null 2>&1
 exit_code=$?
 set -e
 assert_eq 2 "$exit_code" "invalid CLI diff limit exit code"
@@ -147,7 +147,7 @@ output="$(
     PR_FEEDBACK_FIXTURE_SCENARIO=required_checks_unavailable \
     NEEDS_HUMAN_ALERT_SCRIPT="$ALERT_FIXTURE" \
     PR_FEEDBACK_ALERT_ARGUMENTS_FILE="$alert_arguments_file" \
-    bash "$DETECTOR" --branch codex/example
+    bash "$DETECTOR" detect --branch codex/example
 )"
 exit_code=$?
 set -e
@@ -166,7 +166,7 @@ output="$(
     GH_REPO=fixture/repo \
     PR_FEEDBACK_FIXTURE_SCENARIO=required_checks_unavailable \
     PR_FEEDBACK_REQUIRED_CHECKS=backend \
-    bash "$DETECTOR" --branch codex/example
+    bash "$DETECTOR" detect --branch codex/example
 )"
 exit_code=$?
 set -e
@@ -210,7 +210,7 @@ output="$(
     GH_BIN="$FIXTURE_GH" \
     JQ_BIN=missing-jq \
     GH_REPO=fixture/repo \
-    bash "$DETECTOR" --branch codex/example
+    bash "$DETECTOR" detect --branch codex/example
 )"
 exit_code=$?
 set -e
@@ -334,7 +334,7 @@ run_t2() {
         FAKE_STATE="$T2_ROOT/state.json" \
         FAKE_GH_LOG="$T2_ROOT/gh.log" \
         FAKE_PR_VIEW="$(t2_pr_view "$rollup" "$extra")" \
-        bash "$DETECTOR" --branch "$T2_BRANCH" "$@"
+        bash "$DETECTOR" detect --branch "$T2_BRANCH" "$@"
     )"
     exit_code=$?
     set -e
@@ -466,7 +466,7 @@ measure() {
     set +e
     output="$(
         GH_BIN="$t2_gh" GH_REPO=fixture/repo FAKE_STATE="$T2_ROOT/state.json" FAKE_GH_LOG="$T2_ROOT/gh.log" \
-        bash "$DETECTOR" --measure-latency --event "$T2_ROOT/event.json" --issue "$2"
+        bash "$DETECTOR" detect --measure-latency --event "$T2_ROOT/event.json" --issue "$2"
     )"
     exit_code=$?
     set -e

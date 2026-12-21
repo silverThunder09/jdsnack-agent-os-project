@@ -301,3 +301,9 @@
 - 결정: 리뷰어는 P0~P2를 한 번에 모두 내고, 재리뷰는 직전 리뷰의 head·findings와 바뀐 줄 diff를 받아 이전 지적 해결 여부와 바뀐 줄만 봅니다. 4점 이상에 P2·P3만 남은 `COMMENT`는 필수 check가 통과하면 `PASS`로 처리하고, 남은 지적은 머지 큐 뒤 PR마다 버그 이슈 하나로 넘깁니다.
 - 상태: `accepted` (2026-12-21 Issue #589, #588)
 - 상세: [adr-046-review-findings-once-and-mergeable-comment](../adr/adr-046-review-findings-once-and-mergeable-comment.md)
+
+## ADR-047 리뷰 반려·CI 실패 피드백을 loop-feedback 하나로 합치기
+
+- 결정: `file-review-rejection.sh`·`pr-feedback-detector.sh`를 `scripts/loop-feedback.sh`(`file`·`detect`·`scan`) 하나로 합치고, CI 실패 감지는 루프 워커가 5분마다 부르는 `scan`으로 옮겨 `pr-feedback-detector.yml`을 없앱니다. 리뷰 반려는 리뷰 워크플로가 바로 남깁니다.
+- 상태: `accepted` (2026-12-21 Issue #624)
+- 상세: [adr-047-loop-feedback-connector](../adr/adr-047-loop-feedback-connector.md)

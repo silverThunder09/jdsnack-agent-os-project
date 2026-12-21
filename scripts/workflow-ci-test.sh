@@ -156,7 +156,8 @@ fi
 run_suite bash "$ROOT_DIR/scripts/loop-dispatcher-test.sh"
 run_suite bash "$ROOT_DIR/scripts/loop-worker-test.sh"
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/install-loop-worker-test.ps1"
-run_suite bash "$ROOT_DIR/scripts/file-review-rejection-test.sh"
+run_suite bash "$ROOT_DIR/scripts/loop-feedback-file-test.sh"
+run_suite bash "$ROOT_DIR/scripts/loop-feedback-scan-test.sh"
 
 ruby -e 'require "yaml"; Dir[".github/workflows/*.yml"].each { |file| YAML.load_file(file) }'
 grep -Fq -- 'pull-requests: read' "$PR_CI_ROUTER" \
@@ -253,7 +254,6 @@ test -f "$ROOT_DIR/scripts/verify-trusted-hook-bundle-acl-test.ps1" \
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/verify-trusted-hook-bundle-acl-test.ps1" -Workspace "$ROOT_DIR"
 run_suite bash "$ROOT_DIR/scripts/backends-contract-test.sh"
 run_suite ./scripts/pr-ci-router-test.sh
-run_suite ./scripts/pr-feedback-workflow-test.sh
 run_suite ./scripts/codex-branch-review-workflow-test.sh
 run_suite bash "$ROOT_DIR/scripts/real-url-e2e-test.sh"
 
