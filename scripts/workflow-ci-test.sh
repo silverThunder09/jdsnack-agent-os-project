@@ -88,6 +88,10 @@ grep -Fq -- "-Execute 'conhost.exe'" "$ROOT_DIR/scripts/install-loop-worker.ps1"
   || { echo 'loop worker task must run without a closable console window' >&2; exit 1; }
 grep -Fxq -- "trap '' HUP" "$LOOP_WORKER" \
   || { echo 'loop worker must survive its launching console closing' >&2; exit 1; }
+grep -Fq -- "'--decision-file', decisionFile" "$ROOT_DIR/scripts/loop-run.mjs" \
+  || { echo 'loop-run must execute the dispatcher decision through the executor' >&2; exit 1; }
+grep -Fq -- "process.on('SIGHUP'" "$ROOT_DIR/scripts/loop-run.mjs" \
+  || { echo 'loop-run must survive its launching console closing' >&2; exit 1; }
 grep -Fq -- 'Get-Command codex.exe -CommandType Application' "$ROOT_DIR/scripts/install-loop-worker.ps1" \
   || { echo 'loop worker installer must resolve the Windows Codex CLI explicitly' >&2; exit 1; }
 grep -Fxq -- '*.sh text eol=lf' "$ROOT_DIR/.gitattributes" \
@@ -155,6 +159,7 @@ if printf '%s' "$spec_planning_block" | grep -Eiq 'claude|self_review_before_pub
 fi
 run_suite bash "$ROOT_DIR/scripts/loop-dispatcher-test.sh"
 run_suite bash "$ROOT_DIR/scripts/loop-worker-test.sh"
+run_suite bash "$ROOT_DIR/scripts/loop-run-test.sh"
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/install-loop-worker-test.ps1"
 run_suite bash "$ROOT_DIR/scripts/loop-feedback-file-test.sh"
 run_suite bash "$ROOT_DIR/scripts/loop-feedback-scan-test.sh"

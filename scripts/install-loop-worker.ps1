@@ -4,12 +4,15 @@
 
 .DESCRIPTION
   Registers a Task Scheduler task ("JDSnack Loop Worker") that starts at logon,
-  runs scripts/loop-worker.sh --loop inside WSL under the current user, and
-  restarts after failures. The worker uses this user's `gh` sign-in and Codex
-  sign-in. No token is stored by this script.
+  runs the loop runner inside WSL under the current user, and restarts after
+  failures. The default runner is scripts/loop-run.mjs --loop on a pinned Linux
+  Node.js that scripts/install-loop-node.sh puts in the WSL home (ADR-048);
+  -Runner bash keeps the previous scripts/loop-worker.sh --loop. The worker uses
+  this user's `gh` sign-in and Codex sign-in. No token is stored by this script.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Runner bash
   powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninstall
 #>
 param(
@@ -19,6 +22,8 @@ param(
   [int] $PollSeconds = 60,
   [ValidateRange(1, 2)]
   [int] $Slots = 1,
+  [ValidateSet('node', 'bash')]
+  [string] $Runner = 'node',
   [switch] $Uninstall,
   [switch] $NoStart
 )
@@ -29,7 +34,7 @@ $TaskName = 'JDSnack Loop Worker'
 if ($Uninstall) {
   Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-  wsl.exe bash -lc "pkill -f 'loop-runner.sh --loop-internal' || true" | Out-Null
+  wsl.exe bash -lc "pkill -f 'loop-runner.sh --loop-internal'; pkill -f 'loop-run.mjs --loop'; true" | Out-Null
   Write-Host "Removed '$TaskName'. Logs and clone remain in $LoopHome."
   exit 0
 }
@@ -57,7 +62,9 @@ function Resolve-CodexPath([string] $explicitPath) {
 }
 
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { throw 'WSL is required.' }
-foreach ($tool in @('git', 'jq', 'python3', 'base64', 'flock')) {
+$tools = @('git', 'jq', 'python3', 'base64', 'flock')
+if ($Runner -eq 'node') { $tools += @('curl', 'tar', 'xz', 'sha256sum') }
+foreach ($tool in $tools) {
   wsl.exe bash -lc "command -v $tool >/dev/null"
   if ($LASTEXITCODE -ne 0) { throw "WSL is missing '$tool'. Install it (for example: sudo apt install $tool)." }
 }
@@ -78,6 +85,20 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoPath '.git'))) {
   if ($LASTEXITCODE -ne 0) { throw "Could not clone $Repository" }
 }
 
+# The Node runner needs a Linux Node.js inside WSL; Windows node.exe cannot
+# hold the WSL flock or read the WSL paths the executor uses.
+$linuxNode = ''
+if ($Runner -eq 'node') {
+  $nodeInstaller = Convert-ToWslPath (Join-Path $PSScriptRoot 'install-loop-node.sh')
+  $nodeOutput = wsl.exe --exec bash $nodeInstaller
+  $linuxNode = (@($nodeOutput) | Select-Object -Last 1)
+  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($linuxNode)) {
+    throw 'Could not install Node.js in WSL. Run again with -Runner bash to keep the previous worker.'
+  }
+  $linuxNode = $linuxNode.Trim()
+  Write-Host "Linux Node.js: $linuxNode"
+}
+
 $wslHome = Convert-ToWslPath $LoopHome
 $wslRepo = Convert-ToWslPath $repoPath
 $envLines = @(
@@ -87,7 +108,8 @@ $envLines = @(
   "export JDSNACK_LOOP_HOME='$wslHome'",
   "export JDSNACK_LOOP_REPO='$wslRepo'",
   "export JDSNACK_LOOP_POLL_SECONDS='$PollSeconds'",
-  "export JDSNACK_LOOP_SLOTS='$Slots'"
+  "export JDSNACK_LOOP_SLOTS='$Slots'",
+  "export JDSNACK_LOOP_RUNNER='$Runner'"
 )
 
 # Disable the watchdog before draining. Stopping the Windows task first could
@@ -130,8 +152,13 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [System.IO.File]::WriteAllText((Join-Path $LoopHome 'worker.env'), (($envLines -join "`n") + "`n"), $utf8NoBom)
 
 # The worker writes its own log; the launcher only keeps WSL alive.
+$runCommand = if ($Runner -eq 'node') {
+  "exec '$linuxNode' '$wslRepo/scripts/loop-run.mjs' --loop"
+} else {
+  "exec bash '$wslRepo/scripts/loop-worker.sh' --loop"
+}
 $bashCommand = "source '$wslHome/worker.env' && mkdir -p '$wslHome/logs' && " +
-  "exec bash '$wslRepo/scripts/loop-worker.sh' --loop >> '$wslHome/logs/worker.log' 2>&1"
+  "$runCommand >> '$wslHome/logs/worker.log' 2>&1"
 $launcherPath = Join-Path $LoopHome 'start-worker.ps1'
 $launcher = @(
   "`$ErrorActionPreference = 'Stop'",
@@ -157,7 +184,7 @@ $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) 
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
-  -Principal $principal -Description 'Runs queued JDSnack loop work items with Codex (scripts/loop-worker.sh).' -Force | Out-Null
+  -Principal $principal -Description "Runs queued JDSnack loop work items with Codex ($Runner runner)." -Force | Out-Null
 Write-Host "Registered '$TaskName'. Worker log: $LoopHome\logs\worker.log"
 
 if (-not $NoStart) {

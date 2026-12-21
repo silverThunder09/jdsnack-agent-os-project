@@ -43,8 +43,14 @@ function wsl.exe {
         $global:LASTEXITCODE = $fixtureDrainExitCode
         return
     }
+    if ($args[0] -ceq '--exec' -and $args[1] -ceq 'bash' -and
+        (Split-Path -Leaf $args[2]) -ceq 'install-loop-node.sh') {
+        $events.Add('node')
+        'Installed Node.js v24.19.0.'
+        return '/home/worker/.local/share/jdsnack-loop/node-v24.19.0/bin/node'
+    }
     if ($args[2] -like 'command -v *') { return }
-    if ($args[2] -ceq "pkill -f 'loop-runner.sh --loop-internal' || true") {
+    if ($args[2] -ceq "pkill -f 'loop-runner.sh --loop-internal'; pkill -f 'loop-run.mjs --loop'; true") {
         $events.Add('legacy-pkill')
         return
     }
@@ -120,12 +126,19 @@ try {
     # AC-535-01 / TC-535-01: both fresh installs and moves look for WSL pollers.
     $fixtureDrainExitCode = 0
     & $installer -LoopHome $oldHome -CodexPath $codex -NoStart
-    Assert-Events 'drain,register'
+    Assert-Events 'node,drain,register'
     $oldLauncher = Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw
+    # ADR-048: the default runner is loop-run.mjs on the Linux Node.js in WSL.
+    if ($oldLauncher -notlike "*exec '/home/worker/.local/share/jdsnack-loop/node-v24.19.0/bin/node' '*/repo/scripts/loop-run.mjs' --loop*") {
+        throw "Default launcher must start loop-run.mjs: $oldLauncher"
+    }
+    if ((Get-Content -LiteralPath (Join-Path $oldHome 'worker.env') -Raw) -notlike "*export JDSNACK_LOOP_RUNNER='node'*") {
+        throw 'worker.env must record the runner.'
+    }
 
     $scheduledTask.State = 'Running'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'disable,drain,stop,register,start'
+    Assert-Events 'node,disable,drain,stop,register,start'
     if ((Get-Content -LiteralPath $oldCopy) -cne 'keep' -or
         (Get-Content -LiteralPath $oldLog) -cne 'old worker log' -or
         (Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw) -cne $oldLauncher) {
@@ -134,19 +147,19 @@ try {
 
     $scheduledTask.State = 'Ready'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'disable,drain,register,start'
+    Assert-Events 'node,disable,drain,register,start'
 
     $scheduledTask.State = 'Running'
     $scheduledTask.StateAfterDrain = 'Disabled'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'disable,drain,register,start'
+    Assert-Events 'node,disable,drain,register,start'
     $scheduledTask.StateAfterDrain = $null
 
     # The launcher can also exit between the fresh lookup and the stop call.
     $scheduledTask.State = 'Running'
     $scheduledTask.StopErrorId = 'HRESULT 0x8004130B'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'disable,drain,stop,register,start'
+    Assert-Events 'node,disable,drain,stop,register,start'
 
     $scheduledTask.StopErrorId = 'HRESULT 0x80070005'
     $failed = $false
@@ -156,32 +169,43 @@ try {
         $failed = $true
     }
     if (-not $failed) { throw 'Unexpected stop failure must abort installation.' }
-    Assert-Events 'disable,drain,stop,enable'
+    Assert-Events 'node,disable,drain,stop,enable'
     if (-not $scheduledTask.Enabled) { throw 'Stop failure must restore the previous task.' }
     $scheduledTask.StopErrorId = $null
 
     $fixtureDrainExitCode = 1
     Assert-DrainFailure
-    Assert-Events 'disable,drain,enable'
+    Assert-Events 'node,disable,drain,enable'
     if (-not $scheduledTask.Enabled) { throw 'Drain failure must restore the previous task.' }
 
     $scheduledTask.Enabled = $false
     Assert-DrainFailure
-    Assert-Events 'drain'
+    Assert-Events 'node,drain'
     if ($scheduledTask.Enabled) { throw 'Drain failure must preserve an already disabled task.' }
 
     $scheduledTask.State = $null
     Assert-DrainFailure
-    Assert-Events 'drain'
+    Assert-Events 'node,drain'
 
     $scheduledTask.State = 'Running'
     $scheduledTask.Enabled = $true
     $scheduledTask.EnableFails = $true
     $warnings = Assert-DrainFailure 3>&1
-    Assert-Events 'disable,drain,enable'
+    Assert-Events 'node,disable,drain,enable'
     $manualRecovery = "Enable-ScheduledTask -TaskName 'JDSnack Loop Worker' -TaskPath '\'"
     if ($scheduledTask.Enabled -or ($warnings -join "`n") -notlike "*$manualRecovery*") {
         throw 'Failed recovery must report the command to restore the previous task.'
+    }
+
+    # -Runner bash is the switch back to loop-worker.sh; it needs no Node.js.
+    $scheduledTask.State = $null
+    $scheduledTask.EnableFails = $false
+    $fixtureDrainExitCode = 0
+    & $installer -LoopHome $newHome -CodexPath $codex -Runner bash -NoStart
+    Assert-Events 'drain,register'
+    $bashLauncher = Get-Content -LiteralPath (Join-Path $newHome 'start-worker.ps1') -Raw
+    if ($bashLauncher -notlike "*exec bash '*/repo/scripts/loop-worker.sh' --loop*") {
+        throw "-Runner bash must start loop-worker.sh: $bashLauncher"
     }
 
     # AC-535-04 / TC-535-04: uninstall still uses the existing stop sequence.

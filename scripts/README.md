@@ -28,7 +28,8 @@
 - `loop-feedback.sh`: 리뷰 반려·필수 CI 실패를 같은 브랜치 수리 이슈로 되돌리는 연결부(`file`·`detect`·`scan`). 테스트는 `loop-feedback-{file,detect,scan}-test.sh`.
 - `autonomous_spec_loop.py`: Spec 완료·승격·티켓 디스패치 결정을 결정론적으로 계산합니다.
 - `loop-dispatcher.sh`: Windows self-hosted Actions의 Git Bash에서 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고.
-- `loop-worker.sh`: 형 PC에서 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 작업 스케줄러에 등록합니다. `loop-common.sh`는 둘이 공유하는 라벨·표식 함수입니다.
+- `loop-run.mjs`: 형 PC WSL의 Linux Node.js로 도는 루프 실행기(ADR-048). 슬롯마다 따로 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 `install-loop-node.sh`로 Node.js를 받은 뒤 작업 스케줄러에 등록합니다. 테스트는 `loop-run-test.sh`.
+- `loop-worker.sh`: 예전 bash 워커. `install-loop-worker.ps1 -Runner bash`로 되돌릴 때만 쓰며 7단계에서 지웁니다. `loop-common.sh`는 디스패처와 이 워커가 공유하는 라벨·표식 함수입니다.
 - `loop-dispatcher-test.sh`·`loop-worker-test.sh`: `test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 내 큐·라벨·복구 계약을 검증합니다. 디스패처 fixture는 Windows Git Bash에서도 Python 3 및 jq를 PATH에 두고 `PYTHON_BIN=python bash scripts/loop-dispatcher-test.sh`로 실행할 수 있습니다.
 - `autonomous-spec-loop.sh`: 워커가 `--decision-file`로 호출하는 실행기입니다. Codex가 `backends.json`의 `documentation-planning.model`로 Spec을 계획하고 `implementation.model`로 티켓·버그를 구현하며, 후보 시작 조건 대기는 `needs_human`·notice·step summary와 종료 코드 0으로 보고하고 작업을 중단합니다. 나머지 차단·실행 오류는 종료 코드 20입니다.
 - `create-codex-worktree.sh`: 최신 `origin/main`에서 Codex worktree를 생성합니다. Windows `codex.exe` 실행 경로에서는 WSL Git worktree 메타데이터 대신 `.git` 디렉터리를 가진 standalone clone을 사용합니다.

@@ -69,8 +69,10 @@ jobs:
               # Loop runner scripts are tested by the Workflow CI suite jobs.
               - 'scripts/autonomous-spec-loop*.sh'
               - 'scripts/loop-*.sh'
+              - 'scripts/loop-run.mjs'
               - 'scripts/loop-worker-drain.py'
               - 'scripts/install-loop-worker*.ps1'
+              - 'scripts/install-loop-node.sh'
               - 'scripts/publish-codex-branch*.sh'
               - 'scripts/test-fixtures/fake-gh/**'
 
@@ -401,6 +403,8 @@ jobs:
             command: bash scripts/loop-dispatcher-test.sh
           - suite: loop-worker-test
             command: bash scripts/loop-worker-test.sh
+          - suite: loop-run-test
+            command: bash scripts/loop-run-test.sh
           - suite: loop-feedback-file-test
             command: bash scripts/loop-feedback-file-test.sh
           - suite: pr-contract-test-test

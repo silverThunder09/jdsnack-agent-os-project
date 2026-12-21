@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Stop JDSnack pollers and let their existing worker cycles finish."""
+"""Stop JDSnack pollers and let their existing worker cycles finish.
+
+Covers both runners: loop-worker.sh (bash) and loop-run.mjs (node, ADR-048).
+A loop-run process stops taking work on SIGTERM and exits once its running
+items finish, so it only needs the signal and a wait.
+"""
 
 import os
 from pathlib import Path
@@ -57,11 +62,52 @@ def workers():
             yield int(process.name), script, script.name in POLL_COPIES or polls(args[2:])
 
 
+RUNNER_ID = b"RUNNER_ID = 'jdsnack-loop-run'"
+
+
+def node_runners():
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = os.fsdecode(cmdline.read_bytes()).rstrip("\0").split("\0")
+        except (ProcessLookupError, FileNotFoundError, PermissionError):
+            continue
+        if len(args) < 2 or not Path(args[0]).name.startswith("node"):
+            continue
+        script = Path(args[1])
+        if script.name != "loop-run.mjs":
+            continue
+        process = cmdline.parent
+        if script.is_absolute():
+            source = process / "root" / script.relative_to(script.anchor)
+        else:
+            source = process / "cwd" / script
+        try:
+            if RUNNER_ID in source.read_bytes():
+                yield int(process.name)
+        except OSError:
+            continue
+
+
 def drain():
     paused = set()
+    signaled = set()
     announced_wait = False
     try:
-        while active := list(workers()):
+        while True:
+            runners = list(node_runners())
+            for pid in set(runners) - signaled:
+                print(f"Stopping loop runner {pid}; it finishes running items first", flush=True)
+                send(pid, signal.SIGTERM)
+                signaled.add(pid)
+            active = list(workers())
+            if not active:
+                if not runners:
+                    break
+                if not announced_wait:
+                    print("Waiting for existing worker cycles to finish before reinstalling.", flush=True)
+                    announced_wait = True
+                time.sleep(0.2)
+                continue
             pollers = {pid: script for pid, script, is_poller in active if is_poller}
             paused.intersection_update(pollers)
             if pollers.keys() - paused:
