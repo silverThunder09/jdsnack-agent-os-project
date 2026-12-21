@@ -1,6 +1,6 @@
 # 루프 에이전트 작업 규칙
 
-루프 실행기([autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh))가 Codex(또는 Codex 한도 때 Claude)에게 일을 맡길 때 따르는 규칙의 정본입니다. 프롬프트에는 작업 종류, 읽을 절 이름, 그때그때 달라지는 값(티켓 번호, 이슈 본문, 리뷰 지적, 검사 로그)만 들어갑니다. 규칙을 바꿀 때는 이 문서를 고칩니다. 배경은 [ADR-043](../adr/adr-043-loop-rules-in-guide.md)입니다.
+루프 실행기([loop-execute.mjs](../../scripts/loop-execute.mjs), Bash 되돌리기용 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh))가 Codex(또는 Codex 한도 때 Claude)에게 일을 맡길 때 따르는 규칙의 정본입니다. 프롬프트에는 작업 종류, 읽을 절 이름, 그때그때 달라지는 값(티켓 번호, 이슈 본문, 리뷰 지적, 검사 로그)만 들어갑니다. 규칙을 바꿀 때는 이 문서를 고칩니다. 배경은 [ADR-043](../adr/adr-043-loop-rules-in-guide.md)입니다.
 
 ## 공통 규칙
 

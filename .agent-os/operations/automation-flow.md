@@ -22,7 +22,7 @@
 
 | 단계 | 현재 상태 (근거) | 정비 단계 |
 |---|---|---|
-| 1 Spec 기획 | Codex 자동 승격만 자동화되어 있음(`scripts/autonomous-spec-loop.sh` Spec 승격). Claude `doc-planner`는 수동 호출용 | 유지 |
+| 1 Spec 기획 | Codex 자동 승격만 자동화되어 있음(`scripts/loop-execute.mjs` Spec 승격). Claude `doc-planner`는 수동 호출용 | 유지 |
 | 2 구현 페르소나 | 6단계 적용: 역할 문서 [백엔드](../standards/personas/backend-implementer.md)·[프론트](../standards/personas/frontend-implementer.md)를 두고, 실행기가 티켓 절(`plan.md`의 `### T<n>.`)·버그 이슈 글·반려 브랜치의 변경 경로로 골라 프롬프트 첫 줄에 "먼저 역할 문서 X를 읽어라"를 넣습니다. 둘 다 해당하거나 판단할 수 없으면 둘 다 넣습니다. Claude 폴백도 같은 프롬프트를 받습니다 | 6 (완료) |
 | 3 한도 폴백 | 5단계 적용: 실행기가 Codex 한도·인증 오류를 감지하면 승인 없이 Claude CLI가 같은 작업 사본에서 이어서 구현합니다. 워커가 PR 본문에 `backend: claude-fallback`, PR에 `claude-fallback` 라벨을 붙입니다. 알림은 3단계 | 5 (완료), 3 |
 | 4 자체 리뷰 | 실행기가 Claude CLI(`workers.claude.review`, 읽기 전용 `--permission-mode plan`)로 `base..HEAD` diff를 5점 척도로 리뷰합니다. 결과는 워커 상태 댓글에 남고 병합 판정은 Codex PR 리뷰를 따릅니다. `JDSNACK_SELF_REVIEW_FIX=1`이면 지적을 Codex에 한 번 넘겨 수정 커밋을 만들고 다시 리뷰합니다. Claude CLI나 결과가 없으면 게시 전 검사로 진행합니다. | 4 (완료) |

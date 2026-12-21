@@ -73,14 +73,14 @@ flowchart LR
   DispatchGuard -->|"머지 후 계획서 갱신 확인"| MergeEvidence["원본 티켓 PR·수용 기준"]
   MergeEvidence -->|확인 완료| Item
   MergeEvidence -->|검증 대기| Human
-  Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
-  Worker --> Admission["신규 배정 차단 확인\nWSL 공통 슬롯·이슈 잠금 획득 후 라벨 재조회"]
+  Item --> Worker["PC loop worker\nloop-run.mjs (Task Scheduler → WSL Node)"]
+  Worker --> Admission["신규 배정 차단 확인\n공통 실행 잠금·프로세스 내 항목 소유권과 라벨 확인"]
   Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]
   Slot --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
   Slot --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
   Slot --> PlanSync["최신 main 재검증\n계획서 갱신 PR"]
-  Codex --> Publish["게시 전 main 반영·재검증"]
+  Codex --> Publish["loop-execute.mjs\n게시 전 main 반영·재검증"]
   Slot -->|"동일 작업의 보존 커밋"| Publish
   Publish --> Preflight["로컬 PR 계약·변경 경로별 문서 하네스"]
   Preflight -->|통과| Branch["codex/* push"]
@@ -98,7 +98,7 @@ flowchart LR
   PrContract --> BrowserEvidence["frontend 선택 시 Playwright fixture\nGitHub-hosted, Gate 완료 대기"]
   BrowserEvidence --> CiEvidence
   Reuse -->|전체 리뷰| CiEvidence
-  CiEvidence -->|"GitHub run/attempt/job/check/checkout 대조"| Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
+  CiEvidence -->|"GitHub run/attempt/job/check/checkout 대조"| Review["review job\nClaude primary / Codex read-only fallback\nPASS ≥ 4, risk = labels only"]
   Reuse -->|base 충돌| Human
   Review -->|PASS| Check
   Check -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
