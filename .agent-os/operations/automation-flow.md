@@ -16,7 +16,7 @@
 6. **CI**: `PR CI Router`와 필수 check가 실행됩니다.
 7. **Codex PR 리뷰**: CI 통과 후 Codex가 읽기 전용으로 리뷰합니다(`scripts/review-policy.json`의 `primaryReviewer`).
 8. **머지**: PASS 4점 이상과 모든 필수 게이트가 통과하면 Squash auto-merge를 큐에 넣습니다. 단, Claude 폴백 PR이 위험도 `High-risk` 구간이면 자동 머지하지 않고 개발자가 직접 머지합니다.
-9. **반려와 보고**: 4점 미만·`REQUEST_CHANGES`·`COMMENT`이면 `리뷰 반려: codex/<branch>` 이슈를 만들어 구현 backend가 같은 브랜치를 수정하고 다시 리뷰합니다. 같은 PR에서 3회 리뷰 시도 후에도 통과하지 못하거나 사람 판단이 필요하면 `needs-human` 이슈를 남기고 Discord로 알립니다.
+9. **반려와 보고**: 4점 미만·`REQUEST_CHANGES`·`COMMENT`이면(4점 이상에 `P2`·`P3`만 남은 `COMMENT`는 `PASS`로 처리하고 남은 지적은 버그 이슈로 넘깁니다, ADR-046) `리뷰 반려: codex/<branch>` 이슈를 만들어 구현 backend가 같은 브랜치를 수정하고 다시 리뷰합니다. 같은 PR에서 3회 리뷰 시도 후에도 통과하지 못하거나 사람 판단이 필요하면 `needs-human` 이슈를 남기고 Discord로 알립니다.
 
 ## 현재 상태와 차이
 

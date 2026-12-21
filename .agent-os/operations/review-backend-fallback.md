@@ -25,7 +25,8 @@
 
 ## 점수와 병합
 
-- 구조화 리뷰는 `decision`, `score`(0~5), `risk`, `findings`, `review_summary`를 반환합니다. 자동 병합에는 `PASS`와 4/5 이상이 모두 필요합니다. `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 4점 미만은 병합을 막습니다.
+- 구조화 리뷰는 `decision`, `score`(0~5), `risk`, `findings`, `review_summary`를 반환합니다. 자동 병합에는 `PASS`와 4/5 이상이 모두 필요합니다. `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 4점 미만은 병합을 막습니다. 단, 4점 이상에 `P2`·`P3`만 남은 `COMMENT`는 필수 check가 모두 통과하면 보고서의 결정을 `PASS`로 바꾸고 `decision note`를 남깁니다. 남은 지적은 approval job이 Squash auto-merge를 큐에 넣은 뒤 PR마다 버그 이슈 하나로 엽니다(ADR-046).
+- 같은 PR의 재리뷰는 직전 리뷰(소유자 계정이 남긴 `# Review Result` 리뷰·PASS 코멘트)의 head SHA와 findings 줄만 "이전 리뷰" 블록으로 넘기고, 이전 head 이후 바뀐 줄의 diff를 함께 넘깁니다. 보고서에는 `previous review head SHA`와 `previous findings` 줄이 남습니다. 이전 리뷰를 읽지 못하면 블록 없이 전체 리뷰를 합니다(ADR-046).
 - `review-risk.ps1`의 위험도 점수·구간은 표시 라벨과 검토 경로만 정합니다. 위험도 구간은 사람 승인 수, 점수 기준 또는 자동 병합 가능 여부를 바꾸지 않습니다.
 - `dryRun=false`입니다. 현재 PR의 base/head SHA가 리뷰 보고서와 일치하고, `Validate PR contract`, `PR CI Gate`, GitHub가 요구한 모든 check가 현재 head에서 통과하며, 미해결 `CHANGES_REQUESTED`가 없을 때 approval job이 Squash auto-merge를 큐에 넣습니다.
 - GitHub가 `skipping`으로 보고한 check는 [`scripts/loop-review.ps1`](../../scripts/loop-review.ps1)에 이름이 명시된 PR Router 경로 선택 job만 성공으로 인정합니다. PR 계약, `PR CI Gate`, `review`, 알 수 없는 필수 check의 skip은 계속 차단합니다.

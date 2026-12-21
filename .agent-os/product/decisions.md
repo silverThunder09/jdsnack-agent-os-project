@@ -295,3 +295,9 @@
 - 결정: 리뷰 재사용·리뷰·승인 스크립트와 check skip 정책을 `scripts/loop-review.ps1`(`-Step Reuse|Review|Approve`) 하나로 합칩니다. 워크플로 job과 필수 check 이름, 리뷰·승인 권한 분리는 그대로입니다. `review-risk.ps1`은 훅 묶음과 공유하므로 따로 둡니다.
 - 상태: `accepted` (2026-12-21 Issue #621)
 - 상세: [adr-045-loop-review-connector](../adr/adr-045-loop-review-connector.md)
+
+## ADR-046 리뷰 지적은 한 번에 내고, 4점 이상 P2 이하 COMMENT는 머지하기
+
+- 결정: 리뷰어는 P0~P2를 한 번에 모두 내고, 재리뷰는 직전 리뷰의 head·findings와 바뀐 줄 diff를 받아 이전 지적 해결 여부와 바뀐 줄만 봅니다. 4점 이상에 P2·P3만 남은 `COMMENT`는 필수 check가 통과하면 `PASS`로 처리하고, 남은 지적은 머지 큐 뒤 PR마다 버그 이슈 하나로 넘깁니다.
+- 상태: `accepted` (2026-12-21 Issue #589, #588)
+- 상세: [adr-046-review-findings-once-and-mergeable-comment](../adr/adr-046-review-findings-once-and-mergeable-comment.md)
