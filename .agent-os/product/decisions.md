@@ -283,3 +283,9 @@
 - 결정: 루프 실행기가 Codex·Claude에게 주는 규칙의 정본은 `.agent-os/operations/loop-agent-guide.md`입니다. 프롬프트는 작업 종류, 읽을 절 이름, 실행마다 달라지는 값만 담습니다.
 - 상태: `accepted` (2026-12-21 Issue #617)
 - 상세: [adr-043-loop-rules-in-guide](../adr/adr-043-loop-rules-in-guide.md)
+
+## ADR-044 루프 Codex는 앱 예약 작업 대신 app-server로 띄우기
+
+- 결정: 앱 예약 작업은 할 일 없이 확인할 때마다 입력 2만~4만 토큰을 써서(30분 간격이면 주간 약 2~5%), 루프 Codex는 바깥 app-server로 할 일이 있을 때만 띄웁니다. 프로젝트 귀속·실시간 표시는 목표에서 뺍니다.
+- 상태: `accepted` (2026-12-21 Issue #619)
+- 상세: [adr-044-loop-codex-stays-app-server](../adr/adr-044-loop-codex-stays-app-server.md)
