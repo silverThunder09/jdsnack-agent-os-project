@@ -8,7 +8,7 @@ PR Review Gate는 PR을 바로 머지하지 않고, 변경 범위와 위험도�
 
 ## 실행 주체
 
-- PR 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 Codex가 바로 실행되며, Claude가 primary일 때 실행 불가 또는 구조화 결과 누락·오류는 Codex read-only reviewer로 넘깁니다.
+- PR 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 Claude가 먼저 리뷰하며, 실행 불가 또는 구조화 결과 누락·오류는 Codex read-only reviewer로 넘깁니다.
 - 리뷰어는 PR diff와 기준만 읽고 결과를 반환합니다. 구현 파일을 수정하지 않으며, GitHub의 별도 approval job이 현재 head와 필수 check를 다시 확인한 뒤 리뷰한 커밋을 Squash 머지합니다.
 - 자동 배포 검증은 사용자가 별도 지시한 경우에만 코덱스가 수행합니다.
 

@@ -6,21 +6,21 @@ JDSnack은 개발자 이력서와 JD를 AI로 분석하는 웹 서비스입니�
 
 ## 코덱스와 분업 운영
 
-코덱스는 **Spec 기획·문서 계획·기능 구현·테스트와 기본 PR 리뷰**를 맡고, Claude는 명시적으로 선택된 리뷰 backend 또는 사용자 승인 폴백에서만 사용합니다. 현재 리뷰 정책은 Codex 리뷰를 바로 시작합니다. 기본 리뷰어를 Claude로 바꾸더라도 Claude 실행 불가 또는 구조화 결과 누락·오류는 [`review-backend-fallback.md`](./.agent-os/operations/review-backend-fallback.md)의 절차에 따라 Codex 읽기 전용 리뷰로 넘깁니다. Codex 리뷰가 실행되지 않거나 유효한 결과를 내지 못하면 `needs-human`으로 중단합니다.
+코덱스는 **Spec 기획·문서 계획·기능 구현·테스트**를 맡고, Claude는 **기본 PR 리뷰, 게시 전 자체 리뷰, Codex 한도·인증 장애 시 자동 폴백 구현**을 맡습니다. Claude 리뷰 실행 불가 또는 구조화 결과 누락·오류는 [`review-backend-fallback.md`](./.agent-os/operations/review-backend-fallback.md)의 절차에 따라 Codex 읽기 전용 리뷰로 넘깁니다. Codex 리뷰가 실행되지 않거나 유효한 결과를 내지 못하면 `needs-human`으로 중단합니다.
 
-- 코덱스: 문서 계획(spec), 활성 spec 기준 기능 **구현 + 기능 테스트 작성**과 현재 기본 PR 리뷰를 담당합니다. PR 리뷰에서는 diff와 검토 기준만 받는 격리된 읽기 전용 경로를 사용합니다.
-- 클로드: 명시적으로 선택된 리뷰 backend 또는 사용자 승인 폴백을 담당합니다. `backend`/`frontend` 소스는 직접 수정하지 않습니다.
+- 코덱스: 문서 계획(spec), 활성 spec 기준 기능 **구현 + 기능 테스트 작성**과 리뷰 반려 수리를 담당합니다. Claude 리뷰를 쓸 수 없을 때 대신하는 PR 리뷰에서는 diff와 검토 기준만 받는 격리된 읽기 전용 경로를 사용합니다.
+- 클로드: 기본 PR 리뷰와 게시 전 자체 리뷰를 담당합니다. 폴백 구현 때를 빼고 `backend`/`frontend` 소스는 직접 수정하지 않습니다.
 - PR 리뷰·자동 병합: PASS 4/5 이상, 현재 base/head SHA, PR 계약, PR CI Gate, 모든 branch-required check, 미해결 변경요청 부재를 별도 approval job이 다시 확인한 뒤 리뷰한 커밋을 Squash 머지합니다. 위험도 점수는 라벨에만 사용하고 자동화 정책의 추가 사람 승인 수는 0입니다. GitHub에 실제 설정된 필수 승인 규칙은 그대로 존중합니다. 세부 절차는 [review-backend-fallback.md](./.agent-os/operations/review-backend-fallback.md)를 따릅니다.
 - clone 직후 `sh scripts/install-git-hooks.sh`로 `core.hooksPath=.githooks`와 pre-commit/pre-push 설치를 검증합니다. pre-push는 staged/working-tree/branch diff를 Codex 읽기 전용 리뷰어에게 전달하고 PASS 4점 미만이면 push를 차단합니다.
 - 리뷰는 [review-routing.md](./.agent-os/operations/review-routing.md)의 고정 위험도 산식과 Security·Performance·Test Coverage·Architecture 라벨을 사용합니다. `scripts/review-policy.json`은 `dryRun=false`이며, 점수·현재 SHA·필수 check를 검증한 뒤 자동 Squash 병합을 허용합니다.
-- 폴백: 코덱스가 토큰이 없어 막힐 때만, 사용자가 "네가 구현해"라고 지시하면 클로드가 직접 구현·테스트합니다. 전환·복귀·가드레일은 `.agent-os/operations/worker-backends.md`의 폴백 규칙을 따릅니다.
-- **무인 배치**: Codex 구현 PR은 이벤트 기반 리뷰-머지 루프가 리뷰·CI를 확인합니다. 마지막 Feature가 머지되면 개발자 PC의 [루프 워커](./.agent-os/operations/loop-worker.md)가 loop-queue로 다음 작업을 `loop:queued` 이슈로 표시하고 Codex로 `spec-queue.json`의 eligible 후보를 Spec으로 승격한 뒤 T1을 구현합니다. Codex 한도·로그인 오류는 `loop:blocked`로 멈춥니다. 리뷰 `PASS` 4점 이상과 필수 게이트가 모두 통과하면 위험도 구간과 무관하게 리뷰한 커밋을 Squash 머지합니다. 제품 판단·충돌은 `needs-human`으로 멈춥니다.
+- 폴백: 루프 실행기가 코덱스 한도·인증 오류를 감지하면 승인 대기 없이 클로드가 같은 티켓을 이어서 구현·테스트합니다. 전환·복귀·가드레일은 `.agent-os/operations/worker-backends.md`의 폴백 규칙을 따릅니다.
+- **무인 배치**: Codex 구현 PR은 이벤트 기반 리뷰-머지 루프가 리뷰·CI를 확인합니다. 마지막 Feature가 머지되면 개발자 PC의 [루프 워커](./.agent-os/operations/loop-worker.md)가 loop-queue로 다음 작업을 `loop:queued` 이슈로 표시하고 Codex로 `spec-queue.json`의 eligible 후보를 Spec으로 승격한 뒤 T1을 구현합니다. Codex 한도·로그인 오류는 Claude가 이어서 구현하고, 둘 다 쓸 수 없으면 `loop:blocked`로 멈춥니다. 리뷰 `PASS` 4점 이상과 필수 게이트가 모두 통과하면 위험도 구간과 무관하게 리뷰한 커밋을 Squash 머지합니다. 제품 판단·충돌은 `needs-human`으로 멈춥니다.
 
 ### Codex 모델 정책
 
 - 기능 구현과 테스트 코드 작성·결과 분석의 모델 배정은 [backends.json](backends.json)과 [Worker 모델 배정](./.agent-os/operations/worker-backends.md)을 따릅니다.
 - 빌드·lint·test·E2E 명령 실행 자체: 모델을 사용하지 않습니다.
-- 기본 PR 리뷰어는 [리뷰 실행 정책](./.agent-os/operations/review-backend-fallback.md)을 따릅니다. 현재는 Codex가 즉시 리뷰하며, Claude를 기본으로 설정한 경우 실행 불가·누락·형식 오류는 Codex로 넘깁니다. Codex 리뷰의 실행 실패나 잘못된 결과는 `needs-human`으로 올립니다.
+- 기본 PR 리뷰어는 [리뷰 실행 정책](./.agent-os/operations/review-backend-fallback.md)을 따릅니다. 현재는 Claude가 먼저 리뷰하며, 실행 불가·누락·형식 오류는 Codex로 넘깁니다. Codex 리뷰의 실행 실패나 잘못된 결과는 `needs-human`으로 올립니다.
 - Claude review backend unavailable 시 REQUEST_CHANGES review는 한 번만 제출하고 findings 전체를 보존합니다. 절차는 [review-backend-fallback.md](./.agent-os/operations/review-backend-fallback.md)를 따릅니다.
 
 ## 먼저 읽을 문서
@@ -54,7 +54,7 @@ JDSnack은 개발자 이력서와 JD를 AI로 분석하는 웹 서비스입니�
 
 - 모듈 문서·Markdown 링크·정적 eval 케이스는 `python3 scripts/check-ai-readiness.py`로 검증합니다.
 - 구조·데이터 흐름 변경은 `docs/architecture/system-overview.md`의 Mermaid map도 함께 갱신합니다.
-- context-on/off eval은 GitHub Actions에서 자동 실행하지 않습니다. 형님 로컬 Codex 로그인 세션에서 필요할 때 `python3 scripts/run-ai-readiness-evals.py`로 실행합니다.
+- context-on/off eval은 GitHub Actions에서 자동 실행하지 않습니다. 개발자 로컬 Codex 로그인 세션에서 필요할 때 `python3 scripts/run-ai-readiness-evals.py`로 실행합니다.
 
 ## Dependencies
 

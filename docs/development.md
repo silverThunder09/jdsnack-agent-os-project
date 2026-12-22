@@ -87,7 +87,7 @@ jdsnack-agent-os-project/
 
 1. `AGENTS.md`를 먼저 읽고 `REQ -> AC -> TC -> API/UI -> 구현/테스트` 순서를 지킵니다.
 2. API/UI 계약은 관련 spec과 함께 수정하고 Conventional Commits(`type(scope)`는 영어, summary는 한국어)를 사용합니다.
-3. Spec 계획·기능 구현·테스트·기본 PR 리뷰는 Codex가 맡습니다. Claude는 게시 전 자체 리뷰, Codex 한도·인증 오류 시 자동 폴백 구현, 명시적으로 선택된 리뷰와 문서·하네스 작업을 맡습니다. 역할별 모델과 effort의 정본은 [backends.json](../backends.json)이며 자동화 스크립트가 이 값을 그대로 읽습니다.
+3. Spec 계획·기능 구현·테스트는 Codex가 맡습니다. Claude는 기본 PR 리뷰, 게시 전 자체 리뷰, Codex 한도·인증 오류 시 자동 폴백 구현과 문서·하네스 작업을 맡습니다. 역할별 모델과 effort의 정본은 [backends.json](../backends.json)이며 자동화 스크립트가 이 값을 그대로 읽습니다.
 4. 결정이 생기면 같은 PR에 ADR(`.agent-os/adr/`)과 색인을 함께 씁니다.
 5. 완료 후 테스트 결과와 PR 요약을 남깁니다. JD 수집 변경은 실제 공고 URL e2e 결과도 남깁니다.
 
@@ -96,9 +96,9 @@ jdsnack-agent-os-project/
 전체 흐름과 단계별 현재 상태는 [자동화 목표 흐름](../.agent-os/operations/automation-flow.md)이 정본입니다.
 
 - 이슈: [이슈 템플릿](../.github/ISSUE_TEMPLATE/codex-work-request.yml)으로 `[Bug]`/`[Feature]` 이슈를 올리고 `codex-auto` 라벨을 붙이면 루프가 처리합니다. Feature는 Codex가 Spec으로 승격하고, Spec PR이 머지되면 티켓(`plan.md`의 `T<n>`) 단위로 구현합니다.
-- 자율 루프: GitHub Actions 디스패처가 다음 작업을 `loop:queued` 이슈로 표시하고, 개발자 PC의 작업 스케줄러 워커가 Codex로 구현합니다. 워커는 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1`로 한 번 설치합니다. 실행기는 티켓 변경 범위로 백엔드·프론트 구현 페르소나를 고릅니다. 자세한 내용은 [루프 워커](../.agent-os/operations/loop-worker.md).
+- 자율 루프: 개발자 PC의 작업 스케줄러 워커가 loop-queue로 다음 작업을 `loop:queued` 이슈로 표시하고, Codex로 구현합니다. 워커는 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1`로 한 번 설치합니다. 실행기는 티켓 변경 범위로 백엔드·프론트 구현 페르소나를 고릅니다. 자세한 내용은 [루프 워커](../.agent-os/operations/loop-worker.md).
 - 상태 댓글: 워커가 작업 이슈에 진행 상태, 티켓별 Codex 사용량(호출 수·토큰), Codex 5시간·주간 한도 사용률과 초기화 시각(KST), Claude 폴백 여부, Claude 자체 리뷰 점수를 남깁니다.
 - Claude 폴백: Codex가 한도·인증 오류로 멈추면 승인 대기 없이 Claude CLI가 같은 티켓을 이어서 구현하고, PR에 `claude-fallback` 라벨을 붙입니다. 폴백 PR이 `High-risk`이면 자동 머지하지 않고 개발자가 머지합니다. 둘 다 한도면 초기화 후 자동 재개합니다([ADR-028](../.agent-os/adr/adr-028-claude-fallback-on-codex-limit.md)).
 - 게시 전 자체 리뷰: 브랜치 게시 직전 Claude가 diff를 5점 루브릭으로 읽기 전용 리뷰합니다. 미달이어도 수정 없이 게시하고 수정은 PR 리뷰 반려 때 한 번만 합니다([ADR-033](../.agent-os/adr/adr-033-self-review-without-fix-round.md)).
-- PR 리뷰·머지: 워커가 PR을 자동으로 열고, [PR 자동화 루프](../.agent-os/operations/pr-automation-loop.md)가 Codex 리뷰 PASS 4/5 이상과 필수 check 통과를 확인한 뒤 리뷰한 커밋을 Squash 머지합니다. 미달이면 `리뷰 반려` 이슈로 같은 브랜치를 고치고, 3회 실패하면 `needs-human`으로 멈춥니다. 자동 리뷰·머지는 `codex/*` 브랜치만 대상이며, `claude/` 브랜치(문서·하네스)는 개발자 승인 후 머지합니다.
+- PR 리뷰·머지: 워커가 PR을 자동으로 열고, [PR 자동화 루프](../.agent-os/operations/pr-automation-loop.md)가 Claude 리뷰(실행 불가 시 Codex) PASS 4/5 이상과 필수 check 통과를 확인한 뒤 리뷰한 커밋을 Squash 머지합니다. 미달이면 `리뷰 반려` 이슈로 같은 브랜치를 고치고, 3회 실패하면 `needs-human`으로 멈춥니다. 자동 리뷰·머지는 `codex/*` 브랜치만 대상이며, `claude/` 브랜치(문서·하네스)는 개발자 승인 후 머지합니다.
 - Git 훅: clone 직후 `git fetch origin main` 후 `git show refs/remotes/origin/main:scripts/install-git-hooks.sh | sh`로 trusted hook bundle을 설치합니다. bundle은 포함 파일 내용 기준으로 검증되므로 훅과 무관한 머지에는 재설치가 필요 없고, `main`에서 `scripts/trusted-hooks/*`·`backends.json`·리뷰 정책 등 bundle 포함 파일이 바뀌면 push가 재설치 명령을 안내하며 멈춥니다. 자세한 내용은 [Git 훅 표준](../.agent-os/standards/git-hooks.md).

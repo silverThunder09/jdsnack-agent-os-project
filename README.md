@@ -44,13 +44,13 @@ flowchart LR
 
 ```text
 이슈 + codex-auto 라벨 → Spec 승격(요구사항·합격 기준·테스트 시나리오·API/UI 계약)
-→ Actions 디스패처가 다음 티켓 선정 → 개발자 PC 워커에서 Codex 구현·테스트
+→ 개발자 PC의 loop-queue가 다음 티켓 선정 → 같은 PC의 워커에서 Codex 구현·테스트
 → 읽기 전용 리뷰어 5점 채점(PASS 4점 이상) + CI + PR 계약 검사 (+ JD 수집 변경 시 실제 공고 URL e2e)
 → 리뷰한 커밋 Squash 머지
 ```
 
 - **기준을 먼저 만든다**: 에이전트에게 바로 코드를 쓰게 하지 않고 `REQ → AC → TC → API/UI 계약` 순서로 spec을 만든 뒤, 구현과 리뷰가 같은 기준을 읽게 합니다.
-- **역할 분담**: Codex가 spec 계획·구현·테스트·기본 리뷰를 맡고, Claude는 게시 전 자체 리뷰와 Codex 한도·인증 장애 시 구현 폴백을 맡습니다. 모델과 추론 강도는 [backends.json](backends.json) 한 곳에서 정합니다.
+- **역할 분담**: Codex가 spec 계획·구현·테스트를 맡고, Claude는 게시 전 자체 리뷰, 기본 PR 리뷰와 Codex 한도·인증 장애 시 구현 폴백을 맡습니다. 모델과 추론 강도는 [backends.json](backends.json) 한 곳에서 정합니다.
 - **멈추면 알린다**: 진행 상황·토큰 사용량·한도는 이슈 댓글에 남고, 30분 넘게 갱신이 없거나 리뷰가 3번 반려되면 `needs-human`으로 멈춥니다.
 
 ### 운영하며 고친 문제
