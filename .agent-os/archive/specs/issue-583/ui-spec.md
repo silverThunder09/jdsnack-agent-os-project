@@ -6,4 +6,4 @@
 
 로그인 직후 및 메뉴 이동 중 기록 API 요청은 발생하지 않습니다. 분석 결과 또는 모의 면접에 필요한 현재 분석이 없으면 기존 새 분석 안내를 표시합니다.
 
-상세한 새 분석·결과·첨삭·면접 화면, 추천함과 모바일 동작은 [분석 UI 정본](../../../docs/architecture/analysis-ui-spec.md)과 [추천함 UI 정본](../../../docs/architecture/agent-inbox-ui-spec.md)을 따릅니다. T1에서 두 정본의 내비게이션 목록을 실제 화면과 일치시킵니다.
+상세한 새 분석·결과·첨삭·면접 화면, 추천함과 모바일 동작은 [분석 UI 정본](../../../../docs/architecture/analysis-ui-spec.md)과 [추천함 UI 정본](../../../../docs/architecture/agent-inbox-ui-spec.md)을 따릅니다. T1에서 두 정본의 내비게이션 목록을 실제 화면과 일치시킵니다.
