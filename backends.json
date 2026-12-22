@@ -30,13 +30,13 @@
     "claude": {
       "implementation-fallback": {
         "provider": "anthropic",
-        "model": "claude-opus-5-5",
+        "model": "claude-opus-5-6",
         "effort": "high",
         "reason": "Codex outage 시 사용자 승인 후 구현·테스트를 대행합니다. spec 계약 준수 신뢰성이 높고 즉시 가용한 유일한 폴백 백엔드입니다."
       },
       "review": {
         "provider": "anthropic",
-        "model": "claude-opus-5-5",
+        "model": "claude-opus-5-6",
         "effort": "high",
         "reason": "독립 코드 리뷰와 변경 범위 판정을 빠르게 반복하는 역할에 사용합니다."
       }
