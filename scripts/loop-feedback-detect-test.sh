@@ -49,6 +49,21 @@ assert_eq 10 "$exit_code" "CI failure exit code"
 assert_eq ci_failed "$(printf '%s' "$output" | jq -r .event_type)" "CI failure event"
 assert_eq backend "$(printf '%s' "$output" | jq -r .failed_checks[0].name)" "failed check name"
 
+# The PC worker's gh and jq live under "/mnt/c/Program Files/..."; paths with a
+# space must still run (an unquoted $GH_BIN failed every scan with
+# "/mnt/c/Program: No such file or directory").
+SPACE_DIR="$(mktemp -d)/Program Files"
+mkdir -p "$SPACE_DIR"
+ln -s "$FIXTURE_GH" "$SPACE_DIR/gh"
+ln -s "$(command -v jq)" "$SPACE_DIR/jq"
+set +e
+output="$(GH_BIN="$SPACE_DIR/gh" JQ_BIN="$SPACE_DIR/jq" GH_REPO=fixture/repo \
+    PR_FEEDBACK_FIXTURE_SCENARIO=ci_failure bash "$DETECTOR" detect --branch codex/example)"
+exit_code=$?
+set -e
+assert_eq 10 "$exit_code" "gh/jq paths with a space exit code"
+assert_eq ci_failed "$(printf '%s' "$output" | jq -r .event_type)" "gh/jq paths with a space event"
+
 run_detector ci_error
 assert_eq 10 "$exit_code" "CI ERROR exit code"
 assert_eq ci_failed "$(printf '%s' "$output" | jq -r .event_type)" "CI ERROR event"

@@ -781,7 +781,7 @@ emit_actionable() {
 
 run_gh_json() {
     local output
-    if ! output="$($GH_BIN "$@")"; then
+    if ! output="$("$GH_BIN" "$@")"; then
         return 1
     fi
     printf '%s' "$output"
@@ -1092,7 +1092,7 @@ if [ -z "$REPO" ]; then
         emit_needs_human "github_query_failed" "repo view failed"
     fi
     validate_json "$repo_payload" "repo view" '(.nameWithOwner | type) == "string" and (.nameWithOwner | length) > 0'
-    REPO="$($JQ_BIN -r '.nameWithOwner // empty' <<EOF
+    REPO="$("$JQ_BIN" -r '.nameWithOwner // empty' <<EOF
 $repo_payload
 EOF
 )"
@@ -1116,7 +1116,7 @@ if ! pr_list="$(run_gh_json pr list --repo "$REPO" --head "$BRANCH" --state open
     emit_needs_human "github_query_failed" "pr list failed"
 fi
 validate_json "$pr_list" "pr list" 'type == "array" and all(.[]; (.number | type) == "number")'
-pr_number="$($JQ_BIN -r '.[0].number // empty' <<EOF
+pr_number="$("$JQ_BIN" -r '.[0].number // empty' <<EOF
 $pr_list
 EOF
 )"
@@ -1132,7 +1132,7 @@ if ! issue_list="$(run_gh_json issue list --repo "$REPO" --state open --search "
     emit_needs_human "github_query_failed" "issue list failed"
 fi
 validate_json "$issue_list" "issue list" 'type == "array" and all(.[]; (.number | type) == "number" and (.title | type) == "string" and (.updatedAt | type) == "string")'
-issue_number="$($JQ_BIN -r --arg title "리뷰 반려: $BRANCH" 'map(select(.title == $title)) | sort_by(.updatedAt) | last | .number // empty' <<EOF
+issue_number="$("$JQ_BIN" -r --arg title "리뷰 반려: $BRANCH" 'map(select(.title == $title)) | sort_by(.updatedAt) | last | .number // empty' <<EOF
 $issue_list
 EOF
 )"
@@ -1144,14 +1144,14 @@ if [ -n "$issue_number" ]; then
     validate_json "$issue_payload" "issue view" 'type == "object" and (.number | type) == "number" and (.title | type) == "string" and (.updatedAt | type) == "string" and ((.body == null) or ((.body | type) == "string")) and (.comments | type) == "array" and all(.comments[]; type == "object" and (.createdAt | type) == "string" and (.author.login | type) == "string" and (.body | type) == "string")'
 fi
 
-pr_ref="$($JQ_BIN -c 'if . == null then null else {
+pr_ref="$("$JQ_BIN" -c 'if . == null then null else {
     number, title, url, state, headRefName, baseRefName, headRefOid,
     reviewDecision, additions, deletions, changedFiles
 } end' <<EOF
 $pr_payload
 EOF
 )"
-issue_ref="$($JQ_BIN -c 'if . == null then null else {
+issue_ref="$("$JQ_BIN" -c 'if . == null then null else {
     number, title, url, updatedAt,
     latestComment: (if ((.comments // []) | length) == 0 then null else ((.comments // []) | sort_by(.createdAt) | last | {author: .author.login, createdAt, body}) end)
 } end' <<EOF
@@ -1159,21 +1159,21 @@ $issue_payload
 EOF
 )"
 
-issue_url="$($JQ_BIN -r '.url // empty' <<EOF
+issue_url="$("$JQ_BIN" -r '.url // empty' <<EOF
 $issue_payload
 EOF
 )"
-pr_url="$($JQ_BIN -r '.url // empty' <<EOF
+pr_url="$("$JQ_BIN" -r '.url // empty' <<EOF
 $pr_payload
 EOF
 )"
 ALERT_URL="${issue_url:-$pr_url}"
 
-issue_body="$($JQ_BIN -r '.body // empty' <<EOF
+issue_body="$("$JQ_BIN" -r '.body // empty' <<EOF
 $issue_payload
 EOF
 )"
-issue_updated_at="$($JQ_BIN -r '.updatedAt // empty' <<EOF
+issue_updated_at="$("$JQ_BIN" -r '.updatedAt // empty' <<EOF
 $issue_payload
 EOF
 )"
@@ -1181,7 +1181,7 @@ feedback_summary="$(printf '%s' "$issue_body" | tr '\n' ' ' | cut -c 1-500)"
 
 required_checks='[]'
 if [ -n "$pr_number" ]; then
-    base_branch="$($JQ_BIN -r '.baseRefName // empty' <<EOF
+    base_branch="$("$JQ_BIN" -r '.baseRefName // empty' <<EOF
 $pr_payload
 EOF
 )"
@@ -1192,7 +1192,7 @@ EOF
             emit_needs_human "required_checks_unknown" "main branch protection could not be read; set PR_FEEDBACK_REQUIRED_CHECKS to override"
         fi
         validate_json "$required_payload" "required status checks" 'type == "object" and (.contexts | type) == "array" and all(.contexts[]; type == "string") and (.checks | type) == "array" and all(.checks[]; type == "object" and (.context | type) == "string")'
-        required_checks="$($JQ_BIN -c '([.contexts[]?, .checks[]?.context] | map(select(. != null)) | unique)' <<EOF
+        required_checks="$("$JQ_BIN" -c '([.contexts[]?, .checks[]?.context] | map(select(. != null)) | unique)' <<EOF
 $required_payload
 EOF
 )"
@@ -1203,7 +1203,7 @@ review_checks="$(printf '%s' "$REVIEW_CHECK_NAMES" | tr ',' '\n' | "$JQ_BIN" -Rs
 
 # category: failure (FAILURE/ERROR), transient (runner/cancel/timeout),
 # action_required (needs a person), or review (model review check, not CI).
-failed_checks="$($JQ_BIN -c --argjson required "$required_checks" --argjson review "$review_checks" 'if . == null then [] else [.statusCheckRollup[]? | . as $check | select(
+failed_checks="$("$JQ_BIN" -c --argjson required "$required_checks" --argjson review "$review_checks" 'if . == null then [] else [.statusCheckRollup[]? | . as $check | select(
     (($required | index($check.name)) != null or ($required | index($check.workflowName)) != null or ($required | index($check.context)) != null)
     and (((.conclusion // .state // "") | ascii_upcase)
       | IN("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"))
@@ -1219,7 +1219,7 @@ EOF
 
 # Whether every required CI check (review excluded) passed on the current head.
 # A pass resets the consecutive CI rejection count (api-spec: 중복과 연속 실패).
-CI_STATE="$($JQ_BIN -c --argjson required "$required_checks" --argjson review "$review_checks" 'if . == null then null else
+CI_STATE="$("$JQ_BIN" -c --argjson required "$required_checks" --argjson review "$review_checks" 'if . == null then null else
   . as $pr
   | ($required | map(select(. as $name | ($review | index($name)) == null))) as $ci_required
   | {pr_number: .number, head_sha: .headRefOid,
@@ -1232,15 +1232,15 @@ $pr_payload
 EOF
 )"
 
-pr_diff_total="$($JQ_BIN -r 'if . == null then 0 else ((.additions // 0) + (.deletions // 0)) end' <<EOF
+pr_diff_total="$("$JQ_BIN" -r 'if . == null then 0 else ((.additions // 0) + (.deletions // 0)) end' <<EOF
 $pr_payload
 EOF
 )"
-pr_review_decision="$($JQ_BIN -r '.reviewDecision // empty' <<EOF
+pr_review_decision="$("$JQ_BIN" -r '.reviewDecision // empty' <<EOF
 $pr_payload
 EOF
 )"
-head_oid="$($JQ_BIN -r '.headRefOid // "no-pr"' <<EOF
+head_oid="$("$JQ_BIN" -r '.headRefOid // "no-pr"' <<EOF
 $pr_payload
 EOF
 )"
@@ -1249,7 +1249,7 @@ if [ "$RERUN_TRANSIENT" = true ] && [ -n "$pr_number" ]; then
     handle_ci_retry
 fi
 
-if [ "$($JQ_BIN 'length' <<EOF
+if [ "$("$JQ_BIN" 'length' <<EOF
 $failed_checks
 EOF
 )" -gt 0 ]; then
