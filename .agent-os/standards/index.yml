@@ -130,7 +130,7 @@ documents:
     - scripts/install-loop-worker.ps1
 active_specs:
   - .agent-os/specs/issue-582
-  - .agent-os/specs/issue-583
+  - .agent-os/specs/issue-584
 # 상세 pending Spec을 미리 만들지 않는다. 후보는 제품 백로그에만 둔다.
 pending_specs: []
 candidate_backlog: .agent-os/product/spec-backlog.md

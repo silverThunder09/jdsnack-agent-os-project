@@ -2,7 +2,7 @@
 
 마지막 수정일은 2026-12-20입니다. [GitHub Issue #583](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/583)에서 승격합니다.
 
-[ADR-023](../../adr/adr-023-no-server-resume-storage.md) 적용 이후 새 분석의 원문과 상세 결과는 서버에 저장하지 않습니다. 따라서 새 분석을 수행해도 기록 목록에 추가되지 않아 사용자에게 사용 가능한 기능처럼 보이는 빈 메뉴와 조회·삭제 코드가 남았습니다.
+[ADR-023](../../../adr/adr-023-no-server-resume-storage.md) 적용 이후 새 분석의 원문과 상세 결과는 서버에 저장하지 않습니다. 따라서 새 분석을 수행해도 기록 목록에 추가되지 않아 사용자에게 사용 가능한 기능처럼 보이는 빈 메뉴와 조회·삭제 코드가 남았습니다.
 
 ## REQ-01 분석 기록 화면 제거
 
