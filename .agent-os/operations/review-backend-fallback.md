@@ -25,10 +25,10 @@
 
 ## 점수와 병합
 
-- 구조화 리뷰는 `decision`, `score`(0~5), `risk`, `findings`, `review_summary`를 반환합니다. 자동 병합에는 `PASS`와 4/5 이상이 모두 필요합니다. `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 4점 미만은 병합을 막습니다. 단, 4점 이상에 `P2`·`P3`만 남은 `COMMENT`는 필수 check가 모두 통과하면 보고서의 결정을 `PASS`로 바꾸고 `decision note`를 남깁니다. 남은 지적은 approval job이 Squash auto-merge를 큐에 넣은 뒤 PR마다 버그 이슈 하나로 엽니다(ADR-046).
+- 구조화 리뷰는 `decision`, `score`(0~5), `risk`, `findings`, `review_summary`를 반환합니다. 자동 병합에는 `PASS`와 4/5 이상이 모두 필요합니다. `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 4점 미만은 병합을 막습니다. 단, 4점 이상에 `P2`·`P3`만 남은 `COMMENT`는 필수 check가 모두 통과하면 보고서의 결정을 `PASS`로 바꾸고 `decision note`를 남깁니다. 남은 지적은 approval job이 Squash 머지한 뒤 PR마다 버그 이슈 하나로 엽니다(ADR-046).
 - 같은 PR의 재리뷰는 직전 리뷰(소유자 계정이 남긴 `# Review Result` 리뷰·PASS 코멘트)의 head SHA와 findings 줄만 "이전 리뷰" 블록으로 넘기고, 이전 head 이후 바뀐 줄의 diff를 함께 넘깁니다. 보고서에는 `previous review head SHA`와 `previous findings` 줄이 남습니다. 이전 리뷰를 읽지 못하면 블록 없이 전체 리뷰를 합니다(ADR-046).
 - `review-risk.ps1`의 위험도 점수·구간은 표시 라벨과 검토 경로만 정합니다. 위험도 구간은 사람 승인 수, 점수 기준 또는 자동 병합 가능 여부를 바꾸지 않습니다.
-- `dryRun=false`입니다. 현재 PR의 base/head SHA가 리뷰 보고서와 일치하고, `Validate PR contract`, `PR CI Gate`, GitHub가 요구한 모든 check가 현재 head에서 통과하며, 미해결 `CHANGES_REQUESTED`가 없을 때 approval job이 Squash auto-merge를 큐에 넣습니다.
+- `dryRun=false`입니다. 현재 PR의 base/head SHA가 리뷰 보고서와 일치하고, `Validate PR contract`, `PR CI Gate`, GitHub가 요구한 모든 check가 현재 head에서 통과하며, 미해결 `CHANGES_REQUESTED`가 없을 때 approval job이 리뷰한 커밋을 Squash 머지합니다.
 - GitHub가 `skipping`으로 보고한 check는 [`scripts/loop-review.ps1`](../../scripts/loop-review.ps1)에 이름이 명시된 PR Router 경로 선택 job만 성공으로 인정합니다. PR 계약, `PR CI Gate`, `review`, 알 수 없는 필수 check의 skip은 계속 차단합니다.
 - 추가 사람 승인 수는 이 저장소의 자동화 정책에서 0입니다. GitHub branch protection에 실제로 설정된 필수 승인 수가 0보다 크면 GitHub 보호 규칙은 그대로 존중합니다. 위험도 라벨만으로 사람 승인을 추가하지 않습니다.
 - review workflow는 `workflow_run`의 기본 브랜치 SHA에서 실행되므로, job 완료 뒤 GitHub Actions `checks:write` 토큰으로 이름이 `review`인 check run을 정확한 PR head SHA에 게시·갱신합니다. approval job은 check-run의 `head_sha`·`external_id`와 PR check 목록의 URL을 대조하고, 같은 workflow run의 `publish_review_check` job과 실제 공고 URL e2e `real_url_e2e` job이 성공한 경우에만 실행됩니다. 그 check와 필수 CI가 모두 통과해야 merge job이 계속됩니다.
@@ -45,7 +45,7 @@
 - Codex 리뷰 실행 실패, Codex 구조화 결과 누락/오류, `NEEDS_HUMAN`, 비-PASS 판정, 4점 미만
 - 리뷰 전후 base/head SHA 변경 또는 PR이 닫힘
 - PR 계약·PR CI Gate·branch-required check 누락/실패, check provider 또는 GitHub API 확인 실패
-- 미해결 `CHANGES_REQUESTED`, artifact 누락, Squash auto-merge 큐 등록 실패
+- 미해결 `CHANGES_REQUESTED`, artifact 누락, Squash 머지 실패
 
 `REQUEST_CHANGES`는 GitHub review로 한 번 제출하고 findings 전체를 보존합니다. 점수·판정이 통과해도 필수 check가 실패하면 자동 병합하지 않습니다.
 
@@ -53,5 +53,5 @@
 
 - `pull_request_target`과 `workflow_run`은 trusted base의 workflow·script만 실행합니다. PR head의 스크립트, workflow, 설정은 실행하지 않습니다.
 - Codex에게는 diff, 검토 기준, 현재 PR 커밋의 검증된 CI 결과를 전달합니다. 리뷰 환경에는 shell·git·gh·web·저장소 접근·쓰기 기능이 없습니다.
-- 리뷰 및 approval job은 각각 최신 PR SHA와 check 상태를 다시 확인합니다. Squash auto-merge 요청이 등록됐다는 사실만으로 완료로 보고하지 않습니다. `gh pr view`가 `MERGED`와 `mergedAt`을 반환해야 완료입니다.
+- 리뷰 및 approval job은 각각 최신 PR SHA와 check 상태를 다시 확인합니다. 머지 명령이 성공했다는 사실만으로 완료로 보고하지 않습니다. `gh pr view`가 `MERGED`와 `mergedAt`을 반환해야 완료입니다.
 - workflow 변경 PR의 새 리뷰 코드는 해당 PR 자체를 리뷰할 때 실행되지 않습니다. trusted base에 반영된 뒤 후속 PR부터 적용됩니다.

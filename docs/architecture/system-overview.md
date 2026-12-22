@@ -108,7 +108,7 @@ flowchart LR
   Review -->|PASS| Check
   Check -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
   RealUrl -->|pass| Approval["dependent approval job\nrecheck PR SHA + required checks"]
-  Approval -->|squash auto-merge| MainPush
+  Approval -->|squash merge reviewed head| MainPush
   MainPush -->|기존 이미지 게시 대상 경로| GhcrPublish["Container Flow\nGHCR latest + merge SHA / prod pull"]
   ManualCi["workflow_dispatch\nBackend / Frontend / Docs / Container"] --> ManualChecks["테스트·빌드·health·Compose smoke"]
   Review -->|"fail / invalid result"| Human["needs-human alert"]

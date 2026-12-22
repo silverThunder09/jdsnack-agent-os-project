@@ -22,7 +22,7 @@ JDSnack 기능 구현 해줘.
 세부 규칙은 저장소 문서를 기준으로 따릅니다.
 
 - Codex 담당: Spec 문서 계획, 구현, 테스트, 커밋, origin push.
-- Claude 담당: 명시적으로 선택된 리뷰 backend 또는 사용자 승인 폴백. trusted approval job이 검증 완료 뒤 Squash auto-merge를 큐에 넣습니다.
+- Claude 담당: 명시적으로 선택된 리뷰 backend 또는 사용자 승인 폴백. trusted approval job이 검증 완료 뒤 리뷰한 커밋을 Squash 머지합니다.
 - 모델 정책은 [Worker 모델 배정](worker-backends.md), `scripts/review-policy.json`의 기본 리뷰어, 루트 [backends.json](../../backends.json)을 따릅니다. 현재 기본 PR reviewer는 Codex이며 Claude를 기본으로 설정한 경우 실행 불가·구조화 결과 오류 시 Codex read-only 리뷰로 전환합니다. 빌드·lint·test·E2E 명령 실행 자체에는 모델을 지정하지 않습니다.
 - 구현 대상은 `index.yml`의 `active_specs`에서 배정받은 티켓 하나입니다. loop-queue는 각 Spec의 `plan.md`에서 준비 티켓을 선택하며, 계획서가 누락되면 `needs-human`을 반환합니다.
 - 티켓 브랜치는 `codex/<active-spec-slug>-<ticket-id>`로 만들고, 티켓별 구현·테스트·PR·리뷰·머지를 독립적으로 수행합니다.
@@ -32,8 +32,8 @@ JDSnack 기능 구현 해줘.
 - **Spec 순환**: Codex가 승격 후보의 필수 문서와 traceability를 생성하고, 실행기는 다른 활성 Spec과 큐 항목이 보존됐는지 검증한 뒤 승격 PR을 만듭니다. 활성 집합 전이는 [문서 생명주기](../standards/doc-lifecycle.md)를 따릅니다.
 - 변경요청(`리뷰 반려: <branch>` 또는 `리뷰 후속: <branch>` 이슈)이 있으면 같은 `codex/*` 브랜치에서 반영합니다.
 - PR CI Router는 경로 감지와 PR 계약 검증을 `Validate PR contract` check 하나로 실행합니다. `PR CI Gate`는 통합 job 및 선택 CI 성공과 미선택 CI의 정상 skip을 요구합니다. 리뷰 근거는 [CI 체크리스트](ci-checklist.md)의 동일 run·attempt와 trusted blob/step 검증을 따릅니다.
-- **PR 리뷰-머지 루프는 GitHub 이벤트로 기동합니다.** [.github/workflows/codex-branch-review.yml](../../.github/workflows/codex-branch-review.yml)은 `PR CI Router` 성공 이벤트 뒤에 리뷰를 시작하고 trusted base만 checkout하며 PR head는 실행하지 않습니다. 기본 reviewer인 Claude가 PR diff와 검토 기준만 받아 도구 없이 리뷰합니다. Claude 실행 불가·누락·형식 오류는 Codex가 저장소 밖의 빈 작업공간에서 대신 리뷰하며, Codex의 실행 실패나 잘못된 결과는 `needs-human`으로 중단합니다. PASS와 4점 이상, Validate PR contract, PR CI Gate, 현재 head의 모든 branch-required check를 확인합니다. 위험도는 라벨만 정하며 사람 승인 수를 추가하지 않습니다. 리뷰 PASS 뒤에는 `real_url_e2e` job이 같은 self-hosted runner에서 리뷰한 PR head를 별도 worktree로 띄우고 실제 공고 URL e2e([실제 공고 URL e2e](browser-smoke-checks.md#실제-공고-url-e2e))를 실행합니다. JD 추출 패키지(`backend/src/main/java/com/jdsnack/jd/`) 변경이 없으면 건너뛰고 통과합니다. 이 job이 성공해야 approval job이 실행되며, approval job은 최신 base/head SHA, review check, 필수 check, 미해결 변경요청 부재를 다시 확인한 뒤 Squash auto-merge를 큐에 넣습니다. 실제 URL e2e가 실패하면 머지 큐에 넣지 않고, 공고 만료·사이트 차단·러너 설정 문제처럼 코드로 고칠 수 없는 실패는 `needs-human`으로 멈춥니다. 경로 라우터가 생략한 체크는 PR CI Gate가 통과했을 때 허용합니다.
-- 리뷰 결과는 [review-routing.md](review-routing.md)의 고정 위험도 산식과 Security·Performance·Test Coverage·Architecture 라벨을 사용합니다. PASS는 요약·점수·위험도·head SHA를 PR 코멘트로 공개하고 라벨을 붙입니다. `dryRun=false`이며 모든 위험도에서 PASS 4점 이상과 현재 필수 게이트 통과 시 동일하게 auto-merge를 허용합니다. GitHub branch protection에 실제 설정된 승인과 check-provider 조건은 그대로 존중합니다.
+- **PR 리뷰-머지 루프는 GitHub 이벤트로 기동합니다.** [.github/workflows/codex-branch-review.yml](../../.github/workflows/codex-branch-review.yml)은 `PR CI Router` 성공 이벤트 뒤에 리뷰를 시작하고 trusted base만 checkout하며 PR head는 실행하지 않습니다. 기본 reviewer인 Claude가 PR diff와 검토 기준만 받아 도구 없이 리뷰합니다. Claude 실행 불가·누락·형식 오류는 Codex가 저장소 밖의 빈 작업공간에서 대신 리뷰하며, Codex의 실행 실패나 잘못된 결과는 `needs-human`으로 중단합니다. PASS와 4점 이상, Validate PR contract, PR CI Gate, 현재 head의 모든 branch-required check를 확인합니다. 위험도는 라벨만 정하며 사람 승인 수를 추가하지 않습니다. 리뷰 PASS 뒤에는 `real_url_e2e` job이 같은 self-hosted runner에서 리뷰한 PR head를 별도 worktree로 띄우고 실제 공고 URL e2e([실제 공고 URL e2e](browser-smoke-checks.md#실제-공고-url-e2e))를 실행합니다. JD 추출 패키지(`backend/src/main/java/com/jdsnack/jd/`) 변경이 없으면 건너뛰고 통과합니다. 이 job이 성공해야 approval job이 실행되며, approval job은 최신 base/head SHA, review check, 필수 check, 미해결 변경요청 부재를 다시 확인한 뒤 리뷰한 커밋을 Squash 머지합니다. 실제 URL e2e가 실패하면 머지 큐에 넣지 않고, 공고 만료·사이트 차단·러너 설정 문제처럼 코드로 고칠 수 없는 실패는 `needs-human`으로 멈춥니다. 경로 라우터가 생략한 체크는 PR CI Gate가 통과했을 때 허용합니다.
+- 리뷰 결과는 [review-routing.md](review-routing.md)의 고정 위험도 산식과 Security·Performance·Test Coverage·Architecture 라벨을 사용합니다. PASS는 요약·점수·위험도·head SHA를 PR 코멘트로 공개하고 라벨을 붙입니다. `dryRun=false`이며 모든 위험도에서 PASS 4점 이상과 현재 필수 게이트 통과 시 동일하게 자동 머지를 허용합니다. GitHub branch protection에 실제 설정된 승인과 check-provider 조건은 그대로 존중합니다.
 - Windows self-hosted runner에서는 Git Bash의 `C:\...` 임시 스크립트 경로 변환 문제가 생길 수 있으므로 review step은 Windows PowerShell로 실행하고, Claude 절차 파일과 fallback script는 trusted base의 `$GITHUB_WORKSPACE`에서 해석합니다. PR head는 파일로 checkout하지 않고 검증된 base/head SHA의 diff만 evidence로 전달합니다. PR Review는 runner에 로그인된 `gh` 계정을 사용하며, workflow가 `gh api user`와 `github.repository_owner` 일치를 먼저 확인합니다. Actions 기본 `github.token`을 `GH_TOKEN`으로 주입하지 않습니다.
 - Windows self-hosted runner의 리뷰 반려 게시 job은 PowerShell에서 `jq.exe`를 찾아 `GITHUB_PATH`에 추가한 뒤 공백이 없는 8.3 절대 경로 `C:\PROGRA~1\Git\bin\bash.exe`로 Git Bash를 명시적으로 실행합니다. Git Bash가 runner의 Chocolatey 경로를 자동 상속하지 않을 수 있기 때문입니다. `.gitattributes`의 `*.sh text eol=lf`를 적용합니다.
 - 자율 루프의 Codex 실행은 Actions 러너가 아니라 형 PC의 [루프 워커](loop-worker.md)가 형 계정 로그인으로 수행합니다. 설치 스크립트가 `-CodexPath`, `JDSNACK_CODEX_BIN`, Windows `PATH`, `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` 순으로 `codex.exe`를 찾아 WSL 경로로 저장합니다.
@@ -134,7 +134,7 @@ resume_phase: test
 4. 관련 테스트 또는 관련 CI만 확인합니다.
 5. 커밋합니다.
 6. PR을 생성합니다.
-7. 작성자 확인, configured reviewer의 PASS 4점 이상과 필수 게이트를 통과하면 trusted approval job이 자동 병합을 큐에 넣습니다.
+7. 작성자 확인, configured reviewer의 PASS 4점 이상과 필수 게이트를 통과하면 trusted approval job이 리뷰한 커밋을 Squash 머지합니다.
 
 ## `Standard` 흐름
 
@@ -145,7 +145,7 @@ resume_phase: test
 5. 현재 기획 스레드에서 변경 범위와 테스트 결과를 확인합니다.
 6. 커밋 후 PR을 생성합니다.
 7. configured reviewer의 PASS 4점 이상과 필수 게이트를 통과하면 실제 공고 URL e2e를 실행합니다.
-8. 실제 공고 URL e2e가 통과하면 trusted approval job이 자동 병합을 큐에 넣습니다.
+8. 실제 공고 URL e2e가 통과하면 trusted approval job이 리뷰한 커밋을 Squash 머지합니다.
 
 ## `High-risk` 흐름
 
@@ -158,7 +158,7 @@ resume_phase: test
 7. PR 검사 또는 리뷰가 실패하면 GitHub Issue를 생성합니다.
 8. Issue를 기준으로 같은 브랜치에서 수정합니다.
 9. 다시 테스트하고 자체 리뷰를 반복합니다.
-10. PASS 4점 이상과 필수 게이트, 실제 공고 URL e2e가 통과하면 trusted approval job이 Squash auto-merge를 큐에 넣습니다. 위험도만으로 사람 승인을 추가하지 않습니다.
+10. PASS 4점 이상과 필수 게이트, 실제 공고 URL e2e가 통과하면 trusted approval job이 리뷰한 커밋을 Squash 머지합니다. 위험도만으로 사람 승인을 추가하지 않습니다.
 11. `main`에 반영되면 GitHub Actions가 최종 워크플로우를 실행합니다.
 
 ## 변경 범위별 확인 기준

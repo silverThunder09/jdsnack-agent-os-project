@@ -22,7 +22,7 @@
 # loop-review: the one PR review connector for the JDSnack loop (thin loop step 4, ADR-045).
 #   -Step Reuse    reuse an earlier model review when only main moved under an unchanged patch
 #   -Step Review   run the configured reviewer (Claude first, Codex fallback) and publish the result
-#   -Step Approve  recheck every gate on the reviewed head and queue Squash auto-merge
+#   -Step Approve  recheck every gate and Squash merge the reviewed head
 # What to review and how to decide comes from the documents named in Get-ReviewRules;
 # this script only connects GitHub, the reviewer CLIs and the gates.
 
@@ -1929,6 +1929,68 @@ function Test-NeedsHumanLabel {
     return @($PullRequest.labels | Where-Object { [string]$_.name -eq 'needs-human' }).Count -gt 0
 }
 
+function Get-MergeState {
+    $mergeStateJson = & $script:ghPath pr view $PullRequestNumber --repo $Repository --json state,autoMergeRequest,mergeStateStatus,headRefOid
+    if ([int]$LASTEXITCODE -ne 0) {
+        Stop-NeedsHuman 'Could not verify the merge state after approval.'
+    }
+    try {
+        return ($mergeStateJson | Out-String | ConvertFrom-Json)
+    } catch {
+        Stop-NeedsHuman 'Merge state verification returned invalid JSON.'
+    }
+}
+
+function Disable-QueuedAutoMerge {
+    param($MergeState)
+
+    # A queued auto-merge follows the branch, not the reviewed commit (ADR-054).
+    if ($MergeState.state -eq 'MERGED' -or $null -eq $MergeState.autoMergeRequest) { return }
+    & $script:ghPath pr merge $PullRequestNumber --repo $Repository --disable-auto | Out-Null
+    if ([int]$LASTEXITCODE -ne 0) {
+        Stop-NeedsHuman 'The existing auto-merge request could not be disabled. Disable auto-merge on the PR manually.'
+    }
+}
+
+function Merge-ReviewedHead {
+    param($MergeState, [int]$RetryDelaySeconds = 5)
+
+    # Merges only the reviewed commit. Auto-merge is never queued: GitHub keeps
+    # that request when a new commit arrives, so an unreviewed head could merge
+    # as soon as the branch-required checks pass (PR #605, ADR-054).
+    # Returns 'merged' or 'updated' (main merged in; CI and review run again).
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        if ($attempt -gt 1) {
+            Start-Sleep -Seconds $RetryDelaySeconds
+            $MergeState = Get-MergeState
+        }
+        if ([string]$MergeState.headRefOid -cne $HeadSha) {
+            Stop-NeedsHuman "The PR head changed after the review: expected $HeadSha, got $($MergeState.headRefOid)."
+        }
+        if ($MergeState.state -eq 'MERGED') { return 'merged' }
+        if ($MergeState.state -ne 'OPEN') {
+            Stop-NeedsHuman "The PR is not open: $($MergeState.state)."
+        }
+        if ($MergeState.mergeStateStatus -eq 'DIRTY') {
+            Stop-NeedsHuman 'The PR conflicts with main. Resolve the conflict; the new head is reviewed again.'
+        }
+        if ($MergeState.mergeStateStatus -eq 'BEHIND') {
+            & $script:ghPath api -X PUT "repos/$Repository/pulls/$PullRequestNumber/update-branch" -f "expected_head_sha=$HeadSha" | Out-Null
+            if ([int]$LASTEXITCODE -ne 0) {
+                Stop-NeedsHuman 'main moved after the review, but the PR branch could not be updated.'
+            }
+            return 'updated'
+        }
+        # GitHub computes mergeability lazily; read it again before merging.
+        if ($MergeState.mergeStateStatus -eq 'UNKNOWN') { continue }
+
+        # A failed merge is retried from a fresh state: main may have moved.
+        & $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --match-head-commit $HeadSha | Out-Null
+    }
+    if ((Get-MergeState).state -eq 'MERGED') { return 'merged' }
+    Stop-NeedsHuman 'Review gates passed, but the reviewed head could not be Squash merged.'
+}
+
 function Assert-ReviewedPullRequestIsCurrent {
     $pullRequest = Get-CurrentPullRequest
     if ($pullRequest.state -ne 'open') {
@@ -2789,55 +2851,27 @@ if ([string]$riskAssessment.autoMergePolicy -eq 'blocked') {
     Stop-NeedsHuman "Automatic merge is blocked by policy for risk band $($riskAssessment.riskBand); the approval gate will not report success for this merge policy."
 }
 
-# Recheck the target immediately before queueing Squash auto-merge for this exact commit.
+# Recheck the target immediately before merging this exact commit.
 $pullRequestBeforeMerge = Assert-ReviewedPullRequestIsCurrent
 
-$mergeStateJson = & $script:ghPath pr view $PullRequestNumber --repo $Repository --json state,autoMergeRequest,mergeStateStatus
-
-if ([int]$LASTEXITCODE -ne 0) {
-    Stop-NeedsHuman 'Could not verify auto-merge state after approval.'
-}
-
-try {
-    $mergeState = $mergeStateJson | ConvertFrom-Json
-} catch {
-    Stop-NeedsHuman 'Auto-merge verification returned invalid JSON.'
-}
+$mergeState = Get-MergeState
+Disable-QueuedAutoMerge -MergeState $mergeState
 
 if (Test-NeedsHumanLabel -PullRequest $pullRequestBeforeMerge) {
-    if ($mergeState.state -ne 'MERGED' -and $null -ne $mergeState.autoMergeRequest) {
-        & $script:ghPath pr merge $PullRequestNumber --repo $Repository --disable-auto
-        if ([int]$LASTEXITCODE -ne 0) {
-            Stop-NeedsHuman 'The PR has the needs-human label, but its existing Squash auto-merge request could not be disabled. Disable auto-merge on the PR manually.'
-        }
-    }
-    Stop-NeedsHuman 'The PR has the needs-human label; Squash auto-merge was not queued. Remove the label to let the next passing review queue it.'
+    Stop-NeedsHuman 'The PR has the needs-human label; it was not merged. Remove the label to let the next passing review merge it.'
 }
 
-if ($mergeState.state -ne 'MERGED' -and $null -eq $mergeState.autoMergeRequest) {
-    & $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto
-    if ([int]$LASTEXITCODE -ne 0) {
-        Stop-NeedsHuman 'Review gates passed, but Squash auto-merge could not be queued.'
-    }
-    $mergeStateJson = & $script:ghPath pr view $PullRequestNumber --repo $Repository --json state,autoMergeRequest,mergeStateStatus
-    if ([int]$LASTEXITCODE -ne 0) {
-        Stop-NeedsHuman 'Could not verify Squash auto-merge state after queueing.'
-    }
-    try {
-        $mergeState = $mergeStateJson | ConvertFrom-Json
-    } catch {
-        Stop-NeedsHuman 'Squash auto-merge verification returned invalid JSON.'
-    }
+$mergeResult = Merge-ReviewedHead -MergeState $mergeState
+
+if ($mergeResult -eq 'updated') {
+    Write-Output "Review gates passed for PR #$PullRequestNumber, but main moved. The branch was updated; CI and the review run on the new head before it merges."
+    return
 }
 
-if ($mergeState.state -ne 'MERGED' -and $mergeState.autoMergeRequest.mergeMethod -ne 'SQUASH') {
-    Stop-NeedsHuman 'The existing auto-merge request is not configured for Squash.'
-}
-
-$message = "Review gates passed for PR #$PullRequestNumber at $($scoreMatch.Groups[1].Value)/5; Squash auto-merge is queued for $HeadSha."
+$message = "Review gates passed for PR #$PullRequestNumber at $($scoreMatch.Groups[1].Value)/5; Squash merged $HeadSha."
 
 # ADR-046: file the P2/P3 findings of a COMMENT handled as PASS. A failure
-# here must not undo or block the queued merge.
+# here must not turn the completed merge into a failure.
 try {
     $followUpIssue = Publish-ReviewFollowUpIssue -Report $report
     if ($null -ne $followUpIssue) {

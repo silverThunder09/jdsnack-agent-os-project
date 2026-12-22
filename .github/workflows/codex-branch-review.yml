@@ -571,13 +571,13 @@ jobs:
           if (($labels -contains 'claude-fallback') -and $highRisk) {
             $body = "Claude 폴백으로 구현한 PR이고 위험도가 High-risk라 자동 머지하지 않습니다. 개발자가 확인한 뒤 직접 머지해 주세요.`n`n---`n_JDSnack 자동 리뷰_"
             & gh api -X POST "repos/${{ github.repository }}/issues/$($env:PR_NUMBER)/comments" -f "body=$body" | Out-Null
-            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'Squash auto-merge held: claude-fallback PR in the High-risk band.'
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'Squash merge held: claude-fallback PR in the High-risk band.'
             Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'hold=true'
           } else {
             Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value 'hold=false'
           }
 
-      - name: Recheck PR contract and review gates before Squash auto-merge
+      - name: Recheck PR contract and review gates before Squash merge
         if: steps.fallback_hold.outputs.hold != 'true'
         shell: powershell
         env:

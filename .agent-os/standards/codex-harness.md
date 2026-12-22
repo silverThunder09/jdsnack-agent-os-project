@@ -31,7 +31,7 @@
 ## 자동화 경계
 
 - Spec 선택·승격·완료 전이는 [`spec-queue.json`](../product/spec-queue.json)과 PC의 [`loop-queue.sh`](../../scripts/loop-queue.sh)가 담당합니다.
-- 티켓 구현·테스트는 Codex, 문서 Spec 생성·PR 관리는 Claude가 담당합니다. 독립 리뷰는 configured reviewer가 수행하고, trusted approval job이 최신 SHA와 필수 게이트를 재확인해 자동 병합을 큐에 넣습니다.
+- 티켓 구현·테스트는 Codex, 문서 Spec 생성·PR 관리는 Claude가 담당합니다. 독립 리뷰는 configured reviewer가 수행하고, trusted approval job이 최신 SHA와 필수 게이트를 재확인해 리뷰한 커밋을 Squash 머지합니다.
 - 자동화가 판단할 수 없는 상태를 추측해 진행하지 않고, 상태·사유·재개 지점을 기록한 뒤 알립니다.
 - Claude 실행 장애·구조화 결과 오류와 유효한 리뷰 반려를 구분합니다. Codex 실행 실패·결과 오류는 `needs-human`으로 중단하고, 코드 리뷰 반려는 원래 변경요청 루프를 유지합니다.
 - PR 머지 후 로컬 파일 동기화는 GitHub의 merge 이벤트만으로 자동으로 일어나지 않으므로, 머지 확인 뒤 primary checkout에서 fetch + fast-forward를 명시적으로 수행합니다.

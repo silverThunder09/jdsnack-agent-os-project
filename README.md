@@ -46,7 +46,7 @@ flowchart LR
 이슈 + codex-auto 라벨 → Spec 승격(요구사항·합격 기준·테스트 시나리오·API/UI 계약)
 → Actions 디스패처가 다음 티켓 선정 → 개발자 PC 워커에서 Codex 구현·테스트
 → 읽기 전용 리뷰어 5점 채점(PASS 4점 이상) + CI + PR 계약 검사 (+ JD 수집 변경 시 실제 공고 URL e2e)
-→ Squash auto-merge
+→ 리뷰한 커밋 Squash 머지
 ```
 
 - **기준을 먼저 만든다**: 에이전트에게 바로 코드를 쓰게 하지 않고 `REQ → AC → TC → API/UI 계약` 순서로 spec을 만든 뒤, 구현과 리뷰가 같은 기준을 읽게 합니다.
