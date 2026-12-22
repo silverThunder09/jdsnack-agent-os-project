@@ -9,3 +9,5 @@
 | TC-05 | 각 티켓의 기존 테스트·lint·build와 Playwright 관련 시나리오, [Compose 검증 절차](../../operations/container-workflow.md)의 재실행·health 및 `scripts/smoke-test.sh`를 실행합니다. 최종 티켓에서 `python3 scripts/check-ai-readiness.py` 및 정본·추적성을 확인합니다. | 각 단계에서 해당 제품 흐름의 회귀가 통과하고 최종 Feature 기준 전체 검증 및 문서 정합성이 확인됩니다. 실행 결과와 미실행 사유는 추적성에 기록됩니다. |
 
 기존 기록 전용 성공 응답·내보내기 테스트와 mock은 폐기되는 동작에 맞춰 제거하거나 부재 검증으로 전환합니다. 현재 결과의 동일한 출력 내용·판정·경고 및 인증·무저장 assertion은 유지합니다.
+
+T1의 AppShell 테스트는 일반 사용자·관리자의 메뉴 순서를 검증합니다. App 테스트는 메뉴 전환 후 현재 결과를 다시 내보내고 분석 재요청 및 기록 API 호출이 없는지 확인합니다. Playwright는 데스크톱·폰 메뉴와 추천함 접근, 로그아웃 시 기록 요청 부재 및 현재 결과의 경력 조건 미달·초과 경고를 검증합니다.

@@ -77,20 +77,6 @@ function sentencePayload(sentenceEdits = edits) {
   return mockJsonResponse({ success: true, data: { edits: sentenceEdits } })
 }
 
-function historyListPayload() {
-  return mockJsonResponse({
-    success: true,
-    data: [{
-      id: 'history-1',
-      status: 'SUCCEEDED',
-      createdAt: '2026-07-19T12:00:00Z',
-      jdLabel: '직접 입력 JD',
-      jdSourceUrl: null,
-      summary: '저장된 분석 요약입니다.',
-    }],
-  })
-}
-
 async function fillJd(user: ReturnType<typeof userEvent.setup>, text = validJdText) {
   await user.click(screen.getByRole('tab', { name: '직접 붙여넣기' }))
   await user.click(screen.getByLabelText('공고 내용'))
@@ -205,7 +191,6 @@ describe('새로운 분석 시작 페이지', () => {
 
   it('AC-02 결과가 없으면 새 분석으로 안내하고 로고로 새 분석으로 돌아온다', async () => {
     const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(historyListPayload())
     await renderAuthenticatedApp()
 
     const nav = within(screen.getByRole('navigation', { name: '주요 내비게이션' }))
@@ -215,28 +200,15 @@ describe('새로운 분석 시작 페이지', () => {
       expect(nav.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
     }
 
-    await user.click(nav.getByRole('button', { name: '분석 기록' }))
-    expect(await screen.findByRole('heading', { name: '지난 분석을 다시 확인하세요' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'JDSnack 홈' }))
     expect(screen.getByRole('heading', { name: '새 분석' })).toBeInTheDocument()
   })
 
-  it('분석 내역 메뉴에서 최신 이력 목록을 불러온다', async () => {
-    const user = userEvent.setup()
-    vi.mocked(globalThis.fetch).mockResolvedValueOnce(historyListPayload())
-
-    await renderAuthenticatedApp()
-    await user.click(screen.getByRole('button', { name: '분석 기록' }))
-
-    expect(await screen.findByRole('heading', { name: '지난 분석을 다시 확인하세요' })).toBeInTheDocument()
-    expect(screen.getByText('저장된 분석 요약입니다.')).toBeInTheDocument()
-    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/analysis-histories', expect.objectContaining({ credentials: 'include' }))
-  })
-
-  it('분석 내역은 활성화하고 목업 메뉴는 제거하며 계정 목업 영역은 표시하지 않는다', async () => {
+  it('AC-01 / TC-01 분석 기록과 목업 메뉴 및 계정 목업 영역이 없다', async () => {
     await renderAuthenticatedApp()
 
-    expect(screen.getByRole('button', { name: '분석 기록' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '분석 기록' })).not.toBeInTheDocument()
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/api/analysis-histories'))).toBe(false)
     expect(screen.queryByRole('button', { name: '템플릿' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '키워드 사전' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '요금제' })).not.toBeInTheDocument()
@@ -911,7 +883,7 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.queryByText('Gap 근거')).not.toBeInTheDocument()
   })
 
-  it('결과와 마크다운에 AI 품질 점수 없이 분석을 표시하고 인쇄할 수 있다', async () => {
+  it('AC-02 / TC-02 다시 연 결과와 마크다운에 AI 품질 점수 없이 분석을 표시하고 인쇄할 수 있다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch)
       .mockResolvedValueOnce(fileCheckPayload())
@@ -931,6 +903,14 @@ describe('새로운 분석 시작 페이지', () => {
     await screen.findByRole('region', { name: '한눈에 보기' })
     expect(screen.queryByText(/AI 분석 품질|quality-v1|96/)).not.toBeInTheDocument()
     await openSentenceResult(user)
+
+    const nav = within(screen.getByRole('navigation', { name: '주요 내비게이션' }))
+    await user.click(nav.getByRole('button', { name: '새 분석' }))
+    expect(screen.getByRole('heading', { name: '새 분석' })).toBeVisible()
+    await user.click(nav.getByRole('button', { name: '분석 결과' }))
+    expect(await screen.findByRole('region', { name: '한눈에 보기' })).toBeVisible()
+    expect(vi.mocked(globalThis.fetch).mock.calls.filter(([url]) => url === '/api/analysis')).toHaveLength(1)
+    expect(vi.mocked(globalThis.fetch).mock.calls.some(([url]) => String(url).includes('/api/analysis-histories'))).toBe(false)
 
     await user.click(screen.getByRole('button', { name: '내보내기' }))
     expect(createObjectURL).toHaveBeenCalled()

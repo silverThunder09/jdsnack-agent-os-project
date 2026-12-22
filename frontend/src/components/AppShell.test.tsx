@@ -5,7 +5,7 @@ import { AppShell } from './AppShell'
 
 afterEach(cleanup)
 
-describe('AppShell (AC-02, TC-02)', () => {
+describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
   it.each([false, true])('상단에 사용할 수 있는 메뉴만 표시한다 (관리자 %s)', async (admin) => {
     const user = userEvent.setup()
     const onNavigate = vi.fn()
@@ -24,7 +24,10 @@ describe('AppShell (AC-02, TC-02)', () => {
     expect(nav.queryAllByRole('button', { name: '관리자' })).toHaveLength(admin ? 1 : 0)
     expect(nav.queryByText('이력서 관리')).not.toBeInTheDocument()
     expect(nav.queryByText('요금제')).not.toBeInTheDocument()
-    await user.click(nav.getByRole('button', { name: '분석 기록' }))
-    expect(onNavigate).toHaveBeenCalledWith('history')
+    expect(nav.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '새 분석', '분석 결과', '모의 면접', '에이전트 추천함', ...(admin ? ['관리자'] : []),
+    ])
+    await user.click(nav.getByRole('button', { name: '에이전트 추천함' }))
+    expect(onNavigate).toHaveBeenCalledWith('inbox')
   })
 })

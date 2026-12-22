@@ -6,7 +6,6 @@ import { useAuthGate } from './components/AuthGateContext'
 import { PublicHome } from './components/PublicHome'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
 import { extractJdUrl, useJdFetch } from './hooks/useJdFetch'
-import { useAnalysisHistory } from './hooks/useAnalysisHistory'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
 import { useResumeFileCheck } from './hooks/useResumeFileCheck'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
@@ -15,15 +14,12 @@ import { SentenceWorkspace } from './features/analysis/SentenceWorkspace'
 import { SENTENCE_WORKSPACE_PATH } from './features/analysis/sentenceWorkspaceTransfer'
 import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { InterviewQuestionsDialog } from './features/analysis/InterviewQuestionsDialog'
-import { AnalysisHistoryView } from './features/analysis/AnalysisHistoryView'
 import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
 import { AgentInboxView } from './features/agent-inbox/AgentInboxView'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
 import { ApiContractError, analyzeResume, previewSentence } from './services/api'
 import {
   buildResultMarkdown,
-  buildAnalysisHistoryMarkdown,
-  analysisHistoryExportFileName,
   getAnalysisReadiness,
   todayStamp,
   type AnalysisInputStep,
@@ -106,7 +102,6 @@ function AuthenticatedApp() {
   const sentenceLoad = useRef<Promise<SentenceEdit[]> | null>(null)
   const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useJdFetch()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview, resetResult: resetInterviewResult } = useInterviewPreview()
-  const { histories, selectedHistory, isLoading: isHistoryLoading, error: historyError, load: loadHistories, select: selectHistory, remove: removeHistory } = useAnalysisHistory()
   const { reset: resetAnalysisProgress, start: startAnalysisProgress, state: analysisProgress, updateTask: updateAnalysisTask } = useAnalysisProgress()
   const analysisRunStarted = useRef(false)
 
@@ -149,7 +144,6 @@ function AuthenticatedApp() {
     setInterviewDialogOpen(false)
     setCurrentView(nextView)
     syncViewPath(nextView)
-    if (nextView === 'history') void loadHistories()
   }
 
   const handleResetInput = () => {
@@ -173,21 +167,6 @@ function AuthenticatedApp() {
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = `jdsnack-분석결과-${todayStamp()}.md`
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
-  }
-
-  const handleExportHistory = () => {
-    if (!selectedHistory) return
-    const markdown = buildAnalysisHistoryMarkdown(selectedHistory)
-    if (!markdown) return
-    const blob = new Blob([markdown], { type: 'text/markdown' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = analysisHistoryExportFileName(selectedHistory)
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
@@ -428,24 +407,13 @@ function AuthenticatedApp() {
         <AiUsageDashboard onGoHome={() => navigate('home')} />
       ) : currentView === 'inbox' ? (
         <AgentInboxView onUsePosting={handleUseAgentPosting} />
-      ) : currentView === 'interview' ? (
+      ) : (
         interviewPreview?.questions.length && analysisResult?.resumeText
           ? <InterviewWorkspace preview={interviewPreview} initialIndex={practiceStart}
             jobTitle={analysisLabels.jobTitle === '채용 공고' ? jobTitle.trim() : analysisLabels.jobTitle}
             resumeText={analysisResult.resumeText} jdText={analysisJdText} duties={interviewDuties} />
           : <InterviewPreparation jobTitle={jobTitle} setJobTitle={setJobTitle} analysisContext={interviewAnalysisContext}
             onGenerate={handleInterviewSubmit} result={interviewResult} />
-      ) : (
-        <AnalysisHistoryView
-          histories={histories}
-          selectedHistory={selectedHistory}
-          isLoading={isHistoryLoading}
-          error={historyError}
-          onLoad={loadHistories}
-          onSelect={selectHistory}
-          onDelete={removeHistory}
-          onExport={handleExportHistory}
-        />
       )}
     </AppShell>
   )

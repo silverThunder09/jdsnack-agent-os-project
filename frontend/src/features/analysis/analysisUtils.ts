@@ -1,4 +1,4 @@
-import type { AnalysisHistoryDetail, JdInputType, JdSourceSite, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
+import type { JdInputType, JdSourceSite, MatchPreviewResult, ResumeInputMode, SentencePreviewResult } from '../../types/diagnosis'
 import { validateJdText } from '../../hooks/useJdFetch'
 import { jdSectionContent } from './jdSectionContent'
 
@@ -108,45 +108,6 @@ export function buildResultMarkdown(
     ))
   }
   return sections.join('\n')
-}
-
-export function buildAnalysisHistoryMarkdown(history: AnalysisHistoryDetail): string {
-  if (history.status !== 'SUCCEEDED') return ''
-  const diagnosis = history.result?.diagnosis
-  const match = history.result?.match
-  if (!diagnosis && !match) return ''
-
-  const sections = ['# JDSnack 분석 결과', '', `- 이력 ID: ${history.id}`, `- 생성일: ${history.createdAt}`, '']
-  if (diagnosis) {
-    sections.push(
-      `## 이력서 진단 점수: ${diagnosis.score}점`, '',
-      '### 요약', diagnosis.summary, '',
-      '### 강점', markdownList(diagnosis.strengths), '',
-      '### 개선 제안', markdownList(diagnosis.improvements), '',
-    )
-  }
-  if (match) {
-    sections.push(
-      `## JD 적합도 점수: ${match.matchingScore}점`, '',
-      '### 요약', match.summary, '',
-      ...jdSectionsMarkdown(match),
-      '### 강점', markdownList(match.strengths), '',
-      '### Gap', markdownList(match.gaps), '',
-      '### 제안', markdownList(match.suggestions), '',
-      '### 매칭 키워드', markdownList(match.matchedKeywords), '',
-      '### 부분 매칭 키워드', markdownList(match.partialKeywords), '',
-      '### 누락 키워드', markdownList(match.missingKeywords), '',
-    )
-  }
-  return sections.join('\n')
-}
-
-export function analysisHistoryExportFileName(history: AnalysisHistoryDetail): string {
-  const createdAt = new Date(history.createdAt)
-  const dateStamp = Number.isNaN(createdAt.getTime())
-    ? todayStamp()
-    : `${createdAt.getFullYear()}${String(createdAt.getMonth() + 1).padStart(2, '0')}${String(createdAt.getDate()).padStart(2, '0')}`
-  return `jdsnack-분석결과-${history.id}-${dateStamp}.md`
 }
 
 export function todayStamp(): string {

@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import type { AnalysisHistoryDetail, MatchExperience, MatchPreviewResult } from '../../types/diagnosis'
+import type { MatchExperience, MatchPreviewResult } from '../../types/diagnosis'
 import { JdSectionDetails } from './JdSectionDetails'
-import { buildAnalysisHistoryMarkdown, buildResultMarkdown } from './analysisUtils'
+import { buildResultMarkdown } from './analysisUtils'
 
 afterEach(cleanup)
 
@@ -43,16 +43,8 @@ it.each<MatchExperience>([
     '주요업무', '자격요건(필수)', '우대사항', '기술 스택', '일치', '비슷함', '없음',
   ])
 
-  const history: AnalysisHistoryDetail = {
-    id: 'history-t3', status: 'SUCCEEDED', createdAt: '2026-12-09T00:00:00Z',
-    input: {
-      jdInputType: 'TEXT', jdText: '공고', resumeText: '', sourceUrl: null, sourceSite: null, fetchMode: null,
-    },
-    result: { diagnosis: null, match: result }, failure: null, feedback: null,
-  }
-  for (const markdown of [buildResultMarkdown(result, undefined), buildAnalysisHistoryMarkdown(history)]) {
-    expect(markdown).toContain(`${experienceText}\n\n### 주요업무`)
-    expect(markdown).toContain('### 자격요건(필수)\n- Java 경험 (충족)\n  > Java로 API를 개발했습니다.')
-    expect(markdown).toContain('### 기술 스택\n\n#### 일치\n- Java\n\n#### 비슷함\n- JPA ↔ MyBatis\n\n#### 없음\n- Kafka')
-  }
+  const markdown = buildResultMarkdown(result, undefined)
+  expect(markdown).toContain(`${experienceText}\n\n### 주요업무`)
+  expect(markdown).toContain('### 자격요건(필수)\n- Java 경험 (충족)\n  > Java로 API를 개발했습니다.')
+  expect(markdown).toContain('### 기술 스택\n\n#### 일치\n- Java\n\n#### 비슷함\n- JPA ↔ MyBatis\n\n#### 없음\n- Kafka')
 })
