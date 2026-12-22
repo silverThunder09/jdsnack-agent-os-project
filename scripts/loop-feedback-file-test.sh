@@ -26,6 +26,21 @@ issue="$(jq -c '.issues[0]' "$FAKE_GH_STATE")"
 [ "$(jq -r '.labels | length' <<<"$issue")" = 0 ] || fail 'first issue must not carry needs-human'
 jq -r '.body' <<<"$issue" | grep -q 'parser misses the inline heading' || fail 'issue must carry the review findings'
 jq -r '.body' <<<"$issue" | grep -q '자동 수정 시도: 1/3' || fail 'issue must count the attempt'
+jq -r '.body' <<<"$issue" | grep -Fq '(`codex/current-T1`)의 자동 리뷰가 `NEEDS_HUMAN` 3/5로' || fail 'a report without a backend line must not name a reviewer'
+
+# 1b. The issue names the reviewer that ran, from the report's backend line
+# (PowerShell writes the report with a BOM and CRLF line ends).
+printf '\xef\xbb\xbf# Review Result\r\n\r\n- reviewer backend: claude\r\n- decision: REQUEST_CHANGES\r\n' > "$TEST_ROOT/review-claude.md"
+set_state "{$pulls,\"issues\":[]}"
+bash "$ROOT_DIR/scripts/loop-feedback.sh" file --pr 400 --report "$TEST_ROOT/review-claude.md" \
+  --decision REQUEST_CHANGES --score 3 --run-url https://example.test/run/1 >/dev/null
+jq -r '.issues[0].body' "$FAKE_GH_STATE" | grep -Fq '의 Claude 리뷰가 `REQUEST_CHANGES` 3/5로' || fail 'a Claude review must be named Claude'
+sed -i 's/backend: claude/backend: codex/' "$TEST_ROOT/review-claude.md"
+set_state "{$pulls,\"issues\":[]}"
+bash "$ROOT_DIR/scripts/loop-feedback.sh" file --pr 400 --report "$TEST_ROOT/review-claude.md" \
+  --decision REQUEST_CHANGES --score 3 --run-url https://example.test/run/1 >/dev/null
+jq -r '.issues[0].body' "$FAKE_GH_STATE" | grep -Fq '의 Codex 리뷰가' || fail 'a Codex fallback review must be named Codex'
+set_state "{$pulls,\"issues\":[$(jq -c '.issues[0]' <<<"{\"issues\":[$issue]}")]}"
 
 # 2. A rejection while the issue is still open adds a comment instead of a duplicate.
 out="$(file_issue 400)"

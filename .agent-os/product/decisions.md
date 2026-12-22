@@ -325,3 +325,9 @@
 - 결정: `loop-dispatcher.sh`를 `loop-queue.sh`로 바꾸고 개발자 PC의 `loop-run.mjs`가 120초마다·항목 종료 직후 실행합니다. PC가 만든 항목을 믿도록 표식 신뢰 작성자를 `github-actions[bot]`과 저장소 소유자로 넓히고, 엔진 상태는 실행마다 임시 파일에 둡니다. `autonomous-loop.yml`과 bash 워커·실행기·게시기, `-Runner bash`를 지웁니다.
 - 상태: `accepted` (2026-12-21 Issue #631)
 - 상세: [adr-050-loop-queue-on-pc](../adr/adr-050-loop-queue-on-pc.md)
+
+## ADR-051 루프 Codex를 Windows MXC 샌드박스로 실행
+
+- 결정: Windows 루프 Codex는 `--config windows.sandbox="mxc"`로 실행해 unelevated 샌드박스의 node 자식 프로세스 `spawn EPERM`(Playwright 실행 불가)을 없앱니다. `JDSNACK_CODEX_WINDOWS_SANDBOX`로 바꾸고 빈 값이면 `config.toml`을 따릅니다. 반려 이슈는 실제 리뷰어 이름을 적습니다.
+- 상태: `accepted` (2026-12-22)
+- 상세: [adr-051-loop-codex-mxc-sandbox](../adr/adr-051-loop-codex-mxc-sandbox.md)
