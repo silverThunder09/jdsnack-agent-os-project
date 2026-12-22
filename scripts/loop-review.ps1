@@ -2545,7 +2545,9 @@ try {
         $pr = Get-ReuseTargetPullRequest
         $update = Get-CleanBaseUpdate -UpdatedBase $BaseSha -UpdatedHead $HeadSha
         if ($update.Conflict) {
-            return [pscustomobject]@{ Conflict = $true; Message = "Main update has merge conflicts for PR #$PullRequestNumber at head $HeadSha." }
+            # The head already exists, so someone resolved the conflict by hand. The resolution is new
+            # code the previous review never saw: review it in full instead of stopping (ADR-053).
+            throw "Main update had merge conflicts resolved at head $HeadSha; running a full review."
         }
 
         $currentPatchId = Get-StablePatchId -DiffBase $BaseSha -DiffHead $HeadSha -TempDirectory $tempDirectory
