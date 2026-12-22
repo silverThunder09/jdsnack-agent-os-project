@@ -6,4 +6,4 @@
 - [ ] AC-04 기존 분석·첨삭·면접의 원문과 결과 무저장 및 사용 한도 검증이 통과합니다. 기존 테이블·데이터와 migration을 유지하며 JD 수집, AI 비용 패키지 및 migration 경로의 diff가 비어 있습니다.
 - [ ] AC-05 백엔드 테스트·build, 프론트 lint·테스트·build, Compose 재빌드·health·smoke 및 Playwright E2E가 통과합니다. 현재 API/UI 정본·아키텍처 맵과 추적성 검증 기록이 구현 결과와 일치합니다.
 
-T1에서 AC-01·AC-02를 구현했고 Vitest 검증을 통과했습니다. 기존 CI의 fixture Playwright는 49개 통과·8개 실패였습니다. 수정한 시나리오의 브라우저 재검증과 Compose·health·smoke 결과가 확인될 때까지 AC-01·AC-02·AC-05를 열어 둡니다. 검증 이력은 [추적성](traceability.md)에 기록합니다.
+T1의 리뷰 대상 `70643c0`에서 Vitest·lint·build와 Compose smoke·컨테이너 health는 통과했습니다. Fixture Playwright는 55개 통과·2개 실패였으며, #634에서 두 시나리오를 수정했습니다. 수리 변경의 브라우저 결과가 확인될 때까지 AC-01·AC-02를 열어 둡니다. AC-05는 T1 티켓 검증 및 T2의 최종 통합 검증이 필요합니다. 검증 이력은 [추적성](traceability.md)에 기록합니다.

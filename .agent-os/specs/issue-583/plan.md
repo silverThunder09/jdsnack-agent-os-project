@@ -7,7 +7,7 @@
 ### T1. 로그인 사용자의 기록 메뉴·화면·호출 제거
 
 - 상태: `in-progress`
-- 결과: 기록 메뉴·화면·훅·API 클라이언트·전용 타입·스타일 제거를 구현했습니다. CI의 fixture Playwright 실패 8건을 식별해 테스트가 현재 UI의 요소를 정확히 선택하도록 수정했습니다. 수정 후 브라우저 실행은 프로세스 생성 권한 오류로 막혔고 Compose·health·smoke 확인도 남아 있어 AC-05의 검증을 기다립니다.
+- 결과: 기록 메뉴·화면·훅·API 클라이언트·전용 타입·스타일을 제거했습니다. 리뷰 대상 `70643c0`의 CI는 Compose smoke·컨테이너 health를 통과했고 fixture Playwright는 55개 통과·2개 실패였습니다. #634에서 현재 결과 제목을 확인하고 브라우저의 팝업 종료 이벤트를 기다리도록 두 테스트를 수정했습니다. 수리 후 로컬 Playwright는 프로세스 생성 권한 오류로 실행이 막혀 TC-05의 티켓별 브라우저 검증을 기다립니다.
 - 의존성은 없습니다.
 - paths: [frontend/src/App.tsx, frontend/src/App.test.tsx, frontend/src/App.css, frontend/src/components/AppShell.tsx, frontend/src/components/AppShell.test.tsx, frontend/src/hooks/useAnalysisHistory.ts, frontend/src/features/analysis/AnalysisHistoryView.tsx, frontend/src/features/analysis/AnalysisHistoryView.test.tsx, frontend/src/features/analysis/analysisUtils.ts, frontend/src/features/analysis/analysisUtils.test.ts, frontend/src/features/analysis/JdSectionDetails.test.tsx, frontend/src/features/admin/AdminAiUsage.test.tsx, frontend/src/services/api.ts, frontend/src/services/api.test.ts, frontend/src/types/diagnosis.ts, frontend/e2e/home-and-shell.spec.ts, frontend/e2e/admin-ai-usage.spec.ts, frontend/e2e/upload-and-jd-preview.spec.ts, docs/architecture/analysis-ui-spec.md, docs/architecture/agent-inbox-ui-spec.md, .agent-os/specs/issue-583/acceptance-criteria.md, .agent-os/specs/issue-583/plan.md, .agent-os/specs/issue-583/traceability.md]
 - 메뉴, 기록 전용 화면·상태·서비스 함수·타입·내보내기·CSS를 제거하고 관련 테스트와 UI 정본을 정합화합니다. 기존 현재 결과의 Markdown·인쇄 시나리오와 로그인·권한 테스트를 보존합니다.

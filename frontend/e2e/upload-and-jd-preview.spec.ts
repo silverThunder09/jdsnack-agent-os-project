@@ -11,6 +11,7 @@ const imageOnlyPdf = path.resolve(currentDir, 'fixtures/resume-image-only.pdf')
 const shortDocx = path.resolve(currentDir, 'fixtures/resume-short.docx')
 const shortResumeWarning = '파일에서 텍스트를 충분히 읽지 못했습니다. 텍스트가 포함된 파일로 바꾸거나 이력서 내용을 직접 붙여넣어 주세요.'
 const analysisQuality = { score: 96, evaluatorVersion: 'quality-v1', metrics: [] }
+const matchSummary = 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.'
 const qualityText = /AI (분석 품질|품질 평가)|quality-v1|96점|96\/100/
 const jdText =
   'Spring Boot 기반 REST API 개발과 운영 경험, 테스트 자동화, 배포 경험을 요구하며 협업과 문서화 역량을 중요하게 봅니다.'
@@ -97,7 +98,7 @@ async function mockFixtureFlow(
             ? { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: '공고 분석 요청 시간이 초과됐어요.' } }
             : { result: {
             matchingScore: 76,
-            summary: 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.',
+            summary: matchSummary,
             strengths: ['Spring Boot 관련 표현이 JD와 겹칩니다.'],
             gaps: ['배포 관련 경험 또는 성과 근거가 이력서에서 약하게 보입니다.'],
             suggestions: ['배포 경험이 있다면 프로젝트 맥락, 사용 기술, 결과를 함께 적어 보세요.'],
@@ -660,9 +661,14 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
   await expect(result.getByRole('heading', { name: '분석을 완료하지 못했습니다' })).toBeVisible()
   const popup = await openSentenceWindow(page)
   await expect(popup.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
-  const closed = popup.waitForEvent('close')
-  await popup.getByRole('button', { name: '창 닫기' }).click()
-  await closed
+  await Promise.all([
+    popup.waitForEvent('close'),
+    popup.getByRole('button', { name: '창 닫기' }).click({ noWaitAfter: true }).catch((error: unknown) => {
+      // 창 닫기가 클릭 응답보다 먼저 도착할 수 있습니다.
+      if (!popup.isClosed() || !(error instanceof Error)
+        || !error.message.includes('Target page, context or browser has been closed')) throw error
+    }),
+  ])
   await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
   const sentence = result.getByRole('region', { name: '문장 첨삭' })
   const downloadEvent = page.waitForEvent('download')
@@ -1190,7 +1196,8 @@ test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스�
   await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   const stepper = page.getByRole('navigation', { name: '분석 단계' })
-  await expect(page.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeVisible()
+  const result = page.getByRole('region', { name: '분석 결과' })
+  await expect(result.getByRole('heading', { name: matchSummary, exact: true, level: 1 })).toBeVisible()
   await expect(stepper).toHaveCount(0)
   await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
   expect(analysisRequests).toEqual([{ jdText, resumeText }])
@@ -1202,7 +1209,7 @@ test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스�
     'jdsnack.analysis-input': JSON.stringify({ options: { jdMatch: false, ats: false, keyword: false, sentence: false } }),
   })
   expect(storage.session).toEqual({})
-  await page.getByRole('region', { name: '분석 결과' }).getByRole('button', { name: '새 분석' }).click()
+  await result.getByRole('button', { name: '새 분석' }).click()
   await expect(stepper.locator('[aria-current="step"]')).toContainText('공고')
   await next(page)
   await expect(page.getByLabel('이력서 내용')).toHaveValue('')
