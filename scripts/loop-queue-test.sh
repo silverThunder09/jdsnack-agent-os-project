@@ -196,6 +196,9 @@ set_state "{\"issues\":[],\"branches\":[\"codex/current-T1\"],\"pulls\":[$merged
 jq -e 'select(.status=="needs_human") | .reason == "ticket_acceptance_incomplete"
   and .unchecked == ["AC-06"] and .pull == 400' < <(grep '^{' "$TEST_ROOT/out") >/dev/null || fail 'missing unmet criterion'
 grep -Fq 'PR #400' "$GITHUB_STEP_SUMMARY" || fail 'needs-human must cite the merged ticket'
+grep -Fq -- '- Merged ticket: `current T1` (PR #400)' "$GITHUB_STEP_SUMMARY" || fail 'needs-human summary must quote the ticket literally'
+grep -Fq -- '- Reason: `ticket_acceptance_incomplete`' "$GITHUB_STEP_SUMMARY" || fail 'needs-human summary must quote the reason literally'
+! grep -q 'command not found' "$TEST_ROOT/err" || fail 'summary text must not run as a command'
 [ "$(jq '.issues | length' "$FAKE_GH_STATE")" = 0 ] || fail 'unverified ticket was queued'
 
 make_repo active
