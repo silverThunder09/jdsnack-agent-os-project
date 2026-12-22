@@ -16,7 +16,7 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 | Codex 문서 계획 | Spec·계약·운영 문서 설계, 자동 Spec 승격 | `workers.codex.documentation-planning` |
 | Codex 구현 | 기능 구현, 관련 테스트, 커밋, push | `workers.codex.implementation` |
 | Codex 테스트 | 테스트 코드 작성, 실패 결과 분석 | `workers.codex.test-authoring-and-analysis` |
-| Codex PR 리뷰 | 기본 PR reviewer 또는 Claude 리뷰의 읽기 전용 대체 reviewer | `workers.codex.review-fallback` |
+| Codex PR 리뷰 | Claude 리뷰의 읽기 전용 대체 reviewer | `workers.codex.review-fallback` |
 | Claude 리뷰 | 독립 리뷰, 변경 범위·품질 판정 | `workers.claude.review` |
 | Claude 구현 폴백 | Codex outage 시 구현·테스트 대행 | `workers.claude.implementation-fallback` |
 

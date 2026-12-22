@@ -56,7 +56,7 @@ flowchart LR
 - `check-ai-readiness.py`의 제외 경로는 의존성·빌드 산출물·archive이며, 실제 문서 링크는 모두 검사합니다.
 - [대표 eval](../evals/context-tasks.json)은 읽기 전용 계획 평가입니다. 구현 정확도·재작업률은 별도 PR/이슈 telemetry 없이는 측정하지 않습니다.
 - 성공한 eval 전체 실행은 `evals/results/latest.json`으로 게시되며, 정책의 `eval_pass_rate_threshold` 미달 시 readiness gate가 실패합니다.
-- API key는 사용하지 않습니다. 형님 로컬 Codex 로그인 세션에서 실행하며, 결과 JSON은 `evals/results/`에만 저장됩니다.
+- API key는 사용하지 않습니다. 개발자 로컬 Codex 로그인 세션에서 실행하며, 결과 JSON은 `evals/results/`에만 저장됩니다.
 
 ## Dependencies
 

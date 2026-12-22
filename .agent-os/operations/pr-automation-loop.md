@@ -22,8 +22,8 @@ JDSnack 기능 구현 해줘.
 세부 규칙은 저장소 문서를 기준으로 따릅니다.
 
 - Codex 담당: Spec 문서 계획, 구현, 테스트, 커밋, origin push.
-- Claude 담당: 명시적으로 선택된 리뷰 backend 또는 사용자 승인 폴백. trusted approval job이 검증 완료 뒤 리뷰한 커밋을 Squash 머지합니다.
-- 모델 정책은 [Worker 모델 배정](worker-backends.md), `scripts/review-policy.json`의 기본 리뷰어, 루트 [backends.json](../../backends.json)을 따릅니다. 현재 기본 PR reviewer는 Codex이며 Claude를 기본으로 설정한 경우 실행 불가·구조화 결과 오류 시 Codex read-only 리뷰로 전환합니다. 빌드·lint·test·E2E 명령 실행 자체에는 모델을 지정하지 않습니다.
+- Claude 담당: 기본 PR 리뷰, 게시 전 자체 리뷰, Codex 한도·인증 오류 시 자동 폴백 구현. trusted approval job이 검증 완료 뒤 리뷰한 커밋을 Squash 머지합니다.
+- 모델 정책은 [Worker 모델 배정](worker-backends.md), `scripts/review-policy.json`의 기본 리뷰어, 루트 [backends.json](../../backends.json)을 따릅니다. 현재 기본 PR reviewer는 Claude이며 실행 불가·구조화 결과 오류 시 Codex read-only 리뷰로 전환합니다. 빌드·lint·test·E2E 명령 실행 자체에는 모델을 지정하지 않습니다.
 - 구현 대상은 `index.yml`의 `active_specs`에서 배정받은 티켓 하나입니다. loop-queue는 각 Spec의 `plan.md`에서 준비 티켓을 선택하며, 계획서가 누락되면 `needs-human`을 반환합니다.
 - 티켓 브랜치는 `codex/<active-spec-slug>-<ticket-id>`로 만들고, 티켓별 구현·테스트·PR·리뷰·머지를 독립적으로 수행합니다.
 - **티켓 전진(원자적)**: 티켓 PR에는 코드뿐 아니라 `plan.md`의 티켓 상태와 관련 traceability·테스트 결과 갱신을 포함합니다. 머지 후 active Spec은 유지한 채 다음 준비 티켓을 claim합니다.
@@ -36,7 +36,7 @@ JDSnack 기능 구현 해줘.
 - 리뷰 결과는 [review-routing.md](review-routing.md)의 고정 위험도 산식과 Security·Performance·Test Coverage·Architecture 라벨을 사용합니다. PASS는 요약·점수·위험도·head SHA를 PR 코멘트로 공개하고 라벨을 붙입니다. `dryRun=false`이며 모든 위험도에서 PASS 4점 이상과 현재 필수 게이트 통과 시 동일하게 자동 머지를 허용합니다. GitHub branch protection에 실제 설정된 승인과 check-provider 조건은 그대로 존중합니다.
 - Windows self-hosted runner에서는 Git Bash의 `C:\...` 임시 스크립트 경로 변환 문제가 생길 수 있으므로 review step은 Windows PowerShell로 실행하고, Claude 절차 파일과 fallback script는 trusted base의 `$GITHUB_WORKSPACE`에서 해석합니다. PR head는 파일로 checkout하지 않고 검증된 base/head SHA의 diff만 evidence로 전달합니다. PR Review는 runner에 로그인된 `gh` 계정을 사용하며, workflow가 `gh api user`와 `github.repository_owner` 일치를 먼저 확인합니다. Actions 기본 `github.token`을 `GH_TOKEN`으로 주입하지 않습니다.
 - Windows self-hosted runner의 리뷰 반려 게시 job은 PowerShell에서 `jq.exe`를 찾아 `GITHUB_PATH`에 추가한 뒤 공백이 없는 8.3 절대 경로 `C:\PROGRA~1\Git\bin\bash.exe`로 Git Bash를 명시적으로 실행합니다. Git Bash가 runner의 Chocolatey 경로를 자동 상속하지 않을 수 있기 때문입니다. `.gitattributes`의 `*.sh text eol=lf`를 적용합니다.
-- 자율 루프의 Codex 실행은 Actions 러너가 아니라 형 PC의 [루프 워커](loop-worker.md)가 형 계정 로그인으로 수행합니다. 설치 스크립트가 `-CodexPath`, `JDSNACK_CODEX_BIN`, Windows `PATH`, `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` 순으로 `codex.exe`를 찾아 WSL 경로로 저장합니다.
+- 자율 루프의 Codex 실행은 Actions 러너가 아니라 개발자 PC의 [루프 워커](loop-worker.md)가 개발자 계정 로그인으로 수행합니다. 설치 스크립트가 `-CodexPath`, `JDSNACK_CODEX_BIN`, Windows `PATH`, `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe` 순으로 `codex.exe`를 찾아 WSL 경로로 저장합니다.
 - 워커는 항목마다 `%LOCALAPPDATA%\jdsnack-loop\worktrees\item-<번호>` 아래에 독립 Git 복제본을 만듭니다. 정상 종료나 변경이 없는 실패에서는 삭제하고, 변경 파일 또는 새 커밋이 있는 실패 작업은 보존해 상태 댓글에 경로를 남깁니다. Windows Codex에는 Windows 형식의 `--cd` 경로를 전달하고, `GH_TOKEN`·`GITHUB_TOKEN`은 Codex 실행 환경에서 제거합니다.
 - 반려·CI 실패 감지는 [loop-feedback.sh](../../scripts/loop-feedback.sh)가 합니다. 리뷰 반려는 리뷰 workflow가 `file` 모드로 바로 남기고, 필수 CI 실패와 일시적 실패 재실행은 [루프 워커](loop-worker.md)가 5분마다 부르는 `scan` 모드가 처리합니다([루프 피드백](loop-feedback.md), ADR-047). Codex는 runner 서비스 안에서 하위 프로세스를 띄우지 못하므로(Windows 0xc0000142) 어느 쪽도 Codex를 실행하지 않습니다.
 - PR CI는 `.github/workflows/pr-ci-router.yml`이 변경 경로를 먼저 분류한 뒤 필요한 Backend/Frontend/Container/Docs/Workflow job만 조건부 실행합니다. backend/frontend 코드도 각 테스트와 함께 컨테이너 빌드·health·Compose smoke를 실행하며, Dockerfile·Compose·smoke 변경도 같은 runtime 검증을 선택합니다. 기존 개별 workflow는 `main` push와 수동 실행을 담당하며, PR에서는 Router가 기존 job 이름을 유지해 required check를 제공합니다.
