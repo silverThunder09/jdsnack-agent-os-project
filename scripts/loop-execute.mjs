@@ -499,7 +499,14 @@ export class Executor {
       const cache = /\.exe$/i.test(codex) ? checked('wslpath', ['-w', env.GRADLE_USER_HOME]) : env.GRADLE_USER_HOME;
       args.push('--add-dir', cache);
     }
-    args.push('--cd', cwd, '--sandbox', 'workspace-write', '--model', config.model, '--config', `model_reasoning_effort="${config.effort}"`, prompt);
+    args.push('--cd', cwd, '--sandbox', 'workspace-write', '--model', config.model, '--config', `model_reasoning_effort="${config.effort}"`);
+    // Windows Codex: the legacy "unelevated" sandbox makes every child process of node fail with
+    // spawn EPERM (Playwright browsers and workers, vite, esbuild). MXC lets them start, so the loop
+    // asks for it per run instead of relying on the developer's config.toml. Empty value = config.toml.
+    const windowsSandbox = env.JDSNACK_CODEX_WINDOWS_SANDBOX ?? 'mxc';
+    if (windowsSandbox && !/^[a-z]+$/.test(windowsSandbox)) stop('codex_windows_sandbox_invalid');
+    if (/\.exe$/i.test(codex) && windowsSandbox) args.push('--config', `windows.sandbox="${windowsSandbox}"`);
+    args.push(prompt);
     let transport = env.JDSNACK_CODEX_TRANSPORT || (/\.exe$/i.test(codex) ? 'app-server' : 'exec');
     if (!['exec', 'app-server'].includes(transport)) { warn(`unknown JDSNACK_CODEX_TRANSPORT=${transport}; using exec\n`); transport = 'exec'; }
     let result;

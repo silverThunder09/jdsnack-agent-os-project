@@ -604,6 +604,12 @@ if [[ ! "$branch" =~ ^codex/[A-Za-z0-9._/-]+$ ]]; then
   exit 0
 fi
 title="리뷰 반려: $branch"
+# Name the reviewer that actually ran (the report's "reviewer backend" line), not a fixed one.
+case "$(sed -n 's/^- reviewer backend: //p' "$REPORT" | head -n 1 | tr -d '\r')" in
+  claude) reviewer="Claude 리뷰" ;;
+  codex) reviewer="Codex 리뷰" ;;
+  *) reviewer="자동 리뷰" ;;
+esac
 
 matching="$(loop_gh api "repos/$(loop_repo)/issues?state=all&per_page=100" --paginate \
   --jq '.[] | select(.pull_request == null) | {number, title, state}' |
@@ -613,7 +619,7 @@ closed_count="$("$JQ_BIN" -r 'map(select(.state == "closed")) | length' <<< "$ma
 attempt=$((closed_count + 1))
 
 body="$(cat <<BODY
-PR #$PR_NUMBER(\`$branch\`)의 Codex 리뷰가 \`$DECISION\` $SCORE/5로 끝났습니다. 같은 브랜치에서 아래 지적을 고쳐 주세요.
+PR #$PR_NUMBER(\`$branch\`)의 $reviewer가 \`$DECISION\` $SCORE/5로 끝났습니다. 같은 브랜치에서 아래 지적을 고쳐 주세요.
 
 - 자동 수정 시도: $attempt/$MAX_REPAIRS
 - 리뷰 실행: ${RUN_URL:-없음}
