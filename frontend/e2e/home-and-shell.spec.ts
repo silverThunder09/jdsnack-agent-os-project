@@ -257,7 +257,7 @@ test('TC-01·02 공통 포인트 색이 입력·결과, 선택 상태와 포커�
   await main.getByRole('button', { name: '분석 시작하기', exact: true }).click()
   const result = nav.getByRole('button', { name: '분석 결과' })
   await expect(main.getByText('공고와 경험을 비교한 결과입니다.')).toBeVisible()
-  await expect(main.locator('.preview-panel').first()).toHaveCSS('border-radius', '12px')
+  await expect(main.getByRole('region', { name: '한눈에 보기' })).toHaveCSS('border-radius', '12px')
   await expect(result).toHaveAttribute('aria-current', 'page')
   await expect(result).toHaveCSS('color', 'rgb(35, 74, 97)')
   await expectViewportFit(page)
