@@ -37,4 +37,5 @@
   - `npm run test:e2e -- --reporter=dot`에서 테스트 57개를 시작했습니다. Windows 클립보드의 줄바꿈 차이로 문장 첨삭 패널 시나리오 3개가 실패했고, 전체 실행은 결과 집계가 나오지 않아 중단했습니다. 동일 3개를 `npm run test:e2e -- --grep '문장 수와 관계없이 패널을 고정한다' --workers=1 --global-timeout=120000 --reporter=json`으로 재실행해 같은 3개 비교 실패와 Playwright 정리 단계 시간 초과를 확인했습니다.
   - `python scripts/check-ai-readiness.py`와 `git diff --check`가 통과했습니다. 프론트 소스, 백엔드 JD·AI 비용 패키지 및 Flyway migration 경로는 기준 커밋과 동일합니다.
   - fixture 모드의 `docker compose -f compose.local.yaml up -d --build`와 `docker compose -f compose.local.yaml ps`는 Docker Desktop Linux 엔진 연결 실패로 종료 코드 1을 반환했습니다. Docker Desktop 시작도 프로세스 종료로 실패했습니다. 백엔드와 프론트 프록시 health 요청은 시간 초과되었고 `bash scripts/smoke-test.sh`는 Git Bash 시작 중 권한 오류로 차단되었습니다.
-  - 게시 상태는 `needs-human`입니다. T2의 API 폐기와 함께 기존 410 smoke 검증을 404로 바꿔야 합니다. 현재 `scripts/pr-contract-test.sh`는 `scripts/smoke-test.sh`를 테스트 하네스 예외에 속하지 않는 운영 파일로 분류하므로 두 변경을 포함한 PR을 차단합니다.
+  - 게시 전 검사 1회차 로그에서는 로컬 PR 계약이 경고와 함께 통과했습니다. 문서 하네스는 `loop-execute-publish-test.sh`의 새 커밋 부재 검사에서 기대한 종료 코드 20 대신 127을 받아 실패했습니다. 그 전에 `backends-contract-test.sh`에서 워커의 `rg`를 찾지 못했습니다.
+  - 워커 설치기는 Linux Node의 절대 경로로 실행기를 시작하지만 게시 회귀 테스트는 PATH에서 `node`를 찾습니다. 현재 세션은 WSL 실행이 거부되어 워커의 Node PATH와 회귀 테스트 통과를 확인하지 못했습니다. 워커 환경에서 두 명령을 확인한 뒤 게시 전 검사를 다시 실행해야 합니다. AC-05는 통합 검증 결과가 나올 때까지 미완료입니다.
