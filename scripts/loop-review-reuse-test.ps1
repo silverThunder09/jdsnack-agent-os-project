@@ -377,10 +377,12 @@ if ($Step -eq 'Review') {
     $oldTree = Invoke-FixtureGit rev-parse "${oldHead}^{tree}"
     $resolvedConflict = Invoke-FixtureGit commit-tree $oldTree -p $oldHead -p $conflictingBase -m 'resolved conflict'
     $fixture = New-Fixture $resolvedConflict $conflictingBase
-    Assert-Case 'TC-05 conflicting base merge' $false -Conflict
+    # ADR-053: a merge whose conflicts were resolved by hand is new code, so it gets a full model
+    # review (no reuse comment) instead of stopping for a person.
+    Assert-Case 'TC-05 resolved conflicting base merge' $false
     $fixture = New-Fixture $resolvedConflict $conflictingBase
     $fixture.runs = @()
-    Assert-Case 'TC-05 conflicting base merge with no previous review' $false -Conflict
+    Assert-Case 'TC-05 resolved conflicting base merge with no previous review' $false
 
     $unrelatedBase = Invoke-FixtureGit commit-tree $oldTree -m 'unrelated root'
     $unrelatedMerge = Invoke-FixtureGit commit-tree $oldTree -p $oldHead -p $unrelatedBase -m 'unrelated merge'

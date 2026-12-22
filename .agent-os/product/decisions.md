@@ -337,3 +337,9 @@
 - 결정: `backends.json`의 Claude 리뷰와 Claude 구현 폴백 모델을 `claude-opus-5-5`에서 `claude-opus-5-6`으로 바꿉니다. Codex 구현·수리·리뷰 폴백 모델은 그대로 둡니다.
 - 상태: `accepted` (2026-12-22)
 - 상세: [adr-052-claude-opus-5-6](../adr/adr-052-claude-opus-5-6.md)
+
+## ADR-053 충돌을 해결한 main 병합은 전체 리뷰로 넘김
+
+- 결정: 리뷰 재사용 단계가 이전 리뷰 head와 main 사이의 실제 충돌을 만나면 `needs-human`으로 멈추지 않고 재사용 없이 전체 모델 리뷰를 실행합니다. 충돌이 있는 병합 head는 이미 사람이 해결한 새 코드이기 때문입니다.
+- 상태: `accepted` (2026-12-22)
+- 상세: [adr-053-review-resolved-conflict-merge](../adr/adr-053-review-resolved-conflict-merge.md)
