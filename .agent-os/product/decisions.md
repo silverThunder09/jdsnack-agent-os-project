@@ -331,3 +331,9 @@
 - 결정: Windows 루프 Codex는 `--config windows.sandbox="mxc"`로 실행해 unelevated 샌드박스의 node 자식 프로세스 `spawn EPERM`(Playwright 실행 불가)을 없앱니다. `JDSNACK_CODEX_WINDOWS_SANDBOX`로 바꾸고 빈 값이면 `config.toml`을 따릅니다. 반려 이슈는 실제 리뷰어 이름을 적습니다.
 - 상태: `accepted` (2026-12-22)
 - 상세: [adr-051-loop-codex-mxc-sandbox](../adr/adr-051-loop-codex-mxc-sandbox.md)
+
+## ADR-052 Claude 리뷰·구현 폴백 모델을 Opus 5.6으로 올림
+
+- 결정: `backends.json`의 Claude 리뷰와 Claude 구현 폴백 모델을 `claude-opus-5-5`에서 `claude-opus-5-6`으로 바꿉니다. Codex 구현·수리·리뷰 폴백 모델은 그대로 둡니다.
+- 상태: `accepted` (2026-12-22)
+- 상세: [adr-052-claude-opus-5-6](../adr/adr-052-claude-opus-5-6.md)
