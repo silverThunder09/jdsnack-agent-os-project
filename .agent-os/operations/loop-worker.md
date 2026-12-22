@@ -1,44 +1,55 @@
-# 자율 루프 워커 (디스패처 + PC 상시 워커)
+# 자율 루프 워커 (PC loop-run: 작업 고르기 + 실행)
 
-자율 루프는 두 부분으로 나뉩니다. 설계 배경은 [#283](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/283)을 따릅니다.
+자율 루프의 작업 고르기와 실행은 개발자 PC 한 곳에서 돕니다. 설계 배경은 [#283](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/283)과 얇은 루프 7단계([ADR-050](../adr/adr-050-loop-queue-on-pc.md))를 따릅니다.
 
 | 부분 | 실행 위치 | 하는 일 |
 |---|---|---|
-| 디스패처 | Windows `jdsnack-windows-jeg` (`[self-hosted, jdsnack]`), Git Bash, 5분 제한 ([autonomous-loop.yml](../../.github/workflows/autonomous-loop.yml) → [loop-dispatcher.sh](../../scripts/loop-dispatcher.sh)) | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
-| 워커 | 형 PC, Windows 작업 스케줄러 → WSL ([loop-worker.sh](../../scripts/loop-worker.sh)) | 빈 슬롯마다 `loop:queued` 항목 하나를 가져가 형 계정의 `gh`·Codex 로그인으로 [autonomous-spec-loop.sh](../../scripts/autonomous-spec-loop.sh) `--decision-file`을 실행합니다. 기본 용량은 1슬롯입니다. |
+| 작업 고르기 | 개발자 PC의 loop-run이 `JDSNACK_LOOP_QUEUE_SECONDS`(기본 120초, 0이면 끔)마다, 그리고 항목이 끝난 직후 [loop-queue.sh](../../scripts/loop-queue.sh)를 실행 | 현재 저장소와 이슈 상태로 다음 작업을 정해 작업 항목으로 표시하고 끝납니다. Codex를 호출하지 않습니다. |
+| 워커 | 개발자 PC, Windows 작업 스케줄러 → WSL의 Linux Node.js ([loop-run.mjs](../../scripts/loop-run.mjs)) | 빈 슬롯마다 `loop:queued` 항목 하나를 가져가 개발자 계정의 `gh`·Codex 로그인으로 [loop-execute.mjs](../../scripts/loop-execute.mjs) `--decision-file`을 실행합니다. 슬롯은 따로 돌아 한 슬롯이 일하는 중에도 다른 슬롯이 새 항목을 집습니다. 기본 용량은 1슬롯입니다. |
 | 리뷰·머지 | 기존 Actions | 변경 없음 ([PR 자동화 루프](pr-automation-loop.md)) |
 
 ## 작업 항목
 
-- 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 디스패처가 만든 `[Loop] ...` 이슈를 씁니다.
-- 실행할 결정은 디스패처(`github-actions[bot]`)가 쓴 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
+- 작업 항목은 GitHub 이슈입니다. 버그(`dispatch_issue`)는 원래 이슈를, 티켓(`dispatch_codex`)과 Spec 승격(`promote_spec`)은 loop-queue가 만든 `[Loop] ...` 이슈를 씁니다.
+- 실행할 결정은 `<!-- jdsnack-loop-item:<base64 JSON> -->` 표식에만 있습니다. 표식은 저장소 소유자(PC의 loop-queue가 쓰는 `gh` 로그인)와 예전 Actions 디스패처(`github-actions[bot]`)가 쓴 것만 믿습니다. 워커는 다른 작성자의 표식을 무시하고 해당 항목을 `loop:failed`로 둡니다.
 - 상태 라벨: `loop:queued` → `loop:running` → `loop:done` / `loop:failed` / `loop:blocked`. 실패에는 `needs-human`도 붙습니다(한도 중단은 자동 재개라 붙지 않음).
-- 디스패처는 열린 `loop:queued`·`loop:running` 이슈를 번호 기준으로 합쳐 슬롯 정원을 적용합니다. 열린 `loop:blocked`는 신규 배정을 중단합니다. Actions 저장소 변수 `JDSNACK_LOOP_SLOTS`의 기본값은 1입니다.
+- loop-queue는 열린 `loop:queued`·`loop:running` 이슈를 번호 기준으로 합쳐 슬롯 정원을 적용합니다. 열린 `loop:blocked`는 신규 배정을 중단합니다. 정원은 loop-run의 `JDSNACK_LOOP_SLOTS`(설치 스크립트 `-Slots`, 기본 1)를 그대로 씁니다.
 
-## Windows 디스패처 운영 검증
+## loop-queue 운영 확인
 
-- 러너 서비스 계정에서 Python 3, `gh.exe`, `jq.exe`를 실행할 수 있도록 PATH를 구성합니다. jq는 기존 Chocolatey 경로도 탐색합니다. workflow는 PowerShell에서 실행 파일을 찾고 `GITHUB_ENV`에 경로를 전달한 뒤 명시적 Git Bash에서 버전, jq LF 출력, GNU date와 base64, Spec 큐 파싱을 먼저 검사합니다. 실패 시 summary의 `needs_human`과 실패 step을 확인하고 러너 환경을 복구합니다.
-- main checkout으로 큐를 판단하며 Actions 토큰으로 이슈를 기록합니다. `loop_jq`는 Windows에서 `-b`로 LF를 유지하고, `gh`와 jq에 전달하는 API 인자 및 Python의 JSON·제목은 MSYS 자동 경로 변환을 막습니다. Python의 실제 파일 경로만 `cygpath`로 변환하고 UTF-8로 실행합니다.
-- main 반영 후 정상 이벤트의 [Actions 실행 목록](https://github.com/silverThunder09/jdsnack-agent-os-project/actions/workflows/autonomous-loop.yml)에서 성공 run과 summary의 `Work item issue` 링크를 확인합니다. `gh api repos/silverThunder09/jdsnack-agent-os-project/actions/runs/<run-id>`와 같은 경로의 `/jobs` 응답에서 run 생성 시각과 job `started_at`, `completed_at`, `runner_name`, `conclusion`을 기록합니다. 원 이벤트 시각을 확인할 수 있으면 이벤트→job 시작, 그렇지 않으면 run 생성→job 시작을 대리 값으로 계산합니다. 실행 시간은 job 시작→종료입니다.
-- 리뷰·실제 URL E2E·피드백 감지기와 같은 러너를 공유합니다. 해당 job들의 시작·종료 시각과 겹치는 대기 구간을 확인해 유휴/경쟁 상태를 구별하고 [검증 기록](../specs/issue-582/traceability.md)에 run 및 이슈 링크와 수치를 남깁니다. 경쟁에 따른 지연이 관측되면 전용 경량 러너 인스턴스 및 별도 라벨을 검토합니다. 러너 등록 및 라벨 변경은 별도 운영 작업으로 시행합니다.
+- loop-queue 출력은 `worker.log`에 `queue:` 접두어로 남습니다. 큐 판단 JSON(`enqueued`, `no_action`, `needs_human`)과 사유를 여기서 봅니다. 종료 코드가 0이 아니면 `queue exited with N` 줄이 함께 남습니다.
+- 결정 엔진의 상태(받아들인 Feature 이슈 후보)는 실행마다 임시 파일(`JDSNACK_LOOP_ENGINE_STATE`)에 두고 끝나면 지웁니다. 오래 사는 워커 clone에는 한 실행의 판단이 다음 실행으로 남지 않습니다. 예전 Actions checkout과 같은 동작입니다.
+- 수동 확인은 WSL에서 `source <LoopHome>/worker.env && bash "$JDSNACK_LOOP_REPO/scripts/loop-queue.sh" --repo "$JDSNACK_LOOP_REPO"`입니다. `--apply` 없이 실행하면 판단만 출력하고 아무것도 바꾸지 않습니다.
 
-## 디스패처 결정 순서
+## loop-queue 결정 순서
 
 1. `loop:running` 항목의 워커 상태 댓글이 30분 넘게 갱신되지 않았으면 `needs-human` 라벨과 안내 댓글을 한 번 남깁니다. 재할당은 하지 않습니다.
-2. 2슬롯 설정이면 저장소 소유자의 워커 상태 댓글에서 가장 최근의 유효한 주간 사용률을 확인합니다. 기준을 초과하면 유효 정원을 1로 낮추고 Actions 요약에 사용률, 기준과 슬롯 수를 기록합니다. 정원이 찼거나 차단 이슈가 열려 있으면 `no_action`을 기록합니다.
+2. 2슬롯 설정이면 저장소 소유자의 워커 상태 댓글에서 가장 최근의 유효한 주간 사용률을 확인합니다. 기준(`JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`, 기본 80)을 초과하면 유효 정원을 1로 낮춥니다. 정원이 찼거나 차단 이슈가 열려 있으면 `no_action`을 기록합니다.
 3. 신뢰된 반려 이슈를 우선 확인하고, 그다음 `codex-auto`가 붙은 열린 `[Bug]` 중 완료·실패 라벨과 게시 브랜치가 없는 가장 오래된 이슈를 확인합니다. 두 종류 모두 단독으로 배정합니다.
 4. `codex-auto`가 붙은 열린 `[Feature]` 이슈를 후보로 넣고 [결정 엔진](../../scripts/autonomous_spec_loop.py)으로 활성 Spec별 준비 티켓이나 승격을 고릅니다. 두 번째 항목은 배정 표식의 변경 경로를 확인해 겹치지 않을 때 배정합니다. 열린 승격 항목이나 게시된 승격 브랜치·열린 PR은 승격 자리를 예약합니다.
 
-이벤트 내용이 아니라 매번 현재 상태로 다시 판단하므로, 대기 중 취소된 실행이 있어도 할 일이 사라지지 않습니다. `main` push는 경로와 상관없이 디스패처를 깨웁니다.
+이벤트 내용이 아니라 매번 현재 상태로 다시 판단하므로, 한 번 건너뛴 실행이 있어도 할 일이 사라지지 않습니다. 이슈 라벨이나 main이 바뀐 뒤에는 늦어도 다음 주기(기본 120초)에 반영됩니다.
 
 티켓과 Spec 승격은 생성 직전에 같은 키의 열린 작업 이슈나 완료 이슈가 있는지 확인합니다. 버그와 반려 수리는 신뢰된 배정 댓글에서 같은 키를 찾으면 이슈를 직접 조회합니다. 열린 이슈에 작업 상태 라벨과 `needs-human`이 모두 없으면 기존 댓글을 재사용해 `loop:queued`를 복구합니다. 이슈가 닫혔거나 해당 라벨이 이미 있으면 `no_action`입니다. 새 배정과 복구 후에는 이슈 목록과 필요한 경우 댓글 목록에서 반영을 확인하고, 정원이 남으면 상태를 다시 읽어 다음 배정을 판단합니다. 조회 시간이 초과되면 작업 종류와 이슈 번호가 포함된 `needs_human`을 반환합니다.
 
 ## 머지된 티켓의 완료 기록 복구
 
-- 디스패처는 첫 미완료 티켓이 `ready` 또는 `in-progress`로 남아 있으면 티켓 브랜치 조회보다 먼저 GitHub에서 머지된 PR을 확인합니다. 모든 티켓은 완료이고 Feature 상태만 남았으면 마지막 티켓 PR을 확인합니다. 근거로 삼는 PR은 이 저장소의 정확한 `codex/<spec-slug>-<ticket>` 브랜치에서 이 저장소의 `main`에 머지된 PR입니다.
-- 중간 티켓은 추적성 표의 해당 티켓에 연결된 AC가 모두 체크되어야 합니다. 마지막 티켓과 Feature 완료는 `acceptance-criteria.md`의 모든 AC가 체크되어야 합니다. `plan.md`의 `- 남은 완료 조건:` 항목은 자동 완료를 막습니다. 미완료 AC 또는 확인할 수 없는 증거가 있으면 Actions 요약과 오류에 Spec·티켓·머지 PR·사유를 남기고 `needs_human`(종료 코드 20)을 반환합니다. #481의 브라우저 검증처럼 대기 중인 조건을 완료한 뒤 수용 기준과 남은 조건을 갱신하면 다음 실행에서 재평가합니다.
+- loop-queue는 첫 미완료 티켓이 `ready` 또는 `in-progress`로 남아 있으면 티켓 브랜치 조회보다 먼저 GitHub에서 머지된 PR을 확인합니다. 모든 티켓은 완료이고 Feature 상태만 남았으면 마지막 티켓 PR을 확인합니다. 근거로 삼는 PR은 이 저장소의 정확한 `codex/<spec-slug>-<ticket>` 브랜치에서 이 저장소의 `main`에 머지된 PR입니다.
+- 중간 티켓은 추적성 표의 해당 티켓에 연결된 AC가 모두 체크되어야 합니다. 마지막 티켓과 Feature 완료는 `acceptance-criteria.md`의 모든 AC가 체크되어야 합니다. `plan.md`의 `- 남은 완료 조건:` 항목은 자동 완료를 막습니다. 미완료 AC 또는 확인할 수 없는 증거가 있으면 출력에 Spec·티켓·머지 PR·사유를 남기고 `needs_human`(종료 코드 20)을 반환합니다. #481의 브라우저 검증처럼 대기 중인 조건을 완료한 뒤 수용 기준과 남은 조건을 갱신하면 다음 실행에서 재평가합니다.
 - 완료 조건이 확인되면 일반 티켓 슬롯에 계획서 갱신 작업을 배정합니다. 워커는 최신 `main`에서 머지 커밋의 포함 여부와 수용 기준을 재확인하고, `plan.md`에서 티켓을 완료 처리합니다. 의존성이 충족된 첫 후속 티켓을 준비 상태로 바꾸거나, 마지막 티켓이면 Feature 구현 상태를 완료로 바꿉니다.
 - 갱신 PR은 `codex/plan-sync-<원본 PR 번호>`에서 표준 CI·리뷰·머지 게이트를 거칩니다. 같은 키 또는 열린 갱신 PR은 중복 배정하지 않습니다. 갱신 PR이 머지되면 중간 티켓은 다음 준비 티켓으로 진행하고, 완료된 Feature는 기존 승격 절차가 적격 후보를 선택할 때 보관합니다. 설계 근거는 [ADR-038](../adr/adr-038-reconcile-merged-spec-tickets.md)에 있습니다.
+
+## loop-run 실행기 (#627, ADR-048)
+
+- 예약 작업은 `loop-run.mjs --loop`를 실행합니다. `--loop`는 워커 clone을 `origin/main`으로 갱신하고 그 clone의 `loop-run.mjs --serve`를 띄웁니다. `--serve`는 `JDSNACK_LOOP_POLL_SECONDS`(기본 60초)마다 feedback scan·loop-queue(간격이 지났거나 항목이 막 끝났을 때)·작업 사본 정리·한도 재개를 하고 빈 슬롯을 채웁니다. 수동 확인은 `--once`(빈 슬롯을 한 번 채우고 끝날 때까지 기다림)입니다.
+- 슬롯은 한 프로세스 안에서 따로 돕니다. 슬롯 1이 긴 티켓을 도는 중에 들어온 항목도 슬롯 2가 다음 주기에 집습니다(#604). 중단된 `loop:running` 항목은 남은 커밋이 있으면 빈 슬롯이 게시하고, 없으면 곧바로 다시 대기열에 넣습니다.
+- 워커 clone은 모든 슬롯이 쉴 때만 갱신합니다. 갱신으로 HEAD가 바뀌면 `--serve`가 종료하고 `--loop`가 새 코드로 다시 띄웁니다.
+- WSL 사용자당 실행기는 하나입니다. `~/.local/state/jdsnack-loop/guards/worker-mode.guard`를 배타 잠금하므로 두 번째 실행기는 바로 끝납니다.
+- 상태 댓글, 라벨, `state/item-N.json`·`blocked-N.resume`, 슬롯 잠금 폴더(`worker.lock`·`worker-slot-N.lock`)와 로그 이름은 아래 "워커 동작"을 따릅니다.
+- 재설치 배수는 `loop-run.mjs`에 SIGTERM을 보냅니다. 실행기는 새 작업을 집지 않고 실행 중 항목을 끝낸 뒤 종료하며, 설치 스크립트는 그때까지 기다립니다.
+- 각 항목은 [loop-execute.mjs](../../scripts/loop-execute.mjs)의 독립 Node 프로세스에서 구현과 게시를 함께 처리합니다. [ADR-049](../adr/adr-049-loop-execute-node-publish.md)
+- Linux Node.js는 설치 스크립트가 [install-loop-node.sh](../../scripts/install-loop-node.sh)로 `~/.local/share/jdsnack-loop/node-v24.19.0`에 받습니다(공식 SHASUMS256 확인). WSL에 `curl`·`tar`·`xz`·`sha256sum`이 필요합니다.
+- 예전 bash 워커·실행기·게시기와 Actions 디스패처는 7단계에서 지웠습니다. 되돌리려면 그 PR을 revert하고 설치 스크립트를 다시 실행합니다. [ADR-050](../adr/adr-050-loop-queue-on-pc.md)
 
 ## 워커 동작
 
@@ -49,25 +60,27 @@
 - 계약 또는 문서 하네스가 실패하면 검사 메시지와 함께 Codex에 최대 두 번 수정을 요청합니다. Codex는 작업 사본과 PR 본문에 수정 내용을 남기고, 제목을 바꿔야 할 때는 `.jdsnack-commit-title`에 새 제목을 씁니다. 실행기는 제목을 바꿀 때 게시 전 커밋의 변경을 한 커밋으로 모아 새 제목으로 기록합니다. 재검사도 실패하면 사본과 원인을 보존합니다. 통과하면 최종 본문의 `수행한 테스트`에 검사 결과와 횟수를 기록하고, 검증한 브랜치를 create-only로 게시해 원격 SHA를 확인합니다.
 - 버그는 `fix(<scope>): <이슈 제목 요약> (#<번호>)`으로 커밋합니다. 변경 경로에 따라 `backend`, `frontend`, `loop`(`scripts/`), `ci`(`.github/`)를 쓰고, 해당 범위가 없거나 여러 개면 `repo`를 씁니다. 이슈 제목에서 `[Bug]`를 제거한 뒤 계약에 맞지 않거나 완성된 제목이 200자를 넘으면 요약에 `버그 수정`을 씁니다. PR 계약과 같은 제목 검증을 통과해야 커밋하며, 제목 생성에 실패하면 `bug_commit_title_unavailable` 사유로 작업 사본을 보존하고 `needs-human`으로 멈춥니다.
 - 항목마다 이슈 댓글 하나를 만들어 시작 → 5분마다 진행(경과 시간, 새 커밋 수, 변경 파일 수) → 종료를 같은 댓글에 덮어씁니다. 세 상태 줄에 해당 실행의 슬롯 번호를 표시합니다.
-- 티켓·버그 항목이 종료 코드 0으로 끝나도 게시된 브랜치가 없으면(실행기가 `no_action`을 낸 경우 등) 완료로 보지 않고 `loop:failed` + `needs-human`으로 남깁니다. 상태 댓글 첫 줄에 실행기 결과 사유를 적습니다. 완료로 닫으면 디스패처가 같은 티켓을 계속 새로 배정하기 때문입니다.
+- 티켓·버그 항목이 종료 코드 0으로 끝나도 게시된 브랜치가 없으면(실행기가 `no_action`을 낸 경우 등) 완료로 보지 않고 `loop:failed` + `needs-human`으로 남깁니다. 상태 댓글 첫 줄에 실행기 결과 사유를 적습니다. 완료로 닫으면 loop-queue가 같은 티켓을 계속 새로 배정하기 때문입니다.
 - 슬롯의 파일 잠금을 얻은 워커만 그 슬롯의 잔여 워커·실행기 잠금을 지웁니다. 이슈별 파일 잠금을 획득한 뒤 현재 `loop:running`인 항목만 복구합니다. 살아 있는 슬롯과 그 실행기는 파일 잠금을 유지합니다. 남은 작업 사본의 재게시(`--resume-worktree`)는 슬롯 잠금 안에서만 실행되므로 실행기 잠금(`.autonomous-loop.lock`)을 새로 잡지 않습니다.
-- 성공하면 `loop:done`으로 갱신하고 `[Loop]` 이슈를 닫습니다. 티켓·버그는 로컬에서 검증한 제목과 본문으로 `main` 대상 PR을 엽니다. Codex가 만든 `.jdsnack-pr-body.md`는 커밋 전에 작업 사본에서 꺼내 보관하고, 버그 본문에는 검사 전에 `Closes #<번호>`를 넣습니다. 상태 댓글에 PR 링크를 남기고 디스패처를 `workflow_dispatch`로 깨웁니다.
+- 성공하면 `loop:done`으로 갱신하고 `[Loop]` 이슈를 닫습니다. 티켓·버그는 로컬에서 검증한 제목과 본문으로 `main` 대상 PR을 엽니다. Codex가 만든 `.jdsnack-pr-body.md`는 커밋 전에 작업 사본에서 꺼내 보관하고, 버그 본문에는 검사 전에 `Closes #<번호>`를 넣습니다. 상태 댓글에 PR 링크를 남기고, 다음 주기를 기다리지 않고 loop-queue를 바로 다시 실행합니다.
 - 같은 브랜치의 열린 PR은 로컬에서 검증한 제목과 본문이 모두 일치할 때 재사용합니다. 최초 실행과 중단 후 복구에서 불일치하거나 검증된 내용으로 PR을 확인·생성하지 못하면 `loop:failed`와 `needs-human`을 붙입니다. 기존 PR과 로컬 검증 파일을 보존하고 상태 댓글의 로그에 실패 사유를 남깁니다. 로컬 검증 파일이 없는 반려 수정 등은 기존 PR 링크를 사용합니다.
 - 실패하면 `loop:failed`와 `needs-human`을 붙이고 종료 코드, 보존한 작업 사본과 로그 마지막 40줄을 남깁니다. 커밋 전 공백 검사, `main` 충돌, `main` 반영 후 테스트와 게시 전 계약·하네스 검사 실패는 상태 댓글 첫 줄에 표시합니다. 충돌 시 merge를 중단해 원래 커밋을 보존하고, 테스트 실패 시 merge한 커밋을 보존합니다.
+- Codex 실행 방식(#615, [ADR-042](../adr/adr-042-codex-app-server-transport.md)): Windows 워커는 `codex exec` 대신 [codex-app-server-run.mjs](../../scripts/codex-app-server-run.mjs)를 Windows `node.exe`(`JDSNACK_NODE_BIN`으로 바꿀 수 있음)로 실행해 `codex app-server` 턴을 돌립니다. 이렇게 만든 대화는 Codex 데스크톱 앱 최근 목록에 `[루프] <브랜치>` 이름으로 남습니다(프로젝트 귀속은 아직 안 됨). app-server가 시작되지 않으면(종료 코드 75) 그 턴만 exec로 다시 실행합니다. 되돌리려면 `worker.env`에 `export JDSNACK_CODEX_TRANSPORT=exec`를 넣습니다.
 - Codex 사용량(#350): 실행기는 구현·버그·반려 수정 Codex 실행이 끝나면(실패해도) 그 실행의 Codex 세션 기록(`%USERPROFILE%\.codex\sessions`, `JDSNACK_CODEX_SESSIONS_DIR`·`CODEX_HOME`으로 바꿀 수 있음)에서 작업 사본 경로가 같은 세션만 골라 `codex usage: calls=… input=… cached=… output=… total=…` 한 줄을 로그에 남깁니다. 워커는 이 줄을 상태 댓글에 "Codex 사용량: 호출 N회, 토큰 xM (입력 중 캐시, 출력)"으로 옮깁니다. 호출 수는 세션의 서로 다른 누적 토큰 값 개수입니다. 기록을 못 찾으면 "확인 못함"과 사유를 남기고 실행은 그대로 진행합니다. 티켓 간 비교에는 [#503 측정 기록](codex-command-wait-measurement.md)의 표본과 기준값을 사용합니다.
-- Codex 한도: 같은 세션 기록의 마지막 `rate_limits`(플랜 전체 기준)에서 5시간·주간 창의 사용 비율과 초기화 시각을 `codex limits: primary=사용%,창(분),초기화epoch secondary=…`로 남기고, 워커는 상태 댓글에 "Codex 한도: 5시간 N% 사용 (MM-DD HH:MM KST 초기화), 주간 N% 사용 (…)"으로 옮깁니다. 10080분 주간 창에 초기화 Unix 시각이 있으면 같은 댓글에 `<!-- jdsnack-loop-codex-weekly:사용률,초기화epoch -->` 표식을 추가합니다. 디스패처는 저장소 소유자 계정이 작성한 댓글의 표식만 사용합니다.
-- 테스트 범위(#350): 구현 프롬프트는 구현 중엔 관련 테스트만, 전체 검증(백엔드 test, 프론트 lint·test, 해당 시 e2e)은 마지막에 한 번만 돌리고 출력은 요약과 실패 부분만 보라고 지시합니다. 전체 검증을 생략하거나 실패를 숨기라는 뜻은 아닙니다. 반려 수정과 Claude 자체 리뷰 후 수정은 이미 검증된 브랜치의 일부만 고치므로 고친 파일에 해당하는 검증만 돌리고 백엔드·프론트 전체 테스트는 돌리지 않습니다. 게시 전 실행기의 재검증과 PR CI가 전체를 다시 확인합니다(#427 수정에서 스크립트·문서만 고치는데 전체 테스트와 반복 진행 확인으로 58회·4.8M 토큰을 쓴 뒤 바꿈). 임시 폴더에 만든 Gradle 홈은 데몬을 끄고 지웁니다.
-- 명령 대기(#503): 티켓·버그 구현과 반려·자체 리뷰 수정 프롬프트는 실행 세션이 반환되면 `wait` 또는 빈 입력의 `write_stdin`에서 한 번에 120~300초를 기다리도록 지시합니다. 도구가 더 짧게 제한하면 허용되는 최장 시간을 씁니다. 종료 여부는 같은 세션의 반환값으로 확인하고, 실행 중일 때만 다시 길게 기다립니다. 종료 코드와 실패 요약을 확인합니다.
+- Codex 한도: 같은 세션 기록의 마지막 `rate_limits`(플랜 전체 기준)에서 5시간·주간 창의 사용 비율과 초기화 시각을 `codex limits: primary=사용%,창(분),초기화epoch secondary=…`로 남기고, 워커는 상태 댓글에 "Codex 한도: 5시간 N% 사용 (MM-DD HH:MM KST 초기화), 주간 N% 사용 (…)"으로 옮깁니다. 10080분 주간 창에 초기화 Unix 시각이 있으면 같은 댓글에 `<!-- jdsnack-loop-codex-weekly:사용률,초기화epoch -->` 표식을 추가합니다. loop-queue는 저장소 소유자 계정이 작성한 댓글의 표식만 사용합니다.
+- 에이전트 규칙(#617, ADR-043): Codex·Claude에게 주는 규칙(명령 대기, 테스트 범위, PR 본문·커밋 형식, 작업별 절차)의 정본은 [루프 에이전트 작업 규칙](loop-agent-guide.md)입니다. 프롬프트는 읽을 절 이름과 실행마다 달라지는 값만 담고, 가이드가 없는 예전 브랜치에는 실행기 사본을 붙입니다.
+- 테스트 범위(#350): 구현은 관련 테스트만 돌리고 전체 검증은 마지막에 한 번, 반려·자체 리뷰 수정은 고친 파일의 검증만 돌립니다. 게시 전 실행기의 재검증과 PR CI가 전체를 다시 확인합니다(#427 수정에서 스크립트·문서만 고치는데 전체 테스트와 반복 진행 확인으로 58회·4.8M 토큰을 쓴 뒤 바꿈). 세부는 가이드의 테스트 범위 절입니다.
+- 명령 대기(#503): 실행 세션이 반환되면 한 번에 120~300초를 기다리고 실행 중일 때만 같은 세션을 다시 기다립니다. 세부는 가이드의 명령 대기 절입니다.
 - Claude 자체 리뷰([자동화 목표 흐름](automation-flow.md) 4단계): 티켓·버그·반려 수정 커밋을 게시하기 직전에 실행기가 Claude CLI로 읽기 전용 리뷰를 합니다. CLI는 `CLAUDE_BIN` → PATH의 `claude`/`claude.exe` → `%USERPROFILE%\.local\bin\claude.exe` → Claude 데스크톱 앱의 `claude-code\<버전>\claude.exe` 순으로 찾습니다. 결과와 관계없이 게시하고, 미통과여도 Codex 수정은 하지 않습니다(PR 리뷰 반려 때 한 번 수정, `JDSNACK_SELF_REVIEW_FIX=1`이면 예전처럼 게시 전 수정 1회). 상태 댓글에 "Claude 자체 리뷰: 통과/미통과/건너뜀"과 점수가 남습니다. `JDSNACK_CLAUDE_SELF_REVIEW=0`이면 끕니다. 시간 제한은 `JDSNACK_CLAUDE_REVIEW_TIMEOUT`(기본 1200초).
-- Codex·Claude 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked`. 워커는 한도 응답의 재시도 시각(Codex `try again at …`, Claude `|<epoch>`, 읽지 못하면 60분 뒤)을 `state/blocked-<번호>.resume`에 적고 그 시각이 지나면 `loop:queued`로 되돌려 남은 작업 사본으로 이어갑니다. 그동안 워커와 디스패처는 새 항목을 진행하지 않습니다. 개발자가 직접 붙인 `loop:blocked`는 재개 파일이 없어 라벨을 지울 때까지 멈춰 있습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
-- 디스패처는 같은 티켓 키의 열린 작업 항목이나 완료 항목이 있으면 `ticket_work_item_already_exists`를 반환합니다. 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 디스패처가 새 항목을 만들게 합니다.
+- Codex·Claude 한도·로그인 오류(로그 마지막 60줄 기준, 소스·diff 속 단어는 무시): `loop:blocked`. 워커는 한도 응답의 재시도 시각(Codex `try again at …`, Claude `|<epoch>`, 읽지 못하면 60분 뒤)을 `state/blocked-<번호>.resume`에 적고 그 시각이 지나면 `loop:queued`로 되돌려 남은 작업 사본으로 이어갑니다. 그동안 워커와 loop-queue는 새 항목을 진행하지 않습니다. 개발자가 직접 붙인 `loop:blocked`는 재개 파일이 없어 라벨을 지울 때까지 멈춰 있습니다. 이 상태는 [Worker 모델 배정](worker-backends.md)의 outage 판정 근거입니다.
+- loop-queue는 같은 티켓 키의 열린 작업 항목이나 완료 항목이 있으면 `ticket_work_item_already_exists`를 반환합니다. 실패한 티켓을 다시 돌리려면 그 이슈에서 `loop:failed`·`needs-human`을 지우고 `loop:queued`를 붙이거나, 이슈를 닫아 loop-queue가 새 항목을 만들게 합니다.
 - 재배정된 티켓·버그에는 같은 작업의 깨끗한 사본에 남은 커밋을 재사용합니다. 새 티켓 이슈로 배정되어도 이전 이슈의 신뢰된 표식과 티켓 키·브랜치가 일치하면 그 사본을 찾습니다. 워커가 중간에 멈춘 항목도 다음 주기에 같은 방식으로 복구합니다. 보존 커밋은 최신 `main` 기준으로 재검증한 뒤 게시합니다. 이 재검증의 프론트 테스트는 PC 부하로 느린 UI 테스트가 Vitest 기본 5초를 넘기지 않도록 테스트당 30초(`JDSNACK_FRONTEND_TEST_TIMEOUT_MS`)를 줍니다. PR CI는 기본 제한 시간으로 다시 돌립니다. 중단된 항목에 복구할 커밋이 없으면 다시 대기열에 넣으며, 실행이 세 번 중단되면 `loop:failed`로 기록합니다.
 - 작업 사본 정리: 매 주기 시작 시 `[Loop]` 이슈가 닫혔거나 `loop:done`인 항목의 `worktrees\item-<번호>`를 지웁니다. 삭제 전에 Windows 프로세스의 명령줄에서 해당 사본 또는 그 하위 경로를 가리키는 절대 경로 인수를 찾아 종료합니다. 예를 들어 `item-12`를 정리할 때 `item-120`의 프로세스와 파일은 유지합니다. 실패·차단 항목의 사본은 복구용으로 이슈가 닫힐 때까지 남깁니다. 티켓 브랜치는 사본 안에만 있으므로 사본과 함께 사라지고, 원격 브랜치는 GitHub 저장소 설정 "Automatically delete head branches"로 머지 시 삭제합니다.
 - 로그는 `%LOCALAPPDATA%\jdsnack-loop\logs\`에 남습니다. 주기 로그는 `worker.log`이며 항목 로그는 단일 모드에서 `item-<번호>-*.log`, 병렬 모드에서 `item-<번호>-slot-N-*.log`입니다.
 
-## 설치·중지·재개 (형 PC, 한 번)
+## 설치·중지·재개 (개발자 PC, 한 번)
 
-WSL에 `git`, `jq`, `python3`, `base64`, `flock`(util-linux)이 필요합니다. Windows에는 로그인한 `gh`와 Codex, 재검증에 필요한 Java 17·Node.js·npm을 준비합니다.
+WSL에 `git`, `jq`, `python3`, `base64`, `flock`(util-linux)과 Node.js를 받기 위한 `curl`, `tar`, `xz`, `sha256sum`이 필요합니다. Windows에는 로그인한 `gh`와 Codex, 재검증에 필요한 Java 17·Node.js·npm을 준비합니다.
 
 ```powershell
 # 저장소 루트에서
@@ -90,8 +103,8 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 - 기본값과 `-Slots 1`은 기존 경로인 `state/worker.lock`과 `state/executor`로 한 항목을 처리합니다.
 - 2슬롯 적용 전에 실행 중인 항목이 없는지 이슈의 `loop:running`과 `worker.log`에서 확인합니다. Windows에서 4174·4175가 비어 있는지, Codex 로그인과 병렬 검증에 필요한 메모리·디스크 여유를 확인합니다.
 - 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Slots 2`를 실행해 다시 등록합니다. 설치기는 `worker.env`에 `JDSNACK_LOOP_SLOTS=2`를 기록하고 WSL 워커가 시작할 때 읽습니다. 수동 `--once`에서는 같은 환경 변수를 직접 지정합니다. 1슬롯으로 되돌릴 때는 같은 절차에서 `-Slots 1`을 사용합니다.
-- GitHub 저장소의 **Settings → Secrets and variables → Actions → Variables**에서 `JDSNACK_LOOP_SLOTS`를 PC 워커와 같은 값으로 맞춥니다. 두 곳을 모두 2로 설정한 뒤 Actions의 디스패처 실행 요약과 워커 상태 댓글에서 배정을 확인합니다. 1슬롯 복귀 시 저장소 변수를 1로 설정하거나 삭제합니다.
-- 주간 기준을 바꿀 때는 같은 위치에서 `JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`를 0~100의 정수로 설정합니다. 기본값 80에서 주간 사용률이 80%를 초과하면 신규 배정 정원이 1로 내려갑니다. 이미 대기·실행 중인 항목은 그대로 진행합니다. 유효한 주간 기록이 없으면 설정된 슬롯 수를 사용합니다.
+- loop-queue도 같은 `JDSNACK_LOOP_SLOTS`로 정원을 정하므로 다른 곳에서 맞출 값은 없습니다. 예전 Actions 저장소 변수 `JDSNACK_LOOP_SLOTS`·`JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD`는 더 읽지 않습니다. 배정은 `worker.log`의 `queue:` 줄과 워커 상태 댓글에서 확인합니다.
+- 주간 기준을 바꿀 때는 `worker.env`에 `export JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD=<0~100>`을 넣습니다. 기본값 80에서 주간 사용률이 80%를 초과하면 신규 배정 정원이 1로 내려갑니다. 이미 대기·실행 중인 항목은 그대로 진행합니다. 유효한 주간 기록이 없으면 설정된 슬롯 수를 사용합니다.
 - 병렬 슬롯 N은 `state/worker-slot-N.lock`, `state/executor-N`, `gradle/slot-N`을 사용합니다. Playwright 포트는 슬롯 1이 4174, 슬롯 2가 4175입니다. 실행과 게시 전 재검증에는 같은 환경을 전달하며 WSL은 `WSLENV`로 Windows에 Gradle 경로와 포트를 전달합니다. 작업 사본은 `worktrees/item-<번호>/`에 있습니다.
 - `--once`는 빈 슬롯마다 새 항목을 최대 하나 배정하고 자신이 시작한 실행이 끝나면 종료합니다. `loop:blocked`가 열려 있으면 두 슬롯의 신규 배정을 모두 멈춥니다. 기존 실행은 끝까지 진행합니다. 자동 재시도 시간이 되면 대기열로 돌려보내며, 수동으로 차단을 해제하려면 해당 항목의 `loop:blocked`를 제거합니다.
 - 예약 작업과 같은 기본 WSL 배포판·사용자로 띄운 수동 워커는 `~/.local/state/jdsnack-loop/guards`의 모드·슬롯·큐·이슈 잠금을 공유합니다. `-LoopHome`이 달라도 슬롯 수가 유지됩니다. 워커는 이슈 잠금을 잡은 뒤 라벨을 다시 확인하고, 실행이나 복구가 끝날 때까지 같은 잠금을 유지합니다.
@@ -101,11 +114,11 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 
 | 요구사항 | 수용 기준 | 테스트 시나리오 |
 |---|---|---|
-| REQ-535-01 기존 워커 교체와 작업 보존 | AC-535-01 기존 JDSnack 폴러와 예약 작업이 끝난 뒤 새 작업을 등록하고, 예전 경로의 작업 사본과 다른 프로젝트의 동명 프로세스를 보존합니다. 예약 작업이 이미 `Ready`이거나 배수 중 자체 종료돼도 새 작업을 등록합니다. 정리 오류로 등록을 중단하면 이전 활성 상태를 복구하고, 복구 실패 시 수동 명령을 안내합니다. | TC-535-01 [설치 대역](../../scripts/install-loop-worker-test.ps1)으로 홈 변경, 실행 중인 작업의 중지 순서, `Ready` 상태와 자체 종료 후 등록을 확인합니다. 배수·중지 오류 시 등록 중단과 활성 상태 복구, 기존 작업이 없거나 이미 비활성인 경우의 상태 보존, 복구 실패 시 수동 명령과 최초 오류를 확인합니다. [워커 회귀](../../scripts/loop-worker-test.sh)에서 기존 JDSnack 주기가 끝난 뒤 폴러가 종료되고, 같은 파일명과 실행 모드를 쓰는 다른 프로젝트의 프로세스는 계속 실행되는지 확인합니다. |
+| REQ-535-01 기존 워커 교체와 작업 보존 | AC-535-01 기존 JDSnack 폴러와 예약 작업이 끝난 뒤 새 작업을 등록하고, 예전 경로의 작업 사본과 다른 프로젝트의 동명 프로세스를 보존합니다. 예약 작업이 이미 `Ready`이거나 배수 중 자체 종료돼도 새 작업을 등록합니다. 정리 오류로 등록을 중단하면 이전 활성 상태를 복구하고, 복구 실패 시 수동 명령을 안내합니다. | TC-535-01 [설치 대역](../../scripts/install-loop-worker-test.ps1)으로 홈 변경, 실행 중인 작업의 중지 순서, `Ready` 상태와 자체 종료 후 등록을 확인합니다. 배수·중지 오류 시 등록 중단과 활성 상태 복구, 기존 작업이 없거나 이미 비활성인 경우의 상태 보존, 복구 실패 시 수동 명령과 최초 오류를 확인합니다. [loop-run 회귀](../../scripts/loop-run-test.sh)에서 재설치 배수가 실행 중 항목을 끝낸 뒤 실행기를 종료하는지 확인합니다(예전 bash 워커 회귀는 7단계에서 삭제). |
 | REQ-535-02 설치 경로 공통 슬롯 제한 | AC-535-02 슬롯이 차면 다른 홈의 워커가 다음 항목을 실행하지 않습니다. | TC-535-02 두 슬롯을 점유한 뒤 다른 홈에서 실행해 대기 항목과 실행 기록을 확인합니다. |
 | REQ-535-03 항목별 단일 실행 | AC-535-03 두 슬롯이 같은 대기 목록을 받으면 실행기를 한 번 호출합니다. | TC-535-03 두 슬롯에 같은 대기 목록을 반환하고, 실행 중 다른 홈에서 복구를 시도한 뒤 실행 기록과 최종 라벨을 확인합니다. |
 | REQ-535-04 제거 절차 호환 | AC-535-04 기존 작업 중지·등록 해제·폴러 종료 순서를 유지합니다. | TC-535-04 설치 대역에서 `-Uninstall` 호출 순서를 확인합니다. |
 
 ## 범위 밖
 
-- `리뷰 반려` 이슈가 아닌 PR 피드백(필수 CI 실패, 리뷰 `CHANGES_REQUESTED`, 변경량 초과)은 `pr-feedback-detector.yml`이 감지만 하고 자동 수정하지 않습니다.
+- 워커는 항목을 집기 전에 [루프 피드백](loop-feedback.md) `scan`을 `JDSNACK_LOOP_FEEDBACK_SECONDS`(기본 300초, 0이면 끔)마다 한 번 돌려 열린 루프 PR의 필수 CI 실패를 반려 이슈로 남기고 일시적 실패를 한 번 재실행합니다. 상태 파일은 `state/feedback-seen`, 결과는 워커 로그의 `feedback:` 줄입니다. 리뷰 `CHANGES_REQUESTED`와 변경량 초과는 감지만 하고 자동 수정하지 않습니다.

@@ -3,7 +3,11 @@ set -euo pipefail
 export JDSNACK_BUILD_TOOLS=native  # stay on fixture tools inside WSL
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-worker-test.XXXXXX")"
+# Keep the existing Workflow CI suite name and run the executor and publish
+# checks of loop-execute.mjs with it.
+bash "$ROOT_DIR/scripts/loop-execute-publish-test.sh"
+bash "$ROOT_DIR/scripts/loop-execute-test.sh"
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-run-test.XXXXXX")"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"' EXIT
 
 FAKE_GH="$ROOT_DIR/scripts/test-fixtures/fake-gh/gh"
@@ -13,16 +17,24 @@ export JDSNACK_LOOP_HOME="$TEST_ROOT/home"
 export JDSNACK_LOOP_GUARD_DIR="$TEST_ROOT/shared-guards"
 export JDSNACK_LOOP_EXECUTOR_SCRIPT="$TEST_ROOT/executor.sh"
 export JDSNACK_LOOP_HEARTBEAT_SECONDS=1
+export JDSNACK_LOOP_FEEDBACK_SECONDS=0  # loop-feedback scan has its own test
+export JDSNACK_LOOP_QUEUE_SECONDS=0     # loop-queue has its own test; see the queue section
+export QUEUE_LOG="$TEST_ROOT/queue.log"
 unset JDSNACK_LOOP_SLOTS
 
-fail() { printf 'loop worker test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >&2 || true; exit 1; }
+fail() { printf 'loop-run test failed: %s\n' "$1" >&2; cat "$FAKE_GH_STATE" >&2 || true; exit 1; }
 
 # Worker clone: only backends.json and scripts are read from it.
 REPO="$TEST_ROOT/repo"
 mkdir -p "$REPO/scripts" "$REPO/.github"
 cp "$ROOT_DIR/backends.json" "$REPO/"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$REPO/.github/"
-cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-worker.sh,autonomous-spec-loop.sh,publish-codex-branch.sh,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
+cp "$ROOT_DIR/scripts/"{loop-common.sh,loop-run.mjs,loop-execute.mjs,pr-contract-test.sh,commit_title.py,stop-worktree-processes.ps1} "$REPO/scripts/"
+# Stand-in loop-queue: records each call.
+cat > "$REPO/scripts/loop-queue.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|slots=%s\n' "$*" "${JDSNACK_LOOP_SLOTS:-}" >> "$QUEUE_LOG"
+SH
 git -C "$REPO" init -q -b main
 git -C "$REPO" -c user.name=t -c user.email=t@example.com add -A
 git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm fixture
@@ -43,6 +55,7 @@ printf 'issue_title=%s\n' "${JDSNACK_ISSUE_TITLE:-}"
 timeout 3 cat >/dev/null || { echo 'executor stdin was left open' >&2; exit 99; }
 case "${EXECUTOR_MODE:-ok}" in
   ok)
+    if [ -n "${EXECUTOR_HUP_FILE:-}" ]; then touch "$EXECUTOR_HUP_FILE"; fi
     sleep "${EXECUTOR_SLEEP:-0}"
     if [ -n "${EXECUTOR_PR_BODY:-}" ]; then printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE"; fi
     echo 'codex usage: calls=56 input=6800000 cached=6664000 output=45000 total=6845000'
@@ -126,7 +139,17 @@ set_state() { printf '%s\n' "$1" > "$FAKE_GH_STATE"; }
 labels_of() { jq -c --argjson n "$1" '.issues[] | select(.number == $n) | .labels' "$FAKE_GH_STATE"; }
 status_of() { jq -r --argjson n "$1" '[.comments[] | select(.issue == $n and (.body | contains("jdsnack-loop-status")))] | last | .body' "$FAKE_GH_STATE"; }
 # Like the scheduled task, keep the worker's stdin open for the whole run.
-run_worker() { bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60); }
+run_worker() { node "$REPO/scripts/loop-run.mjs" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60); }
+wait_for() {
+  local tick
+  for (( tick=0; tick<300; tick++ )); do
+    if "$@"; then return 0; fi
+    sleep 0.1
+  done
+  fail "timed out waiting for $*"
+}
+# Pure formatting helpers are exported by the runner.
+runner_fn() { node --input-type=module -e "import * as r from '$REPO/scripts/loop-run.mjs'; const out = r[process.argv[1]](...process.argv.slice(2)); if (out !== '') console.log(out);" "$@"; }
 
 branch_commits='"branch_commits":{"codex/current-T1":[{"parents":[{}],"commit":{"message":"feat(current): T1 구현\n\nbody"}},{"parents":[{},{}],"commit":{"message":"Merge main"}}]}'
 
@@ -154,7 +177,7 @@ jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -q '^## 배경 · 문제 (Why)' |
 grep -Fq '**자율 루프 워커** · 실행 시작 · 슬롯 1' "$FAKE_GH_LOG" || fail 'start must show slot 1'
 grep -Fq '**자율 루프 워커** · 실행 중 · 슬롯 1' "$FAKE_GH_LOG" || fail 'progress must show slot 1'
 status_of 100 | grep -Fq '완료 · 슬롯 1' || fail 'finish must show slot 1'
-[ "$(jq -r '.dispatches[0]' "$FAKE_GH_STATE")" = autonomous-loop.yml ] || fail 'worker must wake the dispatcher'
+! grep -q 'actions/workflows' "$FAKE_GH_LOG" || fail 'the runner must not wake an Actions workflow'
 grep -q '"spec_slug":"current"' "$JDSNACK_LOOP_HOME"/logs/item-100-*.log || fail 'executor must receive the decision'
 
 # 1b. An open PR for the branch is reused; without a Codex body the template is used.
@@ -247,18 +270,11 @@ EXECUTOR_MODE=fallback EXECUTOR_PR_BODY='## 배경 · 문제 (Why)
 jq -r '.pulls[0].body' "$FAKE_GH_STATE" | grep -qx 'backend: claude-fallback' || fail 'fallback PR body must carry the backend marker'
 [ "$(labels_of 900)" = '["claude-fallback"]' ] || fail "fallback PR label: $(labels_of 900)"
 # While Claude carries on after a Codex quota stop, the running status says so.
-running_fn="$(sed -n '/^running_backend_details() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
-[ -n "$running_fn" ] || fail 'running_backend_details is missing'
-fallback_log="$(mktemp)"
-printf '%s\n' 'ERROR: You have hit your usage limit. try again at Dec 12th, 2026 10:30 AM.' \
-  'implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit 1)' > "$fallback_log"
-bash -c "$running_fn"'
-running_backend_details "$1"' _ "$fallback_log" | grep -Fxq -- '- 구현: Codex 한도 도달로 Claude 폴백 진행 중 (Claude는 끝날 때 결과를 남김), Codex try again at Dec 12th, 2026 10:30 AM' \
+fallback_log_text="$(printf '%s\n' 'ERROR: You have hit your usage limit. try again at Dec 12th, 2026 10:30 AM.' \
+  'implementation backend: claude-fallback (Codex stopped on its quota or sign-in, exit 1)')"
+runner_fn runningBackendDetails "$fallback_log_text" | grep -Fxq -- '- 구현: Codex 한도 도달로 Claude 폴백 진행 중 (Claude는 끝날 때 결과를 남김), Codex try again at Dec 12th, 2026 10:30 AM' \
   || fail 'running status must show the Claude fallback'
-printf 'codex only\n' > "$fallback_log"
-[ -z "$(bash -c "$running_fn"'
-running_backend_details "$1"' _ "$fallback_log")" ] || fail 'a Codex-only run must not show the fallback line'
-rm -f "$fallback_log"
+[ -z "$(runner_fn runningBackendDetails 'codex only')" ] || fail 'a Codex-only run must not show the fallback line'
 status_of 140 | grep -q 'Claude가 이어서 구현' || fail 'status must say Claude continued the work'
 
 # 3. Failure: failed + needs-human, retained clone reported.
@@ -313,18 +329,12 @@ EXECUTOR_MODE=lock_check run_worker
 set_state "{\"issues\":[$(ticket_issue 114 '["loop:blocked"]'),$(ticket_issue 115 '["loop:queued"]')]}"
 run_worker
 [ "$(labels_of 115)" = '["loop:queued"]' ] || fail 'a hand-added loop:blocked must keep the queue stopped'
-review_fn="$(sed -n '/^self_review_details() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
-printf 'claude self-review: REQUEST_CHANGES 3/5\nclaude self-review: fix round skipped; the PR review decides\nclaude self-review result: FAIL\n' > "$TEST_ROOT/review-skip.log"
-[ "$(bash -c "$review_fn"'
-self_review_details "$1"' _ "$TEST_ROOT/review-skip.log")" = '- Claude 자체 리뷰: 미통과 (REQUEST_CHANGES 3/5), 수정 없이 PR 리뷰에서 판정' ] \
+[ "$(runner_fn selfReviewDetails "$(printf 'claude self-review: REQUEST_CHANGES 3/5\nclaude self-review: fix round skipped; the PR review decides\nclaude self-review result: FAIL\n')")" = '- Claude 자체 리뷰: 미통과 (REQUEST_CHANGES 3/5), 수정 없이 PR 리뷰에서 판정' ] \
   || fail 'a skipped self-review fix must be reported as such'
-resume_fn="$(sed -n '/^limit_resume_epoch() {/,/^}/p' "$ROOT_DIR/scripts/loop-worker.sh")"
 expected_resume="$(TZ=Asia/Seoul date -d '2099-12-12 10:30' +%s)"
-[ "$(bash -c "$resume_fn"'
-limit_resume_epoch "$1"' _ "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Dec 12th, 2099 10:30 AM.")" = "$expected_resume" ] \
+[ "$(runner_fn limitResumeEpoch "ERROR: You've hit your usage limit. Upgrade to Pro, or try again at Dec 12th, 2099 10:30 AM.")" = "$expected_resume" ] \
   || fail 'Codex "try again at" time must become the resume time'
-[ "$(bash -c "$resume_fn"'
-limit_resume_epoch "$1"' _ 'Claude AI usage limit reached|4102444800')" = 4102444800 ] || fail 'Claude limit epoch must become the resume time'
+[ "$(runner_fn limitResumeEpoch 'Claude AI usage limit reached|4102444800')" = 4102444800 ] || fail 'Claude limit epoch must become the resume time'
 
 # 4b. "quota" inside source code or diffs early in the log is not a quota error.
 set_state "{\"issues\":[$(ticket_issue 110 '["loop:queued"]')]}"
@@ -335,6 +345,10 @@ EXECUTOR_MODE=quota_in_code run_worker
 set_state "{\"issues\":[$(ticket_issue 104 '["loop:queued"]' silverThunder09)]}"
 run_worker
 [ "$(labels_of 104)" = '["loop:failed"]' ] || fail "untrusted marker labels: $(labels_of 104)"
+# ADR-050: loop-queue on this PC writes items as the repository owner.
+set_state "{\"issues\":[$(ticket_issue 1041 '["loop:queued"]' fixture)],$branch_commits}"
+run_worker
+[ "$(labels_of 1041)" = '["loop:done"]' ] || fail "owner-written item labels: $(labels_of 1041)"
 
 # 6. An interrupted item without work is re-queued, and fails after the attempt limit.
 set_state "{\"issues\":[$(ticket_issue 105 '["loop:running"]')]}"
@@ -441,15 +455,15 @@ test -z "$(git -C "$seed" ls-remote "$remote" refs/heads/codex/conflict-T1)"
 # 8. Closing the launching console sends SIGHUP to the whole session;
 #    the worker and the executor must keep running and finish the item.
 set_state "{\"issues\":[$(ticket_issue 109 '["loop:queued"]')]}"
-EXECUTOR_SLEEP=3 setsid bash "$REPO/scripts/loop-worker.sh" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60) &
+EXECUTOR_SLEEP=3 EXECUTOR_HUP_FILE="$TEST_ROOT/hup-started" setsid node "$REPO/scripts/loop-run.mjs" --once --repo "$REPO" 2>>"$TEST_ROOT/worker.err" < <(sleep 60) &
 hup_pid=$!
-sleep 1.5
+wait_for test -e "$TEST_ROOT/hup-started"
 kill -HUP -- "-$hup_pid" 2>/dev/null || kill -HUP "$hup_pid"
 wait "$hup_pid" || true
 [ "$(labels_of 109)" = '["loop:done"]' ] || fail "SIGHUP must not stop the worker: $(labels_of 109)"
 
-# 9. --loop mode (what the scheduled task runs) starts from its private copy,
-#    refreshes the clone from origin/main, and processes a queued item.
+# 9. --loop mode (what the scheduled task runs) refreshes the clone from
+#    origin/main, serves from the refreshed script, and processes a queued item.
 loop_remote="$TEST_ROOT/loop-origin.git"
 git init -q --bare -b main "$loop_remote"
 git -C "$REPO" remote set-url origin "$loop_remote"
@@ -457,31 +471,24 @@ git -C "$REPO" push -q origin main
 # origin/main is ahead of the worker clone: a restart must run the newer script.
 update_clone="$TEST_ROOT/loop-update"
 git clone -q -b main "$loop_remote" "$update_clone"
-sed -i 's/loop worker started for/loop worker (updated) started for/' "$update_clone/scripts/loop-worker.sh"
+sed -i 's/loop-run serve started for/loop-run serve (updated) started for/' "$update_clone/scripts/loop-run.mjs"
 git -C "$update_clone" -c user.name=t -c user.email=t@example.com commit -qam 'update worker'
 git -C "$update_clone" push -q origin main
 set_state "{\"issues\":[$(ticket_issue 108 '["loop:queued"]')]}"
-# Own process group: the loop runs each cycle as a child worker that holds the
-# worker lock, so stopping only the loop would leave that child running into
-# the next case (it then sees "another worker cycle is running" and skips).
-JDSNACK_LOOP_POLL_SECONDS=1 setsid bash "$REPO/scripts/loop-worker.sh" --loop --repo "$REPO" 2>>"$TEST_ROOT/loop-mode.err" &
+# Own process group, so the stop below reaches the serve process as well.
+JDSNACK_LOOP_POLL_SECONDS=1 setsid node "$REPO/scripts/loop-run.mjs" --loop --repo "$REPO" 2>>"$TEST_ROOT/loop-mode.err" &
 loop_pid=$!
 for _ in $(seq 1 30); do
   [ "$(labels_of 108)" = '["loop:done"]' ] && break
   sleep 1
 done
-kill -- "-$loop_pid" 2>/dev/null || kill "$loop_pid" 2>/dev/null || true
+kill -TERM -- "-$loop_pid" 2>/dev/null || kill "$loop_pid" 2>/dev/null || true
 wait "$loop_pid" 2>/dev/null || true
-for _ in $(seq 1 20); do
-  [ -d "$JDSNACK_LOOP_HOME/state/worker.lock" ] || break
-  holder="$(cat "$JDSNACK_LOOP_HOME/state/worker.lock/pid" 2>/dev/null || true)"
-  { [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; } || break
-  sleep 0.5
+for _ in $(seq 1 40); do
+  pgrep -f 'loop-run.mjs --serve' >/dev/null || break
+  sleep 0.25
 done
-# The killed cycle may leave its lock behind; a recycled pid could then make
-# the next case think a worker is still running.
-rm -rf "$JDSNACK_LOOP_HOME/state/worker.lock"
-grep -q 'loop worker (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
+grep -q 'loop-run serve (updated) started' "$TEST_ROOT/loop-mode.err" || { cat "$TEST_ROOT/loop-mode.err" >&2; fail 'loop mode must start from the refreshed origin/main script'; }
 [ "$(labels_of 108)" = '["loop:done"]' ] || { cat "$TEST_ROOT/loop-mode.err" >&2; fail "loop mode must process queued items: $(labels_of 108)"; }
 # Retained copies in later cases must share the worker clone's origin.
 git -C "$REPO" remote set-url origin "$remote"
@@ -527,27 +534,20 @@ for slots in unset 1; do
   status_of 160 | grep -Fq '완료 · 슬롯 1' || fail 'worker must show slot 1 for both settings'
 done
 
-# AC-02/03/05/06/07, TC-02/04/06/07/08. Hold executors at a barrier while
-# another cycle observes the same queue, then recover a stale slot by itself.
+# #604: every slot polls on its own. Hold executors at a barrier while new
+# work arrives, so the free slot must take it without waiting for the busy one.
 spec_payload='{"version":1,"kind":"spec","key":"spec:parallel","decision":{"status":"promote_spec","candidate":{"slug":"parallel"}}}'
 parallel_issue() { ticket_issue "$1" "$2" '' "${spec_payload//parallel/parallel-$1}"; }
 export BARRIER="$TEST_ROOT/barrier"
 mkdir "$BARRIER"
-wait_for() {
-  local tick
-  for (( tick=0; tick<300; tick++ )); do
-    if "$@"; then return 0; fi
-    sleep 0.1
-  done
-  fail "timed out waiting for $*"
-}
-run_parallel() { JDSNACK_LOOP_SLOTS=2 EXECUTOR_MODE=parallel run_worker; }
 set_fixture_label() {
   "$GH_BIN" api -X POST "repos/$GITHUB_REPOSITORY/issues/$1/labels" -f "labels[]=$2" >/dev/null
 }
 first_status_contains() {
   status_of "$1" | sed -n '2p' | grep -Fq -- "$2"
 }
+labels_are() { [ "$(labels_of "$1")" = "$2" ]; }
+slot_of() { echo "$(( $(sed -n '4p' "$BARRIER/$1.started") - 4173 ))"; }
 assert_slot_start() {
   local number="$1" slot="$2"
   local -a meta=()
@@ -559,232 +559,122 @@ assert_slot_start() {
   [ "${meta[3]}" = "$((4173 + slot))" ] || fail 'Playwright must use the slot port'
   [[ "${meta[4]}" == GRADLE_USER_HOME/pw:PLAYWRIGHT_PORT/w* ]] || fail 'slot tools must cross WSL interop'
   [ "$(cat "$JDSNACK_LOOP_HOME/state/worker-slot-$slot.lock/item")" = "$number" ] || fail 'slot lock must identify its owner item'
-  [ -f "$JDSNACK_LOOP_HOME/logs"/item-"$number"-slot-"$slot"-*.log ] || fail 'execution log must identify issue and slot'
+  ls "$JDSNACK_LOOP_HOME/logs"/item-"$number"-slot-"$slot"-*.log >/dev/null 2>&1 || fail 'execution log must identify issue and slot'
+}
+# --serve refreshes the clone from origin/main while idle; serve from the clone
+# that carries the scripts so the refresh keeps the same commit.
+git -C "$REPO" remote set-url origin "$loop_remote"
+start_serve() {
+  JDSNACK_LOOP_SLOTS=2 JDSNACK_LOOP_POLL_SECONDS=1 EXECUTOR_MODE=parallel \
+    setsid node "$REPO/scripts/loop-run.mjs" --serve --repo "$REPO" 2>>"$TEST_ROOT/serve.err" < <(sleep 120) &
+  serve_pid=$!
+}
+stop_serve() {
+  kill -TERM -- "-$serve_pid" 2>/dev/null || true
+  wait "$serve_pid" 2>/dev/null || true
 }
 
-recovery_payload="${ticket_payload//current/slot-recovery}"
-other_recovery_payload="${ticket_payload//current/other-slot-recovery}"
-set_state "{\"issues\":[$(parallel_issue 201 '["loop:queued"]'),$(parallel_issue 202 '["loop:queued"]'),$(parallel_issue 203 '["loop:queued"]'),$(ticket_issue 204 '[]' '' "$recovery_payload"),$(ticket_issue 205 '[]' '' "$other_recovery_payload")]}"
-run_parallel &
-first_cycle=$!
+# AC-604-01: slot 1 is busy when new work arrives; slot 2 takes it on the next poll.
+set_state "{\"issues\":[$(parallel_issue 201 '["loop:queued"]'),$(parallel_issue 202 '[]'),$(parallel_issue 203 '[]')]}"
+start_serve
 wait_for test -f "$BARRIER/201.ready"
+first_slot="$(slot_of 201)"
+other_slot="$((3 - first_slot))"
+assert_slot_start 201 "$first_slot"
+set_fixture_label 202 loop:queued
 wait_for test -f "$BARRIER/202.ready"
-free_slot="$(sed -n '4p' "$BARRIER/201.started")"
-free_slot="$((free_slot - 4173))"
-busy_slot="$((3 - free_slot))"
-assert_slot_start 201 "$free_slot"
-assert_slot_start 202 "$busy_slot"
-run_parallel
-[ "$(labels_of 203)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/203.started" ] || fail 'occupied slots must not claim a third item'
-# AC-535-02 / TC-535-02: the same WSL user with another installation has no free slot either.
+[ ! -e "$BARRIER/201.release" ] || fail 'the first item must still be running'
+assert_slot_start 202 "$other_slot"
+wait_for first_status_contains 202 "실행 중 · 슬롯 $other_slot"
+# AC-604-02: with both slots busy a third item waits, and no second runner
+# (same or another installation) can take the queue meanwhile.
+set_fixture_label 203 loop:queued
+sleep 2.5
+[ ! -e "$BARRIER/203.started" ] && [ "$(labels_of 203)" = '["loop:queued"]' ] || fail 'occupied slots must not claim a third item'
 touch "$BARRIER/203.release"
-JDSNACK_LOOP_HOME="$TEST_ROOT/other-home" run_parallel
-[ "$(labels_of 203)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/203.started" ] || fail 'another installation must not claim a third item'
+JDSNACK_LOOP_SLOTS=2 EXECUTOR_MODE=parallel run_worker
+JDSNACK_LOOP_SLOTS=2 EXECUTOR_MODE=parallel JDSNACK_LOOP_HOME="$TEST_ROOT/other-home" run_worker
+[ ! -e "$BARRIER/203.started" ] && [ "$(labels_of 203)" = '["loop:queued"]' ] || fail 'a second runner must not take the queue'
 rm "$BARRIER/203.release"
-for number in 201 202; do
-  slot="$(sed -n '4p' "$BARRIER/$number.started")"
-  slot="$((slot - 4173))"
-  awk -v route="/issues/$number/comments -f body=" 'index($0, route) { getline; print }' "$FAKE_GH_LOG" |
-    grep -Fq "실행 시작 · 슬롯 $slot" || fail 'start must identify the assigned slot'
-  wait_for first_status_contains "$number" "실행 중 · 슬롯 $slot"
-done
-
+# The freed slot takes the waiting item.
 touch "$BARRIER/201.release"
-# The slot removes its status directory before the kernel releases its guard.
-wait_for flock -sn "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock.guard" true
-mkdir -p "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock" \
-  "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock"
-printf '204\n' > "$JDSNACK_LOOP_HOME/state/worker-slot-$free_slot.lock/item"
-printf 'dead\n' > "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock/item"
-seed_retained_copy() {
-  local clone="$JDSNACK_LOOP_HOME/worktrees/item-$1/jdsnack-ticket.retained"
-  git clone -q -b main "$remote" "$clone"
-  git -C "$clone" switch -qc "$2"
-  mkdir -p "$clone/backend"
-  printf 'retained work\n' > "$clone/backend/gradlew.bat"
-  git -C "$clone" add backend/gradlew.bat
-  git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm 'feat(worker): 슬롯 복구 작업'
-}
-seed_retained_copy 204 codex/slot-recovery-T1
-set_fixture_label 204 loop:running
-mkdir "$TEST_ROOT/slot-windows"
-cat > "$TEST_ROOT/slot-windows/wslpath" <<'SH'
-#!/usr/bin/env bash
-case "$1" in -w|-aw) printf '%s\n' "$2" ;; *) exit 1 ;; esac
-SH
-cat > "$TEST_ROOT/slot-windows/powershell.exe" <<'SH'
-#!/usr/bin/env bash
-set -eu
-if [[ "$*" == *gradlew.bat* ]]; then
-  [[ "$*" =~ /item-([0-9]+)/ ]] || exit 97
-  number="${BASH_REMATCH[1]}"
-  # WSL reads this list to convert the Gradle path and pass the port to PowerShell.
-  printf '%s\n' "$GRADLE_USER_HOME" "$PLAYWRIGHT_PORT" "$WSLENV" >> "$BARRIER/$number.started"
-  touch "$BARRIER/$number.ready"
-  for (( tick=0; tick<300; tick++ )); do
-    [ ! -f "$BARRIER/$number.release" ] || exit 0
-    sleep 0.1
-  done
-  exit 98
-fi
-SH
-chmod +x "$TEST_ROOT/slot-windows/"*
-PATH="$TEST_ROOT/slot-windows:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 run_parallel &
-recovery_cycle=$!
-wait_for test -f "$BARRIER/204.ready"
-diff -u <(sed -n '3,5p' "$BARRIER/201.started") "$BARRIER/204.started" || fail 'Windows revalidation must receive the freed slot resources'
-[ ! -e "$JDSNACK_LOOP_HOME/state/executor-$free_slot/.autonomous-loop.lock" ] || fail 'stale executor lock must be removed'
-[ "$(cat "$JDSNACK_LOOP_HOME/state/executor-$busy_slot/.autonomous-loop.lock/item")" = 202 ] || fail 'busy executor lock must survive'
-assert_slot_start 202 "$busy_slot"
-run_parallel
-[ "$(wc -l < "$BARRIER/204.started")" -eq 3 ] || fail 'overlapping cycles must not duplicate recovery'
-touch "$BARRIER/204.release"
 wait_for test -f "$BARRIER/203.ready"
-assert_slot_start 203 "$free_slot"
-git -C "$remote" show-ref --verify --quiet refs/heads/codex/slot-recovery-T1 || fail 'retained work must publish'
-touch "$BARRIER/202.release"
-wait "$first_cycle"
-seed_retained_copy 205 codex/other-slot-recovery-T1
-set_fixture_label 205 loop:running
-touch "$BARRIER/205.release"
-PATH="$TEST_ROOT/slot-windows:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 run_parallel
-diff -u <(sed -n '3,5p' "$BARRIER/202.started") "$BARRIER/205.started" || fail 'other slot revalidation must receive its own resources'
-git -C "$remote" show-ref --verify --quiet refs/heads/codex/other-slot-recovery-T1 || fail 'other retained work must publish'
-touch "$BARRIER/203.release"
-wait "$recovery_cycle"
-for number in 201 202 203 204 205; do
-  slot="$free_slot"
-  case "$number" in 202|205) slot="$busy_slot" ;; esac
-  [ "$(labels_of "$number")" = '["loop:done"]' ] || fail "#$number did not complete"
-  first_status_contains "$number" "· 슬롯 $slot" || fail "completion must identify the slot for #$number"
+assert_slot_start 203 "$first_slot"
+touch "$BARRIER/202.release" "$BARRIER/203.release"
+for number in 201 202 203; do
+  wait_for labels_are "$number" '["loop:done"]'
+done
+first_status_contains 201 "완료 · 슬롯 $first_slot" || fail 'completion must identify the slot for #201'
+first_status_contains 202 "완료 · 슬롯 $other_slot" || fail 'completion must identify the slot for #202'
+for number in 201 202 203; do
   [ "$(jq --argjson n "$number" '[.comments[] | select(.issue == $n)] | length' "$FAKE_GH_STATE")" = 1 ] || fail 'one status comment per issue'
 done
+stop_serve
 
 # A manual block stops both slots; a quota stop in one slot stops only new claims.
 set_state "{\"issues\":[$(parallel_issue 210 '["loop:blocked"]'),$(parallel_issue 211 '["loop:queued"]'),$(parallel_issue 212 '["loop:queued"]'),$(parallel_issue 213 '[]')]}"
-run_parallel
+QUOTA_ITEM=211 start_serve
+sleep 2.5
 [ ! -e "$BARRIER/211.started" ] && [ ! -e "$BARRIER/212.started" ] || fail 'global block must stop both slots'
 "$GH_BIN" api -X DELETE "repos/$GITHUB_REPOSITORY/issues/210/labels/loop:blocked" >/dev/null
-QUOTA_ITEM=211 run_parallel &
-quota_cycle=$!
 wait_for test -f "$BARRIER/211.ready"
 wait_for test -f "$BARRIER/212.ready"
 touch "$BARRIER/211.release"
 wait_for first_status_contains 211 '중단: Codex 한도 또는 로그인 문제'
 set_fixture_label 213 loop:queued
-run_parallel
+sleep 2.5
 [ "$(labels_of 213)" = '["loop:queued"]' ] && [ ! -e "$BARRIER/213.started" ] || fail 'runtime block must stop new assignments'
 [ "$(labels_of 212)" = '["loop:running"]' ] || fail 'a block must not stop the other slot'
 touch "$BARRIER/212.release"
-wait "$quota_cycle"
-[ "$(labels_of 212)" = '["loop:done"]' ] || fail 'the other slot must complete during the block'
+wait_for labels_are "212" '["loop:done"]'
 "$GH_BIN" api -X DELETE "repos/$GITHUB_REPOSITORY/issues/211/labels/loop:blocked" >/dev/null
 touch "$BARRIER/213.release"
-run_parallel
-[ "$(labels_of 213)" = '["loop:done"]' ] || fail 'removing the block must resume the queue'
+wait_for labels_are "213" '["loop:done"]'
 
-# AC-535-03 / TC-535-03: give two slots the same queued snapshot before either
-# claims it. The winning executor stays active until the competing slot exits.
-export FAKE_GH_REAL="$FAKE_GH"
-claim_gh="$TEST_ROOT/claim-gh"
-cat > "$claim_gh" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ " $* " == *'labels=loop:queued&'* ]]; then
-  snapshot="$("$FAKE_GH_REAL" "$@")"
-  touch "$BARRIER/claim-$BASHPID.snapshot"
-  for (( tick=0; tick<300; tick++ )); do
-    snapshots=("$BARRIER"/claim-*.snapshot)
-    if [ "${#snapshots[@]}" = 2 ]; then
-      printf '%s\n' "$snapshot"
-      exit 0
-    fi
-    sleep 0.1
-  done
-  exit 98
-fi
-exec "$FAKE_GH_REAL" "$@"
-SH
-chmod +x "$claim_gh"
-set_state "{\"issues\":[$(parallel_issue 214 '["loop:queued"]')]}"
-GH_BIN="$claim_gh" run_parallel &
-claim_cycle=$!
+# AC-604-03: reinstalling drains the runner. It takes no new work and exits
+# once the running item finishes; the waiting item stays queued.
+jq --argjson issue "$(parallel_issue 214 '["loop:queued"]')" --argjson other "$(parallel_issue 215 '[]')" \
+  '.issues += [$issue, $other]' "$FAKE_GH_STATE" > "$TEST_ROOT/next.json" && mv "$TEST_ROOT/next.json" "$FAKE_GH_STATE"
 wait_for test -f "$BARRIER/214.ready"
-# The losing slot releases its slot guard while the winner still owns the item.
-claim_slot="$(( $(sed -n '4p' "$BARRIER/214.started") - 4173 ))"
-wait_for flock -xn "$JDSNACK_LOOP_GUARD_DIR/slot-$((3 - claim_slot)).guard" true
-JDSNACK_LOOP_HOME="$TEST_ROOT/other-home" run_parallel
-[ "$(labels_of 214)" = '["loop:running"]' ] || fail 'another installation must not recover an active claim'
-touch "$BARRIER/214.release"
-wait "$claim_cycle"
-[ "$(wc -l < "$BARRIER/214.started")" -eq 5 ] || fail 'one queued snapshot must lead to exactly one executor call'
-[ "$(labels_of 214)" = '["loop:done"]' ] || fail 'the winning worker must finish the contested item'
-
-# AC-535-01 / TC-535-01: drain JDSnack workers across homes and leave other projects alone.
-# Draining keeps the legacy poller paused until its already active cycle exits.
-old_install="$TEST_ROOT/old install"
-other_install="$TEST_ROOT/other install"
-foreign_install="$TEST_ROOT/other project"
-mkdir -p "$old_install" "$other_install" "$foreign_install"
-write_drain_worker() {
-  {
-    printf '#!/usr/bin/env bash\n'
-    sed -n '/^LOOP_HOME=.*JDSNACK_LOOP_HOME/p; /^REPO=.*JDSNACK_LOOP_REPO/p' "$ROOT_DIR/scripts/loop-worker.sh"
-    cat
-  } > "$1"
+# Earlier serve/drain tests append to the same log. Wait for an acknowledgement
+# from this run, rather than a message written by a previous runner.
+drain_log_offset=$(wc -l < "$TEST_ROOT/serve.err")
+current_drain_ack() {
+  tail -n "+$((drain_log_offset + 1))" "$TEST_ROOT/serve.err" | grep -Fq 'stopping: waiting for running items to finish'
 }
-write_drain_worker "$old_install/loop-runner.sh" <<'SH'
-bash "${0%/*}/loop-worker.sh" --once
-touch "$BARRIER/poller-admitted-again"
-sleep 30
-SH
-write_drain_worker "$old_install/loop-worker.sh" <<'SH'
-touch "$BARRIER/drain-cycle.ready"
-until [ -f "$BARRIER/drain-cycle.release" ]; do sleep 0.1; done
-printf 'finished\n' > "${0%/*}/retained-copy"
-SH
-write_drain_worker "$other_install/loop-worker.sh" <<'SH'
-touch "$BARRIER/drain-other.ready"
-while :; do sleep 0.1; done
-SH
-cat > "$foreign_install/loop-worker.sh" <<'SH'
-#!/usr/bin/env bash
-touch "$BARRIER/drain-foreign-${0##*/}.$1.ready"
-until [ -f "$BARRIER/drain-foreign.release" ]; do sleep 0.1; done
-SH
-cp "$foreign_install/loop-worker.sh" "$foreign_install/loop-runner.sh"
-cp "$foreign_install/loop-worker.sh" "$foreign_install/loop-bootstrap.sh"
-foreign_pids=()
-for entry in 'loop-runner.sh --loop-internal' 'loop-bootstrap.sh --loop-bootstrap' 'loop-worker.sh --loop' 'loop-worker.sh --once'; do
-  read -r script mode <<< "$entry"
-  timeout 30 bash "$foreign_install/$script" "$mode" &
-  foreign_pids+=("$!")
-  wait_for test -f "$BARRIER/drain-foreign-$script.$mode.ready"
-done
-(cd "$old_install" && exec timeout 30 bash ./loop-runner.sh --loop-internal) &
-old_poll=$!
-timeout 30 bash "$other_install/loop-worker.sh" --repo "$REPO" --loop &
-other_poll=$!
-wait_for test -f "$BARRIER/drain-cycle.ready"
-wait_for test -f "$BARRIER/drain-other.ready"
-timeout 30 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" > "$TEST_ROOT/drain.log" &
+timeout 60 python3 "$ROOT_DIR/scripts/loop-worker-drain.py" --loop-home "$JDSNACK_LOOP_HOME" > "$TEST_ROOT/drain-node.log" &
 drainer=$!
-wait_for grep -Fq 'Waiting for existing worker cycles' "$TEST_ROOT/drain.log"
-kill -0 "$drainer" || fail 'reinstall must wait for the active worker cycle'
-touch "$BARRIER/drain-cycle.release"
-wait "$drainer"
-old_poll_exit=0
-other_poll_exit=0
-wait "$old_poll" || old_poll_exit=$?
-wait "$other_poll" || other_poll_exit=$?
-[ "$old_poll_exit" -eq 143 ] || fail 'legacy poller must stop after the cycle'
-[ "$other_poll_exit" -eq 143 ] || fail 'other-home poller must stop'
-[ "$(cat "$old_install/retained-copy")" = finished ] || fail 'active work must finish and its copy must remain'
-[ ! -e "$BARRIER/poller-admitted-again" ] || fail 'the old poller must not start another cycle'
-touch "$BARRIER/drain-foreign.release"
-for pid in "${foreign_pids[@]}"; do
-  wait "$pid" || fail 'other projects with identical script names and modes must keep running'
-done
+wait_for grep -Fq 'Stopping loop runner' "$TEST_ROOT/drain-node.log"
+wait_for current_drain_ack
+set_fixture_label 215 loop:queued
+sleep 2.5
+kill -0 "$drainer" || fail 'reinstall must wait for the running item'
+[ ! -e "$BARRIER/215.started" ] || fail 'a draining runner must not take new work'
+touch "$BARRIER/214.release"
+wait "$drainer" || fail 'drain must finish after the running item'
+wait "$serve_pid" 2>/dev/null || true
+[ "$(labels_of 214)" = '["loop:done"]' ] || fail 'the running item must finish during the drain'
+[ "$(labels_of 215)" = '["loop:queued"]' ] || fail 'waiting work stays queued for the new runner'
+! pgrep -f "$REPO/scripts/loop-run.mjs" >/dev/null || fail 'no runner may survive the drain'
 
-printf 'Loop worker tests passed\n'
+# ADR-050: loop-run calls loop-queue on the first pass, every QUEUE_SECONDS,
+# and right after an item ends, with the runner's slot count.
+: > "$QUEUE_LOG"
+set_state '{"issues":[]}'
+JDSNACK_LOOP_QUEUE_SECONDS=120 run_worker
+[ "$(wc -l < "$QUEUE_LOG")" = 1 ] || fail 'the first pass must run loop-queue once'
+grep -Eq -- '--repo .* --event schedule --event-key loop-run:[0-9]+ --apply\|slots=1$' "$QUEUE_LOG" || fail "loop-queue arguments: $(cat "$QUEUE_LOG")"
+: > "$QUEUE_LOG"
+set_state "{\"issues\":[$(ticket_issue 150 '["loop:queued"]')],$branch_commits}"
+JDSNACK_LOOP_QUEUE_SECONDS=120 JDSNACK_LOOP_POLL_SECONDS=1 \
+  setsid node "$REPO/scripts/loop-run.mjs" --serve --repo "$REPO" 2>>"$TEST_ROOT/queue-serve.err" < <(sleep 60) &
+serve_pid=$!
+wait_for labels_are 150 '["loop:done"]'
+queue_after_item() { [ "$(wc -l < "$QUEUE_LOG")" -ge 2 ]; }
+wait_for queue_after_item
+sleep 2.5
+[ "$(wc -l < "$QUEUE_LOG")" = 2 ] || fail "loop-queue must wait QUEUE_SECONDS between idle passes: $(cat "$QUEUE_LOG")"
+kill -TERM -- "-$serve_pid" 2>/dev/null || true
+wait "$serve_pid" 2>/dev/null || true
 
+printf 'Loop run tests passed\n'

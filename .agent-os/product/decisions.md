@@ -259,3 +259,69 @@
 - 결정: 디스패처를 Windows self-hosted 러너로 이동하고 PR Router 통합과 main 중복 검사 제거를 후속 티켓으로 수행합니다.
 - 상태: `accepted` (2026-12-20 Issue #582 T1)
 - 상세: [adr-039-ci-hosted-runner-minutes](../adr/adr-039-ci-hosted-runner-minutes.md)
+
+## ADR-040 PR 리뷰 Claude 우선
+
+- 결정: `primaryReviewer`를 `claude`로 바꾸고, Claude가 쓸 수 없을 때의 Codex 대행 리뷰는 `gpt-6.2-sol` high로 실행합니다.
+- 상태: `accepted` (2026-12-21 Issue #608)
+- 상세: [adr-040-claude-primary-review](../adr/adr-040-claude-primary-review.md)
+
+## ADR-041 PR 리뷰 기준을 문서에서 읽기
+
+- 결정: 루브릭·심각도는 `code-reviewer.md`, 결정은 `pr-review-gate.md`가 정본이고 리뷰 스크립트는 두 문서를 읽어 프롬프트에 넣습니다. PR의 Spec만 넘기고, `needs-human` PR은 자동 머지를 켜지 않습니다.
+- 상태: `accepted` (2026-12-21 Issue #610)
+- 상세: [adr-041-review-rules-from-documents](../adr/adr-041-review-rules-from-documents.md)
+
+## ADR-042 루프 Codex 실행을 app-server로 바꾸기
+
+- 결정: Windows 루프 워커는 `codex exec` 대신 `scripts/codex-app-server-run.mjs`로 app-server 턴을 실행해 데스크톱 앱에 기록을 남깁니다. 시작 실패 때만 exec로 다시 실행하고, `JDSNACK_CODEX_TRANSPORT=exec`로 되돌립니다.
+- 상태: `accepted` (2026-12-21 Issue #615)
+- 상세: [adr-042-codex-app-server-transport](../adr/adr-042-codex-app-server-transport.md)
+
+## ADR-043 루프 에이전트 규칙을 프롬프트에서 문서로 옮기기
+
+- 결정: 루프 실행기가 Codex·Claude에게 주는 규칙의 정본은 `.agent-os/operations/loop-agent-guide.md`입니다. 프롬프트는 작업 종류, 읽을 절 이름, 실행마다 달라지는 값만 담습니다.
+- 상태: `accepted` (2026-12-21 Issue #617)
+- 상세: [adr-043-loop-rules-in-guide](../adr/adr-043-loop-rules-in-guide.md)
+
+## ADR-044 루프 Codex는 앱 예약 작업 대신 app-server로 띄우기
+
+- 결정: 앱 예약 작업은 할 일 없이 확인할 때마다 입력 2만~4만 토큰을 써서(30분 간격이면 주간 약 2~5%), 루프 Codex는 바깥 app-server로 할 일이 있을 때만 띄웁니다. 프로젝트 귀속·실시간 표시는 목표에서 뺍니다.
+- 상태: `accepted` (2026-12-21 Issue #619)
+- 상세: [adr-044-loop-codex-stays-app-server](../adr/adr-044-loop-codex-stays-app-server.md)
+
+## ADR-045 PR 리뷰 스크립트를 loop-review 하나로 합치기
+
+- 결정: 리뷰 재사용·리뷰·승인 스크립트와 check skip 정책을 `scripts/loop-review.ps1`(`-Step Reuse|Review|Approve`) 하나로 합칩니다. 워크플로 job과 필수 check 이름, 리뷰·승인 권한 분리는 그대로입니다. `review-risk.ps1`은 훅 묶음과 공유하므로 따로 둡니다.
+- 상태: `accepted` (2026-12-21 Issue #621)
+- 상세: [adr-045-loop-review-connector](../adr/adr-045-loop-review-connector.md)
+
+## ADR-046 리뷰 지적은 한 번에 내고, 4점 이상 P2 이하 COMMENT는 머지하기
+
+- 결정: 리뷰어는 P0~P2를 한 번에 모두 내고, 재리뷰는 직전 리뷰의 head·findings와 바뀐 줄 diff를 받아 이전 지적 해결 여부와 바뀐 줄만 봅니다. 4점 이상에 P2·P3만 남은 `COMMENT`는 필수 check가 통과하면 `PASS`로 처리하고, 남은 지적은 머지 큐 뒤 PR마다 버그 이슈 하나로 넘깁니다.
+- 상태: `accepted` (2026-12-21 Issue #589, #588)
+- 상세: [adr-046-review-findings-once-and-mergeable-comment](../adr/adr-046-review-findings-once-and-mergeable-comment.md)
+
+## ADR-047 리뷰 반려·CI 실패 피드백을 loop-feedback 하나로 합치기
+
+- 결정: `file-review-rejection.sh`·`pr-feedback-detector.sh`를 `scripts/loop-feedback.sh`(`file`·`detect`·`scan`) 하나로 합치고, CI 실패 감지는 루프 워커가 5분마다 부르는 `scan`으로 옮겨 `pr-feedback-detector.yml`을 없앱니다. 리뷰 반려는 리뷰 워크플로가 바로 남깁니다.
+- 상태: `accepted` (2026-12-21 Issue #624)
+- 상세: [adr-047-loop-feedback-connector](../adr/adr-047-loop-feedback-connector.md)
+
+## ADR-048 PC 워커를 Node loop-run으로 바꾸고 슬롯마다 따로 돌기
+
+- 결정: PC 워커를 WSL 안 Linux Node.js로 도는 `scripts/loop-run.mjs` 한 프로세스로 바꾸고, 슬롯마다 따로 폴링해 빈 슬롯이 다른 슬롯 작업 중에도 새 항목을 집게 합니다. 배제는 `worker-mode.guard` flock 하나, feedback scan·정리·한도 재개는 주기마다 돌며, 예전 워커는 설치 `-Runner bash`로 7단계까지 남깁니다.
+- 상태: `accepted` (2026-12-21 Issue #627, #604)
+- 상세: [adr-048-loop-run-node-runner](../adr/adr-048-loop-run-node-runner.md)
+
+## ADR-049 Node 작업 실행기와 게시 검증 통합
+
+- 결정: 항목마다 `scripts/loop-execute.mjs` Node 프로세스가 작업 사본 생성, Spec 승격·구현·수리, 커밋, 로컬 PR 검사, 최신 main 반영·재검증, 게시와 원격 SHA 확인을 처리합니다. Codex 한도 시 Claude 구현 폴백과 Claude 리뷰 장애 시 Codex 리뷰 폴백은 그대로이며, 기존 Bash 실행기·게시기는 `-Runner bash` 되돌리기용으로 7단계까지 남깁니다.
+- 상태: `accepted` (2026-12-21 Issue #629)
+- 상세: [adr-049-loop-execute-node-publish](../adr/adr-049-loop-execute-node-publish.md)
+
+## ADR-050 작업 고르기를 PC로 옮기고 옛 루프 경로 정리
+
+- 결정: `loop-dispatcher.sh`를 `loop-queue.sh`로 바꾸고 개발자 PC의 `loop-run.mjs`가 120초마다·항목 종료 직후 실행합니다. PC가 만든 항목을 믿도록 표식 신뢰 작성자를 `github-actions[bot]`과 저장소 소유자로 넓히고, 엔진 상태는 실행마다 임시 파일에 둡니다. `autonomous-loop.yml`과 bash 워커·실행기·게시기, `-Runner bash`를 지웁니다.
+- 상태: `accepted` (2026-12-21 Issue #631)
+- 상세: [adr-050-loop-queue-on-pc](../adr/adr-050-loop-queue-on-pc.md)

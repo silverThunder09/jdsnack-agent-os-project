@@ -58,9 +58,7 @@ jobs:
               - 'scripts/real-url-e2e.sh'
               - 'scripts/real-url-e2e-test.sh'
               - 'scripts/real-url-e2e-cases.json'
-              - 'scripts/review-backend-fallback.ps1'
-              - 'scripts/review-backend-fallback-contract-test.ps1'
-              - 'scripts/reuse-pr-review*.ps1'
+              - 'scripts/loop-review*.ps1'
               - 'scripts/ci-test-evidence*.py'
               - 'scripts/workflow-ci-test.sh'
               - 'scripts/pr-ci-router-test.sh'
@@ -69,12 +67,13 @@ jobs:
               - 'scripts/install-git-hooks-test.sh'
               - 'scripts/approve-trusted-hook-bootstrap.sh'
               # Loop runner scripts are tested by the Workflow CI suite jobs.
-              - 'scripts/autonomous-spec-loop*.sh'
               - 'scripts/loop-*.sh'
+              - 'scripts/autonomous_spec_loop.py'
+              - 'scripts/loop-run.mjs'
+              - 'scripts/loop-execute.mjs'
               - 'scripts/loop-worker-drain.py'
               - 'scripts/install-loop-worker*.ps1'
-              - 'scripts/publish-codex-branch*.sh'
-              - 'scripts/file-review-rejection*.sh'
+              - 'scripts/install-loop-node.sh'
               - 'scripts/test-fixtures/fake-gh/**'
 
       - name: Require valid path selection
@@ -400,12 +399,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - suite: loop-dispatcher-test
-            command: bash scripts/loop-dispatcher-test.sh
-          - suite: loop-worker-test
-            command: bash scripts/loop-worker-test.sh
-          - suite: file-review-rejection-test
-            command: bash scripts/file-review-rejection-test.sh
+          - suite: loop-queue-test
+            command: bash scripts/loop-queue-test.sh
+          - suite: loop-run-test
+            command: bash scripts/loop-run-test.sh
+          - suite: loop-feedback-file-test
+            command: bash scripts/loop-feedback-file-test.sh
           - suite: pr-contract-test-test
             command: bash scripts/pr-contract-test-test.sh
           - suite: pr-review-gate-test
@@ -432,14 +431,14 @@ jobs:
             command: pwsh -NoProfile -File scripts/codex-review-outcome-parser-test.ps1 -Workspace .
           - suite: verify-trusted-hook-bundle-acl-test
             command: pwsh -NoProfile -File scripts/verify-trusted-hook-bundle-acl-test.ps1 -Workspace .
-          - suite: review-backend-fallback-contract-test
-            command: pwsh -NoProfile -File scripts/review-backend-fallback-contract-test.ps1 -Workspace .
-          - suite: complete-review-approval-contract-test
-            command: pwsh -NoProfile -File scripts/complete-review-approval-contract-test.ps1 -Workspace .
+          - suite: loop-review-review-test
+            command: pwsh -NoProfile -File scripts/loop-review-review-test.ps1 -Workspace .
+          - suite: loop-review-approve-test
+            command: pwsh -NoProfile -File scripts/loop-review-approve-test.ps1 -Workspace .
           - suite: pr-ci-router-test
             command: ./scripts/pr-ci-router-test.sh
-          - suite: pr-feedback-workflow-test
-            command: ./scripts/pr-feedback-workflow-test.sh
+          - suite: loop-feedback-scan-test
+            command: bash scripts/loop-feedback-scan-test.sh
           - suite: codex-branch-review-workflow-test
             command: ./scripts/codex-branch-review-workflow-test.sh
           - suite: ci-test-evidence-test

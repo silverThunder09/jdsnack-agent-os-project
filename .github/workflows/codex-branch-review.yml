@@ -174,8 +174,8 @@ jobs:
         id: reuse
         shell: powershell
         run: |
-          $reuseScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/reuse-pr-review.ps1'
-          $reuse = & $reuseScript `
+          $loopReview = Join-Path $env:GITHUB_WORKSPACE 'scripts/loop-review.ps1'
+          $reuse = & $loopReview -Step Reuse `
             -PullRequestNumber ([int]$env:PR_NUMBER) `
             -Repository $env:GITHUB_REPOSITORY `
             -Workspace $env:GITHUB_WORKSPACE `
@@ -205,15 +205,15 @@ jobs:
           CODEX_BIN: codex
           JDSNACK_CI_EVIDENCE_TOKEN: ${{ github.token }}
         run: |
-          $fallback = Join-Path $env:GITHUB_WORKSPACE 'scripts/review-backend-fallback.ps1'
-          if (-not (Test-Path -LiteralPath $fallback -PathType Leaf)) {
-            throw "Review backend fallback not found in the trusted review base: $fallback"
+          $loopReview = Join-Path $env:GITHUB_WORKSPACE 'scripts/loop-review.ps1'
+          if (-not (Test-Path -LiteralPath $loopReview -PathType Leaf)) {
+            throw "Loop review connector not found in the trusted review base: $loopReview"
           }
           $pullRequestNumber = $env:PR_NUMBER
           if ($pullRequestNumber -notmatch '^\d+$') {
             throw 'A numeric pull request number is required for review workflow.'
           }
-          & $fallback `
+          & $loopReview -Step Review `
             -PullRequestNumber ([int]$pullRequestNumber) `
             -Repository '${{ github.repository }}' `
             -Workspace $env:GITHUB_WORKSPACE `
@@ -424,7 +424,7 @@ jobs:
         run: |
           set -euo pipefail
           report="$(cygpath -u "$RUNNER_TEMP")/review-artifact/review-${PR_NUMBER}.md"
-          result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/file-review-rejection.sh \
+          result="$(env -u GH_TOKEN -u GITHUB_TOKEN bash scripts/loop-feedback.sh file \
             --pr "$PR_NUMBER" --report "$report" \
             --decision "$REVIEW_DECISION" --score "$REVIEW_SCORE" --run-url "$REVIEW_RUN_URL")"
           printf '%s\n' "$result"
@@ -531,6 +531,7 @@ jobs:
     permissions:
       contents: write
       checks: read
+      issues: write
       pull-requests: write
     steps:
       - name: Check out trusted approval base
@@ -585,12 +586,12 @@ jobs:
           REVIEW_HEAD_SHA: ${{ needs.run_review.outputs.head_sha }}
           REVIEW_JOB_RESULT: ${{ needs.run_review.result }}
         run: |
-          $approval = Join-Path $env:GITHUB_WORKSPACE 'scripts/complete-review-approval.ps1'
-          if (-not (Test-Path -LiteralPath $approval -PathType Leaf)) {
-            throw "Review approval gate not found in trusted base: $approval"
+          $loopReview = Join-Path $env:GITHUB_WORKSPACE 'scripts/loop-review.ps1'
+          if (-not (Test-Path -LiteralPath $loopReview -PathType Leaf)) {
+            throw "Loop review connector not found in trusted base: $loopReview"
           }
           $report = Join-Path $env:RUNNER_TEMP "review-artifact/review-$($env:PR_NUMBER).md"
-          & $approval `
+          & $loopReview -Step Approve `
             -PullRequestNumber ([int]$env:PR_NUMBER) `
             -Repository '${{ github.repository }}' `
             -BaseSha $env:REVIEW_BASE_SHA `

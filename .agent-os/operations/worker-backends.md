@@ -25,11 +25,11 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 - 배정에는 `provider`, `model`, `reason`을 모두 둡니다.
 - 모델명 변경은 `backends.json`만 수정하고, 역할·권한 변경은 이 문서와 `AGENTS.md` 또는 `CLAUDE.md`를 함께 수정합니다.
 - 빌드·lint·test·E2E 명령 실행 자체에는 모델 배정을 적용하지 않습니다.
-- Codex 문서 계획은 자동 Spec 승격의 기본 경로이며 자동화 러너가 동일한 `CODEX_BIN`과 `backends.json`의 `documentation-planning.model`로 계획을 실행합니다. 활성 Spec 티켓과 신뢰된 버그 구현은 `implementation.model`을 사용합니다. Codex가 실행되지 않거나 모델 배정이 없거나 출력 형식이 깨지면 Spec 승격을 진행하지 않고 `needs-human`으로 중단합니다. 현재 PR review 기본값도 Codex이며, Claude를 reviewer로 선택한 때에만 unavailable 또는 구조화 결과 누락·오류 시 Codex 읽기 전용 리뷰를 실행합니다. 유효한 리뷰의 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달은 Codex 결과로 덮어쓰지 않습니다.
+- Codex 문서 계획은 자동 Spec 승격의 기본 경로이며 자동화 러너가 동일한 `CODEX_BIN`과 `backends.json`의 `documentation-planning.model`로 계획을 실행합니다. 활성 Spec 티켓과 신뢰된 버그 구현은 `implementation.model`을 사용합니다. Codex가 실행되지 않거나 모델 배정이 없거나 출력 형식이 깨지면 Spec 승격을 진행하지 않고 `needs-human`으로 중단합니다. 현재 PR review 기본값은 Claude이며, Claude가 unavailable이거나 구조화 결과 누락·오류일 때만 Codex 읽기 전용 리뷰를 실행합니다. 유효한 리뷰의 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달은 Codex 결과로 덮어쓰지 않습니다.
 
 ## 리뷰 폴백 전환 조건
 
-- `scripts/review-policy.json`의 `primaryReviewer`를 사용합니다. 현재 값은 `codex`이므로 Claude 호출을 생략하고 Codex 리뷰를 바로 시작합니다. primary가 Claude인 경우 valid result가 없으면 Codex로 전환하며, Claude stdout/stderr 원문은 PR에 공개하지 않습니다.
+- `scripts/review-policy.json`의 `primaryReviewer`를 사용합니다. 현재 값은 `claude`이므로 Claude가 먼저 리뷰하고, valid result가 없으면 Codex로 전환하며, Claude stdout/stderr 원문은 PR에 공개하지 않습니다.
 - Claude가 유효한 리뷰 결과를 냈을 때는 `REQUEST_CHANGES`, `COMMENT`, `NEEDS_HUMAN`, 점수 미달을 Codex fallback으로 바꾸지 않습니다.
 - Codex는 read-only sandbox에서 diff와 해당 acceptance/test 기준만 읽고 `decision`, `score`, `risk`, `findings`를 반환합니다. 위험도 score와 Security·Performance·Test Coverage·Architecture 라벨은 trusted base의 결정론 계산기가 정하고 Codex가 임의로 바꾸지 않습니다.
 - Codex가 실행되지 않거나 출력 형식이 깨지거나 score가 4점 미만이면 `needs-human`입니다.
@@ -38,13 +38,13 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 ## 리뷰 산식과 병합 조건
 
 - 고정 산식과 경로 규칙은 [review-routing.md](review-routing.md)와 `scripts/review-policy.json`에 둡니다. fallback 프롬프트와 로컬 `pre-push` hook은 같은 규칙을 사용합니다.
-- 현재 기본값은 Codex 직접 리뷰입니다. Claude가 primary일 때 Claude subscription unavailable은 Codex read-only reviewer로 넘기는 한 가지 fallback 사유입니다.
-- Claude unavailable 시 Codex 리뷰 fallback은 `backends.json`의 `model`과 `effort`를 그대로 사용합니다. 현재 설정은 `gpt-6-luna` 모델과 `max` 추론 강도이며, pre-push와 PR fallback 실행 경로 모두 같은 값을 전달합니다.
+- 현재 기본값은 Claude 리뷰입니다([ADR-040](../adr/adr-040-claude-primary-review.md)). Claude subscription unavailable은 Codex read-only reviewer로 넘기는 한 가지 fallback 사유입니다.
+- Claude unavailable 시 Codex 리뷰 fallback은 `backends.json`의 `model`과 `effort`를 그대로 사용합니다. 현재 설정은 `gpt-6.2-sol` 모델과 `high` 추론 강도이며, pre-push와 PR fallback 실행 경로 모두 같은 값을 전달합니다.
 - `dryRun=false`입니다. 위험도별 사람 승인 수는 0이며, GitHub branch protection에 실제 필수 승인 수가 설정된 경우에만 그 규칙을 따릅니다.
 
 ## 폴백 전환 조건 (outage 판정)
 
-1. 실행기(`scripts/autonomous-spec-loop.sh`)의 구현 단계에서 Codex가 0이 아닌 코드로 끝나고 출력 마지막 60줄이 사용 한도·인증 오류 문구(워커의 `loop:blocked` 판정과 같은 문구)와 맞으면 outage로 판정합니다. 그 밖의 실패는 폴백하지 않고 기존처럼 실패로 남깁니다. 한도 응답은 이미 풀린 한도를 가리킬 수 있어(2026-12-09 T3: 한도 초기화 뒤에도 폴백), 실행기는 `JDSNACK_CODEX_LIMIT_RECHECK_SECONDS`(기본 30초) 뒤 Codex를 한 번 더 시도하고 그래도 한도일 때만 폴백합니다. 한도에 걸린 Codex는 작업 전에 바로 거절하므로 재시도는 토큰을 쓰지 않습니다.
+1. 실행기(`scripts/loop-execute.mjs`)의 구현 단계에서 Codex가 0이 아닌 코드로 끝나고 출력 마지막 60줄이 사용 한도·인증 오류 문구(워커의 `loop:blocked` 판정과 같은 문구)와 맞으면 outage로 판정합니다. 그 밖의 실패는 폴백하지 않고 기존처럼 실패로 남깁니다. 한도 응답은 이미 풀린 한도를 가리킬 수 있어(2026-12-09 T3: 한도 초기화 뒤에도 폴백), 실행기는 `JDSNACK_CODEX_LIMIT_RECHECK_SECONDS`(기본 30초) 뒤 Codex를 한 번 더 시도하고 그래도 한도일 때만 폴백합니다. 한도에 걸린 Codex는 작업 전에 바로 거절하므로 재시도는 토큰을 쓰지 않습니다.
 2. outage 판정 시 **승인 대기 없이** Claude(`workers.claude.implementation-fallback`)가 같은 작업 사본에서 같은 프롬프트로 이어서 구현합니다(2026-12-09 개발자 결정). Claude는 `acceptEdits` 권한과 읽기·편집·빌드/테스트 명령(`./gradlew`, `npm`, `npx`, `git status/diff/log`)만 허용되며, 커밋·푸시는 실행기가 합니다. 같은 실행의 이후 단계도 먼저 Codex를 다시 시도하고, 여전히 한도일 때만 Claude가 맡습니다. Claude도 한도면 항목은 `loop:blocked`로 멈추고, 워커가 한도 응답에 적힌 재시도 시각(없으면 60분 뒤)에 남은 작업 사본으로 자동 재개합니다.
 3. 워커는 PR 본문 끝에 `backend: claude-fallback`을 붙이고 PR에 `claude-fallback` 라벨을 달며, 상태 댓글에 전환 사실을 남깁니다. 알림 채널 연결은 [자동화 목표 흐름](automation-flow.md) 3단계에서 합니다. `JDSNACK_CLAUDE_FALLBACK=0`이면 폴백하지 않고 기존처럼 `loop:blocked`로 멈춥니다.
 

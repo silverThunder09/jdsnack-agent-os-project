@@ -57,11 +57,11 @@ while IFS= read -r path; do
 done < <(grep -E '^[[:space:]]+- ' .agent-os/standards/index.yml | sed 's/^[[:space:]]*- //')
 
 python3 scripts/check-ai-readiness.py
-./scripts/pr-feedback-detector-test.sh
+./scripts/loop-feedback-detect-test.sh
 ./scripts/notify-needs-human-test.sh
 ./scripts/backends-contract-test.sh
 ./scripts/pr-contract-test-test.sh
-./scripts/publish-codex-branch-test.sh
+./scripts/loop-execute-publish-test.sh
 ./scripts/create-codex-worktree-test.sh
 ./scripts/sync-main-checkout-test.sh
 python3 scripts/autonomous_spec_loop.py validate
@@ -74,7 +74,7 @@ fi
 
 loop_output="$(mktemp)"
 trap 'rm -f "$loop_output"' EXIT
-if ./scripts/autonomous-spec-loop-test.sh >"$loop_output" 2>&1; then
+if ./scripts/loop-execute-test.sh >"$loop_output" 2>&1; then
   cat "$loop_output"
 else
   cat "$loop_output" >&2

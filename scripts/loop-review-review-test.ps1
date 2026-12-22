@@ -4,18 +4,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$checkPolicyPath = Join-Path $Workspace 'scripts/pr-check-policy.ps1'
-if (-not (Test-Path -LiteralPath $checkPolicyPath -PathType Leaf)) {
-    throw "Conditional PR check policy not found: $checkPolicyPath"
-}
-. $checkPolicyPath
-$sourcePath = Join-Path $Workspace 'scripts/review-backend-fallback.ps1'
+$sourcePath = Join-Path $Workspace 'scripts/loop-review.ps1'
 if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
     throw "Fallback script not found: $sourcePath"
 }
 $scriptSourcePaths = @(
     $sourcePath
-    (Join-Path $Workspace 'scripts/review-backend-fallback-contract-test.ps1')
+    (Join-Path $Workspace 'scripts/loop-review-review-test.ps1')
 )
 foreach ($scriptSourcePath in $scriptSourcePaths) {
     $scriptBytes = [System.IO.File]::ReadAllBytes($scriptSourcePath)
@@ -38,9 +33,19 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile(
 if ($parseErrors.Count -gt 0) {
     throw "Fallback script parse failed: $sourcePath"
 }
+
+# The conditional PR check policy lives in loop-review.ps1 (ADR-045).
+$conditionalSkipAst = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Test-SuccessfulConditionalPrCheckSkip'
+    }, $true)
+if ($null -eq $conditionalSkipAst) {
+    throw 'loop-review.ps1 does not define the shared conditional PR check policy.'
+}
+. ([scriptblock]::Create($conditionalSkipAst.Extent.Text))
 $fallbackSource = Get-Content -LiteralPath $sourcePath -Raw
-if (-not $fallbackSource.Contains('. $prCheckPolicyPath') -or
-    -not $fallbackSource.Contains('Test-SuccessfulConditionalPrCheckSkip')) {
+if (-not $fallbackSource.Contains('$successfulConditionalSkip = Test-SuccessfulConditionalPrCheckSkip')) {
     throw 'Fallback script does not load and use the shared conditional PR check policy.'
 }
 $ciEvidenceMarker = '--- BEGIN VERIFIED GITHUB CI EVIDENCE ---'
@@ -79,6 +84,10 @@ if ($null -eq $functionAst) {
 }
 . ([scriptblock]::Create($functionAst.Extent.Text))
 $reviewFunctionNames = @(
+    'Get-ReviewRubricTokens'
+    'Get-MarkdownSection'
+    'Get-ReviewRules'
+    'Get-ReviewSpecPaths'
     'Resolve-ToolPath'
     'Invoke-Tool'
     'Read-ToolOutput'
@@ -100,6 +109,7 @@ $reviewFunctionNames = @(
     'Get-ReviewCiCitation'
     'Get-VerifiedReviewCiEvidence'
     'Write-ReviewReport'
+    'Get-PreviousFindingsLabel'
 )
 foreach ($functionName in $reviewFunctionNames) {
     $dependencyAst = $ast.Find({
@@ -246,9 +256,74 @@ if ($codexSchema.type -ne 'object' -or
     $codexSchema.properties.decision.enum -notcontains 'NEEDS_HUMAN' -or
     $codexSchema.properties.findings.items.properties.severity.enum -notcontains 'P1' -or
     @($codexSchema.properties.review_summary.required).Count -ne 7 -or
-    $codexSchema.properties.review_summary.properties.correctness.minLength -lt 10 -or
+    $codexSchema.properties.review_summary.properties.contract.properties.result.enum -notcontains 'FAIL' -or
+    $codexSchema.properties.review_summary.properties.contract.properties.text.minLength -lt 10 -or
+    (@($codexSchema.properties.review_summary.required)[0..4] -join ',') -ne ((Get-ReviewRubricTokens) -join ',') -or
     $codexSchema.properties.review_summary.properties.conclusion.minLength -lt 20) {
     throw 'The Codex review schema does not enforce the complete structured review shape.'
+}
+
+$activeSpecFixture = @('.agent-os/specs/issue-582', '.agent-os/specs/issue-583')
+$byPath = @(Get-ReviewSpecPaths -ActiveSpecPaths $activeSpecFixture -ChangedPaths ".agent-os/specs/issue-583/traceability.md`nbackend/src/A.java" -CommitSubjects 'docs: 추적성 갱신')
+if (($byPath -join ',') -ne '.agent-os/specs/issue-583') { throw "A PR changing issue-583 Spec files received: $($byPath -join ', ')" }
+$bySubject = @(Get-ReviewSpecPaths -ActiveSpecPaths $activeSpecFixture -ChangedPaths 'frontend/src/App.jsx' -CommitSubjects "feat(issue-583): T1 구현`nfix: 리뷰 반영")
+if (($bySubject -join ',') -ne '.agent-os/specs/issue-583') { throw "A PR whose commits name issue-583 received: $($bySubject -join ', ')" }
+$noPrefixMatch = @(Get-ReviewSpecPaths -ActiveSpecPaths @('.agent-os/specs/issue-58', '.agent-os/specs/issue-583') -ChangedPaths 'README.md' -CommitSubjects 'feat(issue-583): T1 구현')
+if (($noPrefixMatch -join ',') -ne '.agent-os/specs/issue-583') { throw "A Spec name prefix matched another issue: $($noPrefixMatch -join ', ')" }
+$unmatched = @(Get-ReviewSpecPaths -ActiveSpecPaths $activeSpecFixture -ChangedPaths 'scripts/a.sh' -CommitSubjects 'chore: 정리')
+if (($unmatched -join ',') -ne ($activeSpecFixture -join ',')) { throw "An unmatched PR did not receive every active Spec: $($unmatched -join ', ')" }
+
+$reviewRules = Get-ReviewRules -ReviewWorkspace $Workspace
+foreach ($expectedRuleText in @(
+        '### What to review: .claude/agents/code-reviewer.md ## 루브릭'
+        '(`error_handling`)'
+        '### Finding severity: .claude/agents/code-reviewer.md ## 심각도'
+        '### Decision and merge: .agent-os/operations/pr-review-gate.md ## 리뷰 결정'
+        '`REQUEST_CHANGES`: `P0`'
+    )) {
+    if (-not $reviewRules.Contains($expectedRuleText)) {
+        throw "Review rules did not include the document text: $expectedRuleText"
+    }
+}
+$ruleFixtureRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('jdsnack-review-rules-contract-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $ruleFixtureRoot '.claude/agents') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $ruleFixtureRoot '.agent-os/operations') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $Workspace '.agent-os/operations/pr-review-gate.md') -Destination (Join-Path $ruleFixtureRoot '.agent-os/operations/pr-review-gate.md')
+    $reviewerSource = [System.IO.File]::ReadAllText((Join-Path $Workspace '.claude/agents/code-reviewer.md'), [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText((Join-Path $ruleFixtureRoot '.claude/agents/code-reviewer.md'), $reviewerSource.Replace('(`scope`)', '(`boundaries`)'), [System.Text.UTF8Encoding]::new($false))
+    $tokenMismatchRejected = $false
+    try {
+        $null = Get-ReviewRules -ReviewWorkspace $ruleFixtureRoot
+    } catch {
+        $tokenMismatchRejected = $_.Exception.Message -match 'do not match the review output contract'
+    }
+    if (-not $tokenMismatchRejected) {
+        throw 'A code-reviewer.md rubric token change was accepted without the matching output contract.'
+    }
+    [System.IO.File]::WriteAllText((Join-Path $ruleFixtureRoot '.claude/agents/code-reviewer.md'), $reviewerSource.Replace('## 심각도', '## 기타'), [System.Text.UTF8Encoding]::new($false))
+    $missingSectionRejected = $false
+    try {
+        $null = Get-ReviewRules -ReviewWorkspace $ruleFixtureRoot
+    } catch {
+        $missingSectionRejected = $_.Exception.Message -match "'## 심각도' is missing"
+    }
+    if (-not $missingSectionRejected) {
+        throw 'A missing code-reviewer.md severity section was accepted.'
+    }
+} finally {
+    Remove-Item -LiteralPath $ruleFixtureRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ([regex]::Matches($fallbackSource, 'Review rules \(source of truth\)').Count -lt 3 -or
+    $fallbackSource.Contains('Apply the 5-point review rubric') -or
+    $fallbackSource.Contains("'correctness'") -or
+    $fallbackSource.Contains('Use PASS only when the change is safe and complete at score 4 or higher')) {
+    throw 'Review prompts must take the rubric and decision rules from the review rule documents, not hardcoded text.'
+}
+if (-not $fallbackSource.Contains('-WorkingDirectory $claudeWorkspace') -or
+    -not $fallbackSource.Contains('$claudeLog 600 $claudePromptPath') -or
+    $fallbackSource.Contains("'-p', `$claudePrompt")) {
+    throw 'Claude must read the prompt from stdin in an empty workspace outside the checkout.'
 }
 
 if (-not (Test-SelfReviewSubmissionFailure -Output 'GraphQL: Review Can not request changes on your own pull request')) {
@@ -452,11 +527,11 @@ try {
 }
 
 $validSummary = @(
-    '- correctness: PASS: 세 링크 경로가 각 문서 위치와 일치합니다.'
-    '- contract: PASS: 변경이 보관 요구사항 문서의 링크 수정으로 제한됩니다.'
+    '- contract: PASS: 세 링크 경로가 각 문서 위치와 일치합니다.'
     '- tests: PASS: 문서 링크 검증과 diff 검사가 통과했습니다.'
+    '- error_handling: PASS: 실패 경로에 영향을 주지 않는 문서 변경입니다.'
+    '- scope: PASS: 변경이 보관 요구사항 문서의 링크 수정으로 제한됩니다.'
     '- security: PASS: 보안 동작과 설정에 영향이 없습니다.'
-    '- maintainability: PASS: 관련 문서로 이동하는 경로가 명확합니다.'
     '- score rationale: 5/5: 변경 범위가 명확하고 추가 문제가 없습니다.'
     '- conclusion: 수정된 링크는 대상 문서를 가리키며 변경이 안전합니다.'
 )
@@ -502,6 +577,25 @@ foreach ($nonPassStatus in @('OK', 'SATISFIED')) {
     }
 }
 
+$failRubricSummary = @($validSummary)
+$failRubricSummary[1] = '- tests: FAIL: 새 분기에 대응하는 테스트가 없습니다.'
+$failRubricSummary[5] = '- score rationale: 4/5: 테스트 항목 하나가 미흡해 4점입니다. P2 지적을 남겼습니다.'
+$failRubricFinding = '- P2 — 새 분기 테스트를 추가해야 합니다.'
+if (-not (Test-StructuredReviewSummary -Summary ($failRubricSummary -join [Environment]::NewLine) -Score 4 -Findings $failRubricFinding)) {
+    throw 'A FAIL rubric with a matching score and finding was rejected.'
+}
+if (Test-StructuredReviewSummary -Summary ($failRubricSummary -join [Environment]::NewLine) -Score 5 -Findings $failRubricFinding) {
+    throw 'A score that differs from the number of PASS rubric lines was accepted.'
+}
+if (Test-StructuredReviewSummary -Summary ($failRubricSummary -join [Environment]::NewLine) -Score 4 -Findings '- none') {
+    throw 'A FAIL rubric without any finding was accepted.'
+}
+$legacyRubricSummary = @($validSummary)
+$legacyRubricSummary[2] = '- maintainability: PASS: 관련 문서로 이동하는 경로가 명확합니다.'
+if (Test-StructuredReviewSummary -Summary ($legacyRubricSummary -join [Environment]::NewLine) -Score 5) {
+    throw 'A rubric token outside code-reviewer.md was accepted.'
+}
+
 $questionMarkSeparatorSummary = @($validSummary)
 $questionMarkSeparatorSummary[0] = $questionMarkSeparatorSummary[0].Replace('PASS:', 'PASS ?')
 if (Test-StructuredReviewSummary -Summary ($questionMarkSeparatorSummary -join [Environment]::NewLine) -Score 5) {
@@ -536,17 +630,17 @@ if (Test-StructuredReviewSummary -Summary ($extraLine -join [Environment]::NewLi
     throw 'An extra summary line was accepted.'
 }
 $englishOnlySummary = @($validSummary)
-$englishOnlySummary[0] = '- correctness: PASS: all three links reach their intended documents.'
+$englishOnlySummary[0] = '- contract: PASS: all three links reach their intended documents.'
 if (Test-StructuredReviewSummary -Summary ($englishOnlySummary -join [Environment]::NewLine) -Score 5) {
     throw 'An English-only review explanation was accepted.'
 }
 $garbledSummary = @($validSummary)
-$garbledSummary[0] = '- correctness: PASS: 寃쎈맂 링크 경로는 정상입니다.'
+$garbledSummary[0] = '- contract: PASS: 寃쎈맂 링크 경로는 정상입니다.'
 if (Test-StructuredReviewSummary -Summary ($garbledSummary -join [Environment]::NewLine) -Score 5) {
     throw 'A mixed CJK and Hangul review explanation was accepted.'
 }
 $englishHeavySummary = @($validSummary)
-$englishHeavySummary[0] = '- correctness: PASS: The output is valid and all checks passed. 한글.'
+$englishHeavySummary[0] = '- contract: PASS: The output is valid and all checks passed. 한글.'
 if (Test-StructuredReviewSummary -Summary ($englishHeavySummary -join [Environment]::NewLine) -Score 5) {
     throw 'An English-dominant review explanation with a Hangul suffix was accepted.'
 }
@@ -572,12 +666,12 @@ if (Test-StructuredFindings -Findings $garbledFinding -Decision 'COMMENT') {
     throw 'A mixed CJK and Hangul finding was accepted.'
 }
 $koreanTechnicalSummary = @($validSummary)
-$koreanTechnicalSummary[0] = '- correctness: PASS: Controller에서 DTO mapping을 수행합니다.'
+$koreanTechnicalSummary[0] = '- contract: PASS: Controller에서 DTO mapping을 수행합니다.'
 if (-not (Test-StructuredReviewSummary -Summary ($koreanTechnicalSummary -join [Environment]::NewLine) -Score 5)) {
     throw 'A Korean summary line with ordinary English technical terms was rejected.'
 }
 $shortEnglishSummary = @($validSummary)
-$shortEnglishSummary[0] = '- correctness: PASS: No error. 한글.'
+$shortEnglishSummary[0] = '- contract: PASS: No error. 한글.'
 if (Test-StructuredReviewSummary -Summary ($shortEnglishSummary -join [Environment]::NewLine) -Score 5) {
     throw 'A short English summary with a two-syllable Hangul suffix was accepted.'
 }
@@ -600,20 +694,32 @@ $validCodexReviewJson = @'
   "decision": "PASS",
   "score": 4,
   "risk": "Standard",
-  "findings": [],
+  "findings": [{"severity": "P3", "text": "관련 없는 정리는 별도 PR로 나누는 편이 좋습니다."}],
   "review_summary": {
-    "correctness": "요청된 변경이 올바른 동작을 유지합니다.",
-    "contract": "기존 계약과 출력 조건을 지킵니다.",
-    "tests": "관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1",
-    "security": "신뢰된 입력과 읽기 전용 경계를 유지합니다.",
-    "maintainability": "변경 책임이 작고 명확하게 분리되어 있습니다.",
-    "score_rationale": "네 점은 변경 범위와 검증 근거를 함께 반영합니다.",
+    "contract": { "result": "PASS", "text": "기존 계약과 출력 조건을 지킵니다." },
+    "tests": { "result": "PASS", "text": "관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1" },
+    "error_handling": { "result": "PASS", "text": "실패 경로를 기존과 같이 처리합니다." },
+    "scope": { "result": "FAIL", "text": "변경 범위에 관련 없는 정리가 섞였습니다." },
+    "security": { "result": "PASS", "text": "신뢰된 입력과 읽기 전용 경계를 유지합니다." },
+    "score_rationale": "범위 항목 하나가 미흡해 네 점이며 P3 지적을 남겼습니다.",
     "conclusion": "현재 검토 근거에서 병합을 막을 결함은 확인되지 않았습니다."
   }
 }
 '@
 $normalizedCodexReview = ConvertFrom-CodexReviewJson -Json $validCodexReviewJson
 $codexJsonResult = Get-StructuredReviewResult -Text $normalizedCodexReview.Text -Summary $normalizedCodexReview.ReviewSummary -ReviewerBackend 'codex' -FallbackReason 'none'
+if ($normalizedCodexReview.Text -notmatch '(?m)^scope: FAIL: ' -or $normalizedCodexReview.ReviewSummary.tests -notmatch 'CI used: CI-2-1') {
+    throw 'Codex JSON rubric results were not normalized into PASS/FAIL summary lines.'
+}
+$legacyShapeJsonRejected = $false
+try {
+    $null = ConvertFrom-CodexReviewJson -Json ([regex]::Replace($validCodexReviewJson, '"contract": \{[^}]+\}', '"contract": "기존 계약과 출력 조건을 지킵니다."'))
+} catch {
+    $legacyShapeJsonRejected = $true
+}
+if (-not $legacyShapeJsonRejected) {
+    throw 'A Codex rubric item without a PASS/FAIL result was accepted.'
+}
 if (-not $codexJsonResult.DecisionMatch.Success -or
     -not $codexJsonResult.ScoreMatch.Success -or
     -not $codexJsonResult.RiskMatch.Success -or
@@ -649,7 +755,7 @@ try {
 if (-not $shortConclusionJsonRejected) {
     throw 'A review conclusion shorter than the published contract was accepted.'
 }
-$passWithP1Json = $validCodexReviewJson.Replace('"findings": []', '"findings": [{"severity": "P1", "text": "보안 검증을 우회합니다."}]')
+$passWithP1Json = $validCodexReviewJson.Replace('"severity": "P3"', '"severity": "P1"')
 $passWithP1Text = ConvertFrom-CodexReviewJson -Json $passWithP1Json
 $passWithP1Result = Get-StructuredReviewResult -Text $passWithP1Text.Text -Summary $passWithP1Text.ReviewSummary -ReviewerBackend 'codex' -FallbackReason 'none'
 if ($passWithP1Result.FindingsContractValid) {
@@ -719,7 +825,7 @@ $ioOutputPath = Join-Path $ioTempRoot 'native-stream.stdout.log'
 $ioErrorPath = Join-Path $ioTempRoot 'native-stream.stderr.log'
 $utf8ReviewPath = Join-Path $ioTempRoot 'review-no-bom.md'
 try {
-$utf8ReviewText = "review_summary:`n- correctness: PASS: 한글 검토 결과가 UTF-8로 유지됩니다."
+$utf8ReviewText = "review_summary:`n- contract: PASS: 한글 검토 결과가 UTF-8로 유지됩니다."
 [System.IO.File]::WriteAllText($utf8ReviewPath, $utf8ReviewText, [System.Text.UTF8Encoding]::new($false))
 $decodedReviewText = Read-ToolOutput -Path $utf8ReviewPath
 if ($decodedReviewText -cne $utf8ReviewText) {
@@ -875,7 +981,7 @@ $global:LASTEXITCODE = 0
 
     # TC-04: exercise parsed backend results through the report and the mocked PASS publication.
     $verifiedCiEvidence = 'CI-2-1: Workflow CI | bash scripts/loop-worker-test.sh | Loop worker tests passed | success | https://github.com/fixture/repo/actions/runs/10/job/2'
-    $claudeCitationReview = $validReview.Replace($validSummary[2], '- tests: PASS: 관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1')
+    $claudeCitationReview = $validReview.Replace($validSummary[1], '- tests: PASS: 관련 회귀 검증이 동작을 확인합니다. CI used: CI-2-1')
     $claudeCitationResult = Get-StructuredReviewResult -Text $claudeCitationReview -ReviewerBackend 'claude' -FallbackReason 'none'
     if ($codexJsonResult.ReviewSummary.tests -notmatch 'CI used: CI-2-1' -or -not $claudeCitationResult.ReviewSummaryContractValid) {
         throw 'Parsed backend results did not preserve the citation fixture.'
@@ -898,6 +1004,164 @@ $global:LASTEXITCODE = 0
     Remove-Item Env:JDSNACK_PASS_GH_LOG -ErrorAction SilentlyContinue
     Remove-Item Env:JDSNACK_PASS_GH_LOGIN -ErrorAction SilentlyContinue
     Remove-Item Env:JDSNACK_PASS_GH_COMMENTS -ErrorAction SilentlyContinue
+}
+
+# ADR-046 (#589): previous review context for a re-review of the same PR.
+foreach ($functionName in @('Get-ReviewFindingLines', 'Select-PreviousReview', 'New-PreviousReviewPromptBlock', 'Set-ReviewReportPassFromComment', 'Complete-ReviewDecision')) {
+    $dependencyAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq $functionName
+        }, $true)
+    if ($null -eq $dependencyAst) {
+        throw "$functionName function was not found."
+    }
+    . ([scriptblock]::Create($dependencyAst.Extent.Text))
+}
+if ([regex]::Matches($fallbackSource, [regex]::Escape('$previousReviewBlock--- BEGIN PR DIFF ---')).Count -ne 2) {
+    throw '#589: both review prompts must carry the previous review block before the PR diff.'
+}
+if ([regex]::Matches($fallbackSource, 'Report every P0-P2 problem you confirm in this one review; do not keep only the most important one\.').Count -ne 2) {
+    throw '#589: both review prompts must ask for every P0-P2 finding at once.'
+}
+$reviewGateSource = [System.IO.File]::ReadAllText((Join-Path $Workspace '.agent-os/operations/pr-review-gate.md'), [System.Text.Encoding]::UTF8)
+$decisionRules = Get-MarkdownSection -Path (Join-Path $Workspace '.agent-os/operations/pr-review-gate.md') -Heading '리뷰 결정'
+if ($decisionRules -notmatch '한 번에 모두' -or $decisionRules -notmatch '이전 지적: 해결 N / 미해결 M' -or $decisionRules -notmatch 'ADR-046') {
+    throw '#589/#588: the injected decision rules must state the all-at-once, re-review, and mergeable COMMENT rules.'
+}
+
+$currentHead = 'c' * 40
+$previousHead = 'b' * 40
+$olderHead = 'a' * 40
+$previousReport = @"
+# Review Result
+
+- decision: COMMENT
+- score: 3/5
+- reviewed head SHA: $previousHead
+
+## Findings
+
+- P1 CI 인용 파서가 위조된 결과를 그대로 믿습니다.
+- P2 집계 함수가 빈 목록에서 0 대신 오류를 냅니다.
+
+## Summary
+
+- tests: FAIL: 실패 경로 테스트가 없습니다.
+"@
+$reviewItems = @(
+    [pscustomobject]@{ id = 1; user = [pscustomobject]@{ login = 'silverThunder09' }; submitted_at = '2026-12-20T00:00:00Z'; body = $previousReport.Replace($previousHead, $olderHead) }
+    [pscustomobject]@{ id = 2; user = [pscustomobject]@{ login = 'silverThunder09' }; submitted_at = '2026-12-20T01:00:00Z'; body = $previousReport }
+    [pscustomobject]@{ id = 3; user = [pscustomobject]@{ login = 'another-user' }; submitted_at = '2026-12-20T02:00:00Z'; body = $previousReport.Replace($previousHead, 'd' * 40) }
+    [pscustomobject]@{ id = 4; user = [pscustomobject]@{ login = 'silverThunder09' }; updated_at = '2026-12-20T03:00:00Z'; body = "<!-- jdsnack-review-reuse head:$previousHead -->`n`n$($previousReport.Replace($previousHead, 'e' * 40))" }
+    [pscustomobject]@{ id = 5; user = [pscustomobject]@{ login = 'silverThunder09' }; submitted_at = '2026-12-20T04:00:00Z'; body = "# Review Result`n`n- reviewed head SHA: $('f' * 40)`n`n## Findings`n`nStructured review findings were not returned." }
+    [pscustomobject]@{ id = 6; user = [pscustomobject]@{ login = 'silverThunder09' }; submitted_at = '2026-12-20T05:00:00Z'; body = $previousReport.Replace($previousHead, $currentHead) }
+)
+$selectedPrevious = Select-PreviousReview -Items $reviewItems -Login 'silverthunder09' -HeadSha $currentHead
+if ($null -eq $selectedPrevious -or $selectedPrevious.HeadSha -ne $previousHead -or $selectedPrevious.FindingLines.Count -ne 2) {
+    throw '#589: the latest owned review of an earlier head with two findings was not selected.'
+}
+if ($null -ne (Select-PreviousReview -Items @($reviewItems[5]) -Login 'silverThunder09' -HeadSha $currentHead)) {
+    throw '#589: a review of the current head was used as the previous review.'
+}
+$previousContext = [pscustomobject]@{
+    HeadSha = $selectedPrevious.HeadSha
+    Findings = $selectedPrevious.FindingLines -join "`n"
+    FindingCount = $selectedPrevious.FindingLines.Count
+    Changes = "diff --git a/scripts/a.ps1 b/scripts/a.ps1`n+fixed"
+}
+$previousBlock = New-PreviousReviewPromptBlock -PreviousReview $previousContext
+if ($previousBlock -notmatch [regex]::Escape("previous review head SHA: $previousHead") -or
+    $previousBlock -notmatch 'P1 CI 인용 파서' -or $previousBlock -notmatch 'P2 집계 함수' -or
+    $previousBlock -notmatch 'BEGIN CHANGES SINCE PREVIOUS REVIEW' -or $previousBlock -notmatch '이전 지적: 해결 N / 미해결 M') {
+    throw '#589: the re-review prompt block did not carry the previous head, both findings, and the changes since then.'
+}
+Write-Output "Previous review prompt block for two findings: $($previousBlock.Length) characters"
+if ((New-PreviousReviewPromptBlock -PreviousReview $null) -ne '') {
+    throw '#589: a first review must keep the prompt unchanged.'
+}
+if ((Get-PreviousFindingsLabel -PreviousReview $previousContext -Summary '- conclusion: 이전 지적: 해결 1 / 미해결 1, 남은 P2를 고쳐야 합니다.') -ne 'resolved 1 / unresolved 1' -or
+    (Get-PreviousFindingsLabel -PreviousReview $previousContext -Summary '- conclusion: 다시 봤습니다.') -ne '2 previous; not reported' -or
+    (Get-PreviousFindingsLabel -PreviousReview $null -Summary '') -ne 'none') {
+    throw '#589: the previous findings report line was not derived from the conclusion.'
+}
+
+# ADR-046 (#588): COMMENT 4/5 with only P2/P3 findings merges like PASS.
+$decisionTempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('jdsnack-mergeable-comment-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $decisionTempRoot -Force | Out-Null
+try {
+    & {
+        $script:decisionCalls = [System.Collections.Generic.List[string]]::new()
+        $script:requiredFailure = ''
+        function Submit-Review { param([string]$Action, [string]$ReportPath) $script:decisionCalls.Add("review $Action"); return 0 }
+        function Get-RequiredCheckFailure { param([switch]$AllowReviewCheckPending) return $script:requiredFailure }
+        function Publish-ReviewLabels { param($ReviewInputs) $script:decisionCalls.Add('labels') }
+        function Publish-PassComment { param($Result, $ReviewInputs, $BaseSha, $HeadSha) $script:decisionCalls.Add("pass-comment $($Result.DecisionLabel)") }
+        function Add-StepSummary { param([string]$Text) }
+        function Stop-NeedsHuman { param([string]$Reason) throw "needs-human: $Reason" }
+
+        $commentSummary = @(
+            '- contract: PASS: 계약 문서와 구현이 일치합니다.'
+            '- tests: FAIL: 빈 목록 집계 테스트가 빠졌습니다.'
+            '- error_handling: PASS: 실패 경로가 오류를 그대로 알립니다.'
+            '- scope: PASS: 변경이 티켓 범위 안에 있습니다.'
+            '- security: PASS: 보안 경계를 바꾸지 않습니다.'
+            '- score rationale: 4/5: tests 항목에 P2 지적이 하나 남았습니다.'
+            '- conclusion: 이전 지적: 해결 2 / 미해결 0, 남은 P2는 작은 집계 오류입니다.'
+        )
+        function New-DecisionFixture {
+            param([string]$Findings)
+            $text = (@('decision: COMMENT', 'score: 4/5', 'risk: Light', 'findings:', $Findings, 'review_summary:') + $commentSummary) -join "`n"
+            $result = Get-StructuredReviewResult -Text $text -ReviewerBackend 'claude' -FallbackReason 'none'
+            $reportPath = Join-Path $decisionTempRoot ('review-' + [guid]::NewGuid().ToString('N') + '.md')
+            [System.IO.File]::WriteAllText($reportPath, "# Review Result`n`n- reviewer backend: claude`n- decision: COMMENT`n- score: 4/5`n`n## Findings`n`n$Findings`n", [System.Text.UTF8Encoding]::new($false))
+            return [pscustomobject]@{ Result = $result; ReportPath = $reportPath }
+        }
+        $inputs = [pscustomobject]@{ RiskAssessment = [pscustomobject]@{ riskBand = 'Light' } }
+
+        # P2 only and every required check passing: PASS path, no repair issue.
+        $fixture = New-DecisionFixture -Findings '- P2 빈 목록 집계가 0 대신 오류를 냅니다.'
+        if (-not $fixture.Result.FindingsContractValid -or -not $fixture.Result.ReviewSummaryContractValid) { throw "#588 fixture is not a valid structured review (findings=$($fixture.Result.FindingsContractValid), summary=$($fixture.Result.ReviewSummaryContractValid), decision=$($fixture.Result.DecisionMatch.Success))." }
+        Complete-ReviewDecision -Result $fixture.Result -ReviewInputs $inputs -ReportPath $fixture.ReportPath -BaseSha ('a' * 40) -HeadSha ('b' * 40) -ProcessExitCode 0
+        $report = [System.IO.File]::ReadAllText($fixture.ReportPath, [System.Text.Encoding]::UTF8)
+        if ($report -notmatch '(?m)^- decision: PASS$' -or $report -match '(?m)^- decision: COMMENT' -or $report -notmatch '(?m)^- decision note: COMMENT 4/5 with only P2/P3') {
+            throw '#588: COMMENT 4/5 with only P2 was not rewritten to PASS with a decision note.'
+        }
+        if (($script:decisionCalls -join ',') -ne 'labels,pass-comment PASS') {
+            throw "#588: COMMENT 4/5 with only P2 did not take the PASS path: $($script:decisionCalls -join ',')"
+        }
+        $outcome = [regex]::Match($report, '(?im)^[ \t]*(?:-[ \t]*)?decision:[ \t]*(PASS|COMMENT|REQUEST_CHANGES|NEEDS_HUMAN)[ \t]*\r?$')
+        if (-not $outcome.Success -or $outcome.Groups[1].Value -ne 'PASS') {
+            throw '#588: the workflow outcome parser would not read the rewritten decision as PASS.'
+        }
+
+        # A P1 finding keeps the repair path.
+        $script:decisionCalls.Clear()
+        $fixture = New-DecisionFixture -Findings "- P1 저장 실패가 조용히 무시됩니다.`n- P2 빈 목록 집계가 0 대신 오류를 냅니다."
+        Complete-ReviewDecision -Result $fixture.Result -ReviewInputs $inputs -ReportPath $fixture.ReportPath -BaseSha ('a' * 40) -HeadSha ('b' * 40) -ProcessExitCode 0
+        $report = [System.IO.File]::ReadAllText($fixture.ReportPath, [System.Text.Encoding]::UTF8)
+        if (($script:decisionCalls -join ',') -ne 'review --comment' -or $report -notmatch '(?m)^- decision: COMMENT$') {
+            throw "#588: COMMENT 4/5 with a P1 left the repair path: $($script:decisionCalls -join ',')"
+        }
+
+        # A failing required check keeps the repair path.
+        $script:decisionCalls.Clear()
+        $script:requiredFailure = 'Required checks are not passing: Backend CI=fail'
+        $fixture = New-DecisionFixture -Findings '- P2 빈 목록 집계가 0 대신 오류를 냅니다.'
+        Complete-ReviewDecision -Result $fixture.Result -ReviewInputs $inputs -ReportPath $fixture.ReportPath -BaseSha ('a' * 40) -HeadSha ('b' * 40) -ProcessExitCode 0
+        $report = [System.IO.File]::ReadAllText($fixture.ReportPath, [System.Text.Encoding]::UTF8)
+        if (($script:decisionCalls -join ',') -ne 'review --comment' -or $report -notmatch '(?m)^- decision: COMMENT$') {
+            throw "#588: COMMENT 4/5 with a failing required check took the merge path: $($script:decisionCalls -join ',')"
+        }
+        # The decision reads only this review, never the repair count, so the
+        # same COMMENT 4/5 P2-only result after three repairs also takes the
+        # PASS path and the rejection script (repair limit) is never reached.
+        if ((Get-Command Complete-ReviewDecision).Parameters.Keys -match '(?i)repair|attempt') {
+            throw '#588: the mergeable COMMENT rule must not depend on the repair count.'
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $decisionTempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Output 'Review backend fallback contract tests passed'

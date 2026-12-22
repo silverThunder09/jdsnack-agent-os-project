@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PUBLISH="$ROOT_DIR/scripts/publish-codex-branch.sh"
+PUBLISH=(node "$ROOT_DIR/scripts/loop-execute.mjs" --publish)
 TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-publish.XXXXXX")"
 
 cleanup() {
@@ -34,7 +34,7 @@ git -C "$TEST_ROOT/work" push -q origin HEAD:refs/heads/main
 base_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
 
 set +e
-no_commit_output="$(CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/example --base-sha "$base_sha" 2>&1)"
+no_commit_output="$(CODEX_PUSH_ATTEMPTS=1 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/example --base-sha "$base_sha" 2>&1)"
 no_commit_code=$?
 set -e
 assert_eq 20 "$no_commit_code" "no commit exit code"
@@ -61,7 +61,7 @@ done
 EOF
 chmod +x "$TEST_ROOT/hooks/pre-push"
 git -C "$TEST_ROOT/work" config core.hooksPath "$TEST_ROOT/hooks"
-output="$(CODEX_PUSH_ATTEMPTS=1 CODEX_PUSH_RETRY_DELAY_SECONDS=0 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/example --base-sha "$base_sha")"
+output="$(CODEX_PUSH_ATTEMPTS=1 CODEX_PUSH_RETRY_DELAY_SECONDS=0 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/example --base-sha "$base_sha")"
 assert_eq 0 "$?" "publish exit code"
 case "$output" in
     *"codex push verified"*) ;;
@@ -95,7 +95,7 @@ exec "$GIT_REAL_BIN" "$@"
 EOF
 chmod +x "$TEST_ROOT/bin/git"
 auth_log="$TEST_ROOT/git-auth.log"
-auth_output="$(PATH="$TEST_ROOT/bin:$PATH" GIT_AUTH_LOG="$auth_log" GIT_REAL_BIN="$real_git" GH_TOKEN=fixture-token CODEX_PUSH_ATTEMPTS=1 CODEX_PUSH_RETRY_DELAY_SECONDS=0 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/auth --base-sha "$auth_base_sha")"
+auth_output="$(PATH="$TEST_ROOT/bin:$PATH" GIT_AUTH_LOG="$auth_log" GIT_REAL_BIN="$real_git" GH_TOKEN=fixture-token CODEX_PUSH_ATTEMPTS=1 CODEX_PUSH_RETRY_DELAY_SECONDS=0 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/auth --base-sha "$auth_base_sha")"
 case "$auth_output" in
     *"codex push verified"*) ;;
     *)
@@ -133,12 +133,12 @@ EOF
 chmod +x "$TEST_ROOT/retry-bin/git"
 retry_output="$(PATH="$TEST_ROOT/retry-bin:$PATH" GIT_RETRY_LOG="$TEST_ROOT/git-retry.log" \
     GIT_REAL_BIN="$real_git" GH_TOKEN= CODEX_PUSH_ATTEMPTS=2 CODEX_PUSH_RETRY_DELAY_SECONDS=0 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/retry --base-sha "$retry_base_sha" --create-only)"
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/retry --base-sha "$retry_base_sha" --create-only)"
 assert_eq "codex push verified: $retry_head -> origin/codex/retry" "$retry_output" "create-only retry verification"
 assert_eq "$(printf '%s\n' push ls-remote push ls-remote)" "$(cat "$TEST_ROOT/git-retry.log")" "create-only retry operations"
 
 set +e
-mismatched_output="$(CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/other 2>&1)"
+mismatched_output="$(CODEX_PUSH_ATTEMPTS=1 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/other 2>&1)"
 mismatched_code=$?
 set -e
 assert_eq 20 "$mismatched_code" "mismatched branch exit code"
@@ -159,7 +159,7 @@ git -C "$TEST_ROOT/work" add state.txt
 git -C "$TEST_ROOT/work" commit -qm 'stale feature change'
 
 set +e
-stale_output="$(CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/example --base-sha "$local_sha" 2>&1)"
+stale_output="$(CODEX_PUSH_ATTEMPTS=1 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/example --base-sha "$local_sha" 2>&1)"
 stale_code=$?
 set -e
 assert_eq 20 "$stale_code" "stale base exit code"
@@ -192,7 +192,7 @@ export VALIDATION_LOG="$TEST_ROOT/validation.log"
 # these tests inside WSL, where the real powershell.exe is on PATH.
 export JDSNACK_BUILD_TOOLS=native
 sync_output="$(GH_TOKEN=fixture-token GITHUB_TOKEN=fixture-token CODEX_PUSH_ATTEMPTS=1 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/sync-main --base-sha "$base_sha" --create-only --sync-main 2>&1)" || {
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/sync-main --base-sha "$base_sha" --create-only --sync-main 2>&1)" || {
     printf 'FAIL: clean main update (%s)\n' "$sync_output" >&2
     exit 1
 }
@@ -208,21 +208,28 @@ git -C "$TEST_ROOT/work" switch -q -c codex/revalidate "$ticket_sha"
 failure_file="$TEST_ROOT/publish-failure"
 validation_code=0
 FAIL_VALIDATION=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main || validation_code=$?
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main || validation_code=$?
 assert_eq 20 "$validation_code" 'validation failure exit code'
 assert_eq main_validation_failed "$(cat "$failure_file")" 'structured validation failure'
 retained_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
 git -C "$TEST_ROOT/work" merge-base --is-ancestor "$ticket_sha" "$retained_sha"
 git -C "$TEST_ROOT/work" merge-base --is-ancestor "$main_sha" "$retained_sha"
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+expected_validation_count=4
 validation_code=0
 FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume || validation_code=$?
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --sync-main --preflight-attempt 2 || validation_code=$?
+assert_eq 20 "$validation_code" 'preflight repair revalidates current main'
+test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
+expected_validation_count=5
+validation_code=0
+FAIL_VALIDATION=1 CODEX_PUSH_ATTEMPTS=1 \
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume || validation_code=$?
 assert_eq 20 "$validation_code" 'resume still blocks a failing test'
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/revalidate)"
-CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
+CODEX_PUSH_ATTEMPTS=1 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
 assert_eq "$retained_sha" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/revalidate)" 'resume publishes the retained SHA'
-assert_eq 4 "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'tests ran on each publish attempt'
+assert_eq "$expected_validation_count" "$(wc -l < "$VALIDATION_LOG" | tr -d ' ')" 'tests ran on each publish attempt'
 
 # Advance main again after a successful push to model a lost acknowledgement.
 git -C "$TEST_ROOT/work" switch -q main
@@ -230,7 +237,7 @@ printf 'newer main edit\n' > "$TEST_ROOT/work/state.txt"
 git -C "$TEST_ROOT/work" commit -qam 'edit the shared file'
 git -C "$TEST_ROOT/work" push -q origin main
 git -C "$TEST_ROOT/work" switch -q codex/revalidate
-CODEX_PUSH_ATTEMPTS=1 "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
+CODEX_PUSH_ATTEMPTS=1 "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/revalidate --create-only --resume
 assert_eq "$retained_sha" "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" 'lost acknowledgement does not merge again'
 
 # A genuine conflict aborts the merge and preserves a clean, retryable clone.
@@ -240,7 +247,7 @@ git -C "$TEST_ROOT/work" commit -qam 'edit the same file'
 conflict_sha="$(git -C "$TEST_ROOT/work" rev-parse HEAD)"
 conflict_code=0
 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/conflict --create-only --sync-main || conflict_code=$?
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/conflict --create-only --sync-main || conflict_code=$?
 assert_eq 20 "$conflict_code" 'merge conflict exit code'
 assert_eq main_merge_conflict "$(cat "$failure_file")" 'structured merge conflict'
 assert_eq "$conflict_sha" "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" 'conflicting commit preserved'
@@ -269,13 +276,13 @@ validation_runs_before="$(wc -l < "$VALIDATION_LOG" | tr -d ' ')"
 git -C "$TEST_ROOT/work" switch -q -c codex/windows-fail "$ticket_sha"
 windows_code=0
 PATH="$TEST_ROOT/win-bin:$PATH" JDSNACK_BUILD_TOOLS=windows FAKE_WINDOWS_BUILD_EXIT=1 JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows-fail --create-only --sync-main || windows_code=$?
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/windows-fail --create-only --sync-main || windows_code=$?
 assert_eq 20 "$windows_code" 'failing Windows build blocks publish'
 assert_eq main_validation_failed "$(cat "$failure_file")" 'structured Windows validation failure'
 test -z "$(git -C "$TEST_ROOT/work" ls-remote origin refs/heads/codex/windows-fail)"
 git -C "$TEST_ROOT/work" switch -q -c codex/windows "$ticket_sha"
 PATH="$TEST_ROOT/win-bin:$PATH" JDSNACK_BUILD_TOOLS=windows CODEX_PUSH_ATTEMPTS=1 \
-    "$PUBLISH" --worktree "$TEST_ROOT/work" --branch codex/windows --create-only --sync-main
+    "${PUBLISH[@]}" --worktree "$TEST_ROOT/work" --branch codex/windows --create-only --sync-main
 assert_eq "$(git -C "$TEST_ROOT/work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/windows)" 'Windows-validated HEAD published'
 expected_backend_command="-NoProfile -NonInteractive -Command Set-Location -LiteralPath 'C:\backend' -ErrorAction Stop; & .\gradlew.bat --no-daemon test; exit \$LASTEXITCODE"
 assert_eq 2 "$(grep -cxF -- "$expected_backend_command" "$WINDOWS_BUILD_LOG")" 'backend tests ran through Windows PowerShell'
@@ -296,11 +303,11 @@ touch "$spec/"{api-spec.md,ui-spec.md,plan.md}
 printf '| REQ-01 | AC-01 | TC-01 | api-spec.md | T1 |\n\n- REQ-01 / AC-01 / TC-01 검증 완료\n' > "$spec/traceability.md"
 cp "$ROOT_DIR/scripts/docs-harness.sh" "$docs_work/scripts/"
 touch "$docs_work/scripts/"{check-ai-readiness.py,autonomous_spec_loop.py}
-for test_script in pr-feedback-detector notify-needs-human backends-contract pr-contract-test publish-codex-branch create-codex-worktree sync-main-checkout; do
+for test_script in loop-feedback-detect notify-needs-human backends-contract pr-contract-test loop-execute-publish create-codex-worktree sync-main-checkout; do
     printf '#!/usr/bin/env bash\nexit 0\n' > "$docs_work/scripts/$test_script-test.sh"
     chmod +x "$docs_work/scripts/$test_script-test.sh"
 done
-cat > "$docs_work/scripts/autonomous-spec-loop-test.sh" <<'EOF'
+cat > "$docs_work/scripts/loop-execute-test.sh" <<'EOF'
 #!/usr/bin/env bash
 if [ "${HARNESS_FIXTURE_FAILURE:-}" = windows ]; then
     echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
@@ -309,7 +316,7 @@ fi
 echo 'unexpected harness regression' >&2
 exit 75
 EOF
-chmod +x "$docs_work/scripts/autonomous-spec-loop-test.sh"
+chmod +x "$docs_work/scripts/loop-execute-test.sh"
 git -C "$docs_work" add scripts README.md AGENTS.md .agent-os/standards/index.yml
 git -C "$docs_work" commit -qm 'test(loop): 문서 하네스 대역 준비'
 git -C "$docs_work" push -q origin main
@@ -320,7 +327,7 @@ body="$TEST_ROOT/preflight-body.md"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$body"
 publish_docs() {
     JDSNACK_LOOP_FAILURE_FILE="$failure_file" CODEX_PUSH_ATTEMPTS=1 \
-        "$PUBLISH" --worktree "$docs_work" --branch codex/docs-preflight --create-only --sync-main --pr-body-file "$body"
+        "${PUBLISH[@]}" --worktree "$docs_work" --branch codex/docs-preflight --create-only --sync-main --pr-body-file "$body"
 }
 docs_code=0
 docs_output="$(publish_docs 2>&1)" || docs_code=$?
@@ -348,4 +355,4 @@ grep -Fq 'warning: docs harness hit the Windows profile fixture issue (#418)' <<
 grep -Fq '문서 하네스의 Windows 전용 오류는 경고 처리' "$body"
 assert_eq "$(git -C "$docs_work" rev-parse HEAD)" "$(git -C "$TEST_ROOT/remote.git" rev-parse codex/docs-preflight)" 'warning still publishes the validated head'
 
-printf 'Codex branch publish tests passed\n'
+printf 'loop-execute publish tests passed\n'

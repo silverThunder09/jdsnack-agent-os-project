@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "primaryReviewer": "codex",
+  "primaryReviewer": "claude",
   "dryRun": false,
   "riskScore": {
     "weights": {

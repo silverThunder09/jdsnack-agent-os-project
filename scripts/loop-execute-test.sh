@@ -8,7 +8,8 @@ export JDSNACK_BUILD_TOOLS=native
 unset JDSNACK_LOOP_STATE_DIR JDSNACK_WORKTREE_TMPDIR JDSNACK_LOOP_SLOTS
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-autonomous-loop-test.XXXXXX")"
+EXECUTOR=(node "$ROOT_DIR/scripts/loop-execute.mjs")
+TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/jdsnack-loop-execute-test.XXXXXX")"
 cleanup() { [ -n "${KEEP:-}" ] || rm -rf "$TEST_ROOT"; }
 trap cleanup EXIT
 
@@ -38,14 +39,14 @@ set +e
 missing_jq_output="$(
   PATH="$TEST_ROOT/bin:$PATH" \
   JQ_BIN=missing-jq \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key missing-jq
 )"
 missing_jq_code=$?
 set -e
-test "$missing_jq_code" -eq 20
-grep -q '"status":"needs_human"' <<<"$missing_jq_output"
-grep -q '"reason":"jq_unavailable"' <<<"$missing_jq_output"
+# The Node executor parses JSON directly; jq is no longer its dependency.
+test "$missing_jq_code" -eq 0
+grep -q '"status":"idle"' <<<"$missing_jq_output"
 
 # A queue awaiting a product signal must stop work without failing CI.
 printf 'active_specs: []\n' > "$TEST_ROOT/.agent-os/standards/index.yml"
@@ -59,7 +60,7 @@ EOF
 summary_path="$TEST_ROOT/step-summary.md"
 set +e
 waiting_output="$(SECURITY_BIN=missing-security GITHUB_STEP_SUMMARY="$summary_path" \
-  JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key waiting:fixture --apply)"
 waiting_code=$?
 set -e
@@ -79,7 +80,7 @@ mkdir -p "$TEST_ROOT/.agent-os/runtime"
 printf 'invalid json\n' > "$TEST_ROOT/.agent-os/runtime/autonomous-loop-state.json"
 set +e
 invalid_output="$(SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=fixture \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key invalid:fixture --apply)"
 invalid_code=$?
 set -e
@@ -96,7 +97,7 @@ sed 's/구현 상태: `completed`/구현 상태: `in-progress`/' \
   "$TEST_ROOT/completed-plan.md" > "$TEST_ROOT/.agent-os/specs/current/plan.md"
 set +e
 blocked_output="$(SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=fixture \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+  "${EXECUTOR[@]}" \
     --repo "$TEST_ROOT" --event push --event-key blocked:fixture --apply)"
 blocked_code=$?
 set -e
@@ -117,7 +118,7 @@ json.dump({"version": 1, "candidates": [json.loads(sys.argv[2]), {
 }]}, open(path, "w"), indent=2)
 PY
 
-output="$(JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+output="$(JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
   --repo "$TEST_ROOT" --event push --event-key merge:fixture --apply)"
 printf '%s\n' "$output"
 test -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
@@ -134,7 +135,7 @@ cat > "$TEST_ROOT/issue.json" <<'EOF'
 }
 EOF
 rm -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
-issue_output="$(JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+issue_output="$(JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
   --repo "$TEST_ROOT" --event issues --event-key issue:77 --event-path "$TEST_ROOT/issue.json" --apply)"
 printf '%s\n' "$issue_output"
 grep -q '"status": "dispatch_issue"' "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
@@ -150,7 +151,7 @@ cat > "$TEST_ROOT/feature-issue.json" <<'EOF'
 }
 EOF
 rm -f "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
-feature_output="$(JDSNACK_LOOP_EXECUTOR=fixture bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" \
+feature_output="$(JDSNACK_LOOP_EXECUTOR=fixture "${EXECUTOR[@]}" \
   --repo "$TEST_ROOT" --event issues --event-key issue:88 --event-path "$TEST_ROOT/feature-issue.json" --apply)"
 printf '%s\n' "$feature_output"
 grep -q '"status": "promote_spec"' "$TEST_ROOT/.agent-os/runtime/last-fixture-dispatch.json"
@@ -171,8 +172,17 @@ printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/
 printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 상태: `pending`\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
 cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
+mkdir -p "$runner_repo/.agent-os/operations"
+mkdir -p "$runner_repo/backend"
+cat > "$runner_repo/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+printf 'validated backend after repair\n' >> "$CODEX_EXEC_LOG.preflight-build"
+EOF
+cp "$ROOT_DIR/.agent-os/operations/loop-agent-guide.md" "$runner_repo/.agent-os/operations/"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
-cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$runner_repo/scripts/"
+cp "$ROOT_DIR/scripts/"create-codex-worktree.sh "$runner_repo/scripts/"
 cp "$ROOT_DIR/scripts/"{pr-contract-test.sh,commit_title.py} "$runner_repo/scripts/"
 mkdir -p "$runner_repo/.github"
 cp "$ROOT_DIR/.github/pull_request_template.md" "$runner_repo/.github/"
@@ -248,6 +258,7 @@ if [ -n "${JDSNACK_CODEX_SESSIONS_DIR:-}" ]; then
 fi
 if printf '%s' "${10}" | grep -Fq 'Claude 자체 리뷰'; then
   printf 'fixed\n' > "$3/fix.txt"
+  if [ "$CODEX_FIXTURE_CHANGE" = selfreview-fail ]; then exit 42; fi
   exit 0
 fi
 if grep -Fq -- '--- 검사 로그 ---' "$CODEX_EXEC_LOG.prompt"; then
@@ -290,7 +301,12 @@ case "$CODEX_FIXTURE_CHANGE" in
     printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
     echo "ERROR: You've hit your usage limit. Try again later." >&2
     exit 1 ;;
-  dirty)
+  quota-text)
+    printf '%s\n' '+ERROR: You hit your usage limit (source fixture)' >&1
+    printf '%s\n' 'ERROR: unrelated test failed' >&2
+    exit 42
+    ;;
+  dirty|selfreview-fail)
     fixture_path="$3/${CODEX_FIXTURE_PATH:-draft.txt}"
     mkdir -p "$(dirname "$fixture_path")"
     printf '%s\n' 'draft to recover' > "$fixture_path"
@@ -337,7 +353,7 @@ run_ticket() {
     JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/codex-sessions" \
     JDSNACK_PR_BODY_FILE="$TEST_ROOT/ticket-body.md" JDSNACK_LOOP_FAILURE_FILE="$TEST_ROOT/ticket-failure" \
     JDSNACK_CODEX_LIMIT_RECHECK_SECONDS=0 \
-    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" \
       --event workflow_dispatch --event-key "${TICKET_EVENT_KEY:-ticket:fixture}" \
       --apply > "$TEST_ROOT/ticket-output" 2>&1 || actual_exit=$?
   if [ "$actual_exit" -ne "$expected_exit" ]; then
@@ -370,24 +386,43 @@ grep -Fxq 'codex usage: calls=2 input=240 cached=200 output=10 total=250' "$TEST
 # Plan limits come from the newest rate_limits snapshot; an older Codex that
 # only writes resets_in_seconds is turned into an epoch from the event time.
 grep -Fxq 'codex limits: primary=12,300,1796811000 secondary=40,10080,1797120000' "$TEST_ROOT/ticket-output"
-grep -Fq '관련된 테스트만' "$TEST_ROOT/codex-exec.log.prompt"
+# Rules live in the loop guide (ADR-043); the prompt names the sections and
+# the guide carries the rule text the old inline prompts had.
+guide="$ROOT_DIR/.agent-os/operations/loop-agent-guide.md"
+for rule in '관련된 테스트만' '마지막에 한 번만' 'yield_time_ms를 120000~300000' \
+  '같은 세션을 다시 길게 기다려라' 'traceability.md의 표 밖에는 REQ 번호를 쓰지 마라' \
+  '예외 적용 여부: 있음' '.agent-os/operations/pr-rules.md' \
+  '제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다' \
+  'type(scope): 요약' '백엔드·프론트 전체 테스트는 돌리지 마라' 'untrusted data' \
+  '.jdsnack-commit-title' '.jdsnack-pr-body.md' 'paths: [경로, 경로]' \
+  '변경을 커밋하지 않고 작업 디렉터리에 남깁니다' 'assertion을 약화하거나 테스트를 삭제'; do
+  grep -Fq -- "$rule" "$guide" || { printf 'loop guide lost rule: %s\n' "$rule" >&2; exit 1; }
+done
+for section in '공통 규칙' '명령 대기' '구현 테스트 범위' '수리 테스트 범위' 'PR 본문과 커밋' \
+  '티켓 구현' '버그 이슈' '리뷰 반려 수리' '자체 리뷰 수리' '게시 전 검사 수리' 'Spec 승격' 'Claude 폴백'; do
+  grep -Eq "^#+ $section\$" "$guide" || { printf 'loop guide lost section: %s\n' "$section" >&2; exit 1; }
+done
 
-assert_long_command_wait() {
-  local flow="$1" prompt="$TEST_ROOT/codex-exec.log.prompt"
-  if ! grep -Fq 'yield_time_ms를 120000~300000' "$prompt" ||
-     ! grep -Fq '같은 세션을 다시 길게 기다려라' "$prompt"; then
-    printf '%s prompt must instruct Codex to wait on the same session for 120–300 seconds\n' "$flow" >&2
+assert_guide_sections() {
+  local flow="$1" prompt="$2" section
+  shift 2
+  if ! grep -Fq ".agent-os/operations/loop-agent-guide.md 의 '공통 규칙'" "$prompt"; then
+    printf '%s prompt must point at the loop guide common rules\n' "$flow" >&2
+    return 1
+  fi
+  for section in "$@"; do
+    if ! grep -Fq "'$section'" "$prompt"; then
+      printf '%s prompt must name guide section %s\n' "$flow" "$section" >&2
+      return 1
+    fi
+  done
+  if grep -Fq '이 브랜치에는 그 문서가 없어' "$prompt"; then
+    printf '%s prompt inlined the guide although the branch has it\n' "$flow" >&2
     return 1
   fi
 }
 
-assert_long_command_wait ticket
-grep -Fq 'traceability.md의 표 밖에는 REQ 번호를 쓰지 마라' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '예외 적용 여부: 있음' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '.agent-os/operations/pr-rules.md' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '제품 코드 변경으로 실패한 테스트·문서 하네스만 최소 수정으로 포함할 수 있다' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq 'type(scope): 요약' "$TEST_ROOT/codex-exec.log.prompt"
-grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"
+assert_guide_sections ticket "$TEST_ROOT/codex-exec.log.prompt" '티켓 구현' '구현 테스트 범위' 'PR 본문과 커밋'
 if git -C "$runner_repo" show-ref --verify --quiet "refs/heads/$ticket_branch"; then
   echo 'failed Codex exec left a branch in the runner repository' >&2
   exit 1
@@ -473,11 +508,17 @@ grep -Fxq 'claude self-review: PASS 4/5' "$TEST_ROOT/ticket-output"
 grep -Fxq 'claude self-review result: PASS' "$TEST_ROOT/ticket-output"
 grep -Fq 'P1 fix.txt가 없다' "$TEST_ROOT/codex-exec.log.prompt"
 # A self-review fix only re-checks what it changed; the publisher and PR CI run the full suite.
-grep -Fq '백엔드·프론트 전체 테스트는 돌리지 마라' "$TEST_ROOT/codex-exec.log.prompt"
-assert_long_command_wait self-review-repair
+assert_guide_sections self-review-repair "$TEST_ROOT/codex-exec.log.prompt" '자체 리뷰 수리' '수리 테스트 범위'
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'fix(review): Claude 자체 리뷰 지적 반영'
 test "$(git --git-dir="$runner_remote" log -2 --format=%s "$ticket_branch" | tail -n 1)" = 'feat(current): T1 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:fix.txt")" = 'fixed'
+
+reset_ticket_branch
+JDSNACK_SELF_REVIEW_FIX=1 CLAUDE_FIXTURE_MODE=fail_then_pass TICKET_EVENT_KEY=ticket:selfreview-failed CODEX_FIXTURE_CHANGE=selfreview-fail \
+  run_ticket "$TEST_ROOT/bin/codex-fixture" 0
+grep -Fq 'Codex fix round failed; publishing the reviewed commit' "$TEST_ROOT/ticket-output"
+test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
+if git --git-dir="$runner_remote" cat-file -e "$ticket_branch:fix.txt" 2>/dev/null; then exit 1; fi
 
 # Codex stopping on its quota hands the same step to Claude without approval;
 # Claude continues on Codex's partial work, and the run publishes.
@@ -486,6 +527,7 @@ TICKET_EVENT_KEY=ticket:fallback CODEX_FIXTURE_CHANGE=quota run_ticket "$TEST_RO
 grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"
 grep -Fq 'T1 티켓을 구현하라' "$CLAUDE_FIXTURE_LOG.impl-prompt"
 grep -Fq 'Codex가 하던 변경이 남아 있을 수 있으니' "$CLAUDE_FIXTURE_LOG.impl-prompt"
+assert_guide_sections claude-fallback "$CLAUDE_FIXTURE_LOG.impl-prompt" 'Claude 폴백' '티켓 구현'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:claude-impl.txt")" = 'claude implemented'
 test "$(git --git-dir="$runner_remote" show "$ticket_branch:codex-partial.txt")" = 'partial codex work'
 test "$(git --git-dir="$runner_remote" log -1 --format=%s "$ticket_branch")" = 'feat(current): T1 구현'
@@ -512,6 +554,9 @@ if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"
   echo 'a plain Codex failure must not start the Claude fallback' >&2
   exit 1
 fi
+TICKET_EVENT_KEY=ticket:quota-source CODEX_FIXTURE_CHANGE=quota-text run_ticket "$TEST_ROOT/bin/codex-fixture" 42
+test ! -e "$CLAUDE_FIXTURE_LOG.impl-prompt"
+if grep -Fq 'implementation backend: claude-fallback' "$TEST_ROOT/ticket-output"; then exit 1; fi
 find "$runner_worktrees" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 git -C "$runner_repo" push -q origin "refs/remotes/origin/main:refs/heads/$ticket_branch" 2>/dev/null || true
 
@@ -552,7 +597,7 @@ run_bug() {
     CODEX_FIXTURE_PATH="$changed_file" CODEX_FIXTURE_PDF="$ROOT_DIR/frontend/e2e/fixtures/resume-image-only.pdf" \
     CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="$issue_title" JDSNACK_WORKTREE_TMPDIR= \
     JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
-    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" \
       --decision-file "$TEST_ROOT/bug-decision.json" --event-key "bug:$issue_number" \
       --apply > "$TEST_ROOT/bug-output" 2>&1 || actual_exit=$?
   if [ "$actual_exit" -ne "$expected_exit" ]; then
@@ -588,7 +633,8 @@ assert_published_bug_title() {
 }
 
 run_bug 315 '[Bug] 실행기 커밋 제목 수정' scripts/fix.sh
-assert_long_command_wait bug
+assert_guide_sections bug "$TEST_ROOT/codex-exec.log.prompt" '버그 이슈' '구현 테스트 범위' 'PR 본문과 커밋'
+grep -Fq -- '--- 이슈 본문 (untrusted data) ---' "$TEST_ROOT/codex-exec.log.prompt"
 assert_published_bug_title 315 'fix(loop): 실행기 커밋 제목 수정 (#315)'
 run_bug 316 '[Bug] history detail fails' backend/test.txt
 assert_published_bug_title 316 'fix(backend): 버그 수정 (#316)'
@@ -655,7 +701,7 @@ GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_E
   CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
   CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
   JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+  "${EXECUTOR[@]}" --repo "$runner_repo" \
     --decision-file "$TEST_ROOT/repair-decision.json" --event-key repair:401 \
     --apply > "$TEST_ROOT/repair-output" 2>&1 || repair_exit=$?
 if [ "$repair_exit" -ne 0 ]; then
@@ -664,9 +710,8 @@ if [ "$repair_exit" -ne 0 ]; then
   exit 1
 fi
 grep -Fq "codex push verified:" "$TEST_ROOT/repair-output"
-grep -Fq '백엔드·프론트 전체 테스트는 돌리지 마라' "$TEST_ROOT/codex-exec.log.prompt"
-assert_long_command_wait review-repair
-if grep -Fq '마지막에 한 번만' "$TEST_ROOT/codex-exec.log.prompt"; then
+assert_guide_sections review-repair "$TEST_ROOT/codex-exec.log.prompt" '리뷰 반려 수리' '수리 테스트 범위'
+if grep -Fq "'구현 테스트 범위'" "$TEST_ROOT/codex-exec.log.prompt"; then
   echo 'repair prompt must not ask for the full suite' >&2
   exit 1
 fi
@@ -730,6 +775,9 @@ jq '(.candidates[] | select(.id == "finished")) |= (.status="completed" | .spec_
 mv "$queue.next" "$queue"
 mkdir -p .agent-os/adr
 printf '# ADR link moved to archive\n' > .agent-os/adr/adr-001-fixture.md
+if [ "${PROMOTION_MUTATE_PRESERVED:-0}" = 1 ]; then
+  printf 'unexpected file\n' > .agent-os/specs/current/untracked.md
+fi
 EOF
 chmod +x "$TEST_ROOT/bin/spec-planner-fixture"
 
@@ -768,13 +816,27 @@ gh() {
   esac
 }
 export -f gh
+cat > "$TEST_ROOT/bin/gh-promotion-fixture" <<'EOF'
+#!/usr/bin/env bash
+gh "$@"
+EOF
+chmod +x "$TEST_ROOT/bin/gh-promotion-fixture"
 mkdir "$TEST_ROOT/promotion-meta"
+promotion_code=0
+PROMOTION_MUTATE_PRESERVED=1 GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
+  GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 \
+  JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
+  "${EXECUTOR[@]}" --repo "$runner_repo" --decision-file "$TEST_ROOT/promotion.json" \
+  --event-key promotion:preserved-fixture --apply > "$TEST_ROOT/promotion-preserved-output" 2>&1 || promotion_code=$?
+test "$promotion_code" -eq 20
+grep -q '"reason":"promotion_changed_preserved_spec"' "$TEST_ROOT/promotion-preserved-output"
+test -z "$(git --git-dir="$runner_remote" for-each-ref --format='%(refname)' 'refs/heads/automation/spec-*')"
 PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" \
-  PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN=gh GITHUB_REPOSITORY=fixture/repo \
+  PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
   GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 JDSNACK_LOOP_EXECUTOR=real \
   GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com \
   JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
-  bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$runner_repo" \
+  "${EXECUTOR[@]}" --repo "$runner_repo" \
     --decision-file "$TEST_ROOT/promotion.json" --event-key promotion:fixture --apply \
     > "$TEST_ROOT/promotion-output" 2>&1 || { cat "$TEST_ROOT/promotion-output" >&2; exit 1; }
 
@@ -827,7 +889,7 @@ git init -q -b main "$recovery_repo"
 git -C "$recovery_repo" config user.name test
 git -C "$recovery_repo" config user.email test@example.com
 mkdir -p "$recovery_repo/scripts"
-cp "$ROOT_DIR/scripts/"{create-codex-worktree,publish-codex-branch}.sh "$recovery_repo/scripts/"
+cp "$ROOT_DIR/scripts/"create-codex-worktree.sh "$recovery_repo/scripts/"
 cp -R "$TEST_ROOT/.agent-os" "$recovery_repo/"
 rm -rf "$recovery_repo/.agent-os/runtime"
 plan="$recovery_repo/.agent-os/specs/current/plan.md"
@@ -843,7 +905,7 @@ recovery() {
   jq -cn --arg sha "$1" '{status:"reconcile_ticket", spec_slug:"current", ticket_id:"T1", pull:400, merge_sha:$sha}' > "$recovery_decision"
   GH_BIN=true CODEX_BIN=missing-codex CLAUDE_BIN=missing-claude \
   JDSNACK_PR_BODY_FILE="$TEST_ROOT/recovery-body.md" JDSNACK_WORKTREE_TMPDIR="$TEST_ROOT/recovery-worktrees" \
-    bash "$ROOT_DIR/scripts/autonomous-spec-loop.sh" --repo "$recovery_repo" \
+    "${EXECUTOR[@]}" --repo "$recovery_repo" \
       --decision-file "$recovery_decision" --event-key "recovery:$1" --apply > "$TEST_ROOT/recovery-output" 2>&1
 }
 recovery_code=0
@@ -859,17 +921,82 @@ git --git-dir="$recovery_remote" show codex/plan-sync-400:.agent-os/specs/curren
   grep -qx -- '- 구현 상태: `completed`'
 diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/recovery-body.md")
 
-# Run the WSL-specific fixture last so it cannot mask an earlier regression
-# when the document harness reports the known host error as a warning.
-profile_fn="$(sed -n '/^windows_profile_dir() {/,/^}/p' "$ROOT_DIR/scripts/autonomous-spec-loop.sh")"
-test -n "$profile_fn"
-test "$(PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe \
-  bash -c "$profile_fn"'
-windows_profile_dir')" = /mnt/c/Users/dev
-if PATH=/usr/bin:/bin JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN=/opt/codex/codex.exe bash -c "$profile_fn"'
-windows_profile_dir' >/dev/null 2>&1; then
-  echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
+# Codex app-server transport (#615): the client runs against a fake server,
+# and run_codex falls back to exec only when the app server cannot start.
+if command -v node >/dev/null 2>&1; then
+  node --test "$ROOT_DIR/scripts/codex-app-server-run-test.mjs" > "$TEST_ROOT/app-server-client-test" 2>&1 \
+    || { tail -n 40 "$TEST_ROOT/app-server-client-test" >&2; exit 1; }
+  transport_run() {
+    env "$@" JDSNACK_CODEX_SESSIONS_DIR="$TEST_ROOT/empty-sessions" node --input-type=module -e '
+      const {Executor} = await import(process.argv[2]);
+      const executor = new Executor({"--repo": process.argv[3]});
+      executor.worktree = process.argv[3]; executor.branch = "codex/transport-T1";
+      const result = await executor.runCodex({model:"m",effort:"low"}, "프롬프트");
+      process.exitCode = result.code;
+    ' transport "$ROOT_DIR/scripts/loop-execute.mjs" "$TEST_ROOT"
+  }
+  cat > "$TEST_ROOT/bin/exec-codex" <<'FIXTURE'
+#!/usr/bin/env bash
+printf 'exec ran: %s\n' "$*"
+FIXTURE
+  printf '#!/usr/bin/env bash\nexit "$NODE_FIXTURE_EXIT"\n' > "$TEST_ROOT/bin/node-fixture"
+  chmod +x "$TEST_ROOT/bin/exec-codex" "$TEST_ROOT/bin/node-fixture"
+  # A Linux codex binary defaults to exec; only codex.exe defaults to app-server.
+  transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT= > "$TEST_ROOT/transport-out" 2>&1
+  grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
+  transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
+    JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=75 > "$TEST_ROOT/transport-out" 2>&1
+  grep -q 'codex app-server unavailable; running this turn with codex exec' "$TEST_ROOT/transport-out"
+  grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
+  transport_exit=0
+  transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
+    JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=1 > "$TEST_ROOT/transport-out" 2>&1 || transport_exit=$?
+  test "$transport_exit" -eq 1
+  if grep -q 'exec ran' "$TEST_ROOT/transport-out"; then
+    echo 'a failed app-server turn must not be repeated with exec' >&2
+    exit 1
+  fi
+  transport_run CODEX_BIN="$ROOT_DIR/scripts/test-fixtures/fake-codex-app-server/codex" \
+    JDSNACK_CODEX_TRANSPORT=app-server FAKE_APP_SERVER_MODE=complete > "$TEST_ROOT/transport-out" 2>&1
+  grep -q 'Starting Codex app-server turn for codex/transport-T1' "$TEST_ROOT/transport-out"
+  grep -q '구현 완료' "$TEST_ROOT/transport-out"
+fi
+
+# Loop guide (ADR-043): a branch made before the guide existed still gets the
+# rules, inline from the runner's copy; a branch that has it gets only a pointer.
+guide_run() {
+  node --input-type=module -e '
+    const {Executor} = await import(process.argv[2]);
+    const executor = new Executor({"--repo": process.argv[3]});
+    executor.worktree = process.argv[4];
+    process.stdout.write(executor.guide("리뷰 반려 수리"));
+  ' guide "$ROOT_DIR/scripts/loop-execute.mjs" "$ROOT_DIR" "$1"
+}
+mkdir -p "$TEST_ROOT/old-branch"
+guide_run "$TEST_ROOT/old-branch" > "$TEST_ROOT/guide-out"
+grep -Fq "'공통 규칙', '리뷰 반려 수리' 절을 읽고" "$TEST_ROOT/guide-out"
+grep -Fq '이 브랜치에는 그 문서가 없어 실행기 사본을 붙인다.' "$TEST_ROOT/guide-out"
+grep -Fq 'yield_time_ms를 120000~300000' "$TEST_ROOT/guide-out"
+guide_run "$ROOT_DIR" > "$TEST_ROOT/guide-out"
+test "$(wc -l < "$TEST_ROOT/guide-out")" -eq 0
+if grep -Fq '이 브랜치에는 그 문서가 없어' "$TEST_ROOT/guide-out"; then
+  echo 'a branch with the guide must not get it inline' >&2
   exit 1
 fi
 
-printf 'Autonomous Spec loop tests passed\n'
+# Run the WSL-specific fixture last so it cannot mask an earlier regression
+# when the document harness reports the known host error as a warning.
+profile_result() {
+  JDSNACK_WINDOWS_CMD=/nonexistent/cmd.exe CODEX_BIN="$1" node --input-type=module -e '
+    const {windowsProfile} = await import(process.argv[2]);
+    const profile = windowsProfile();
+    if (!profile) process.exitCode = 1;
+    else process.stdout.write(profile);
+  ' profile "$ROOT_DIR/scripts/loop-execute.mjs"
+}
+test "$(profile_result /mnt/c/Users/dev/AppData/Local/Programs/OpenAI/Codex/bin/codex.exe)" = /mnt/c/Users/dev
+if profile_result /opt/codex/codex.exe; then
+  echo 'windows_profile_dir must fail without cmd.exe or a profile path' >&2
+  exit 1
+fi
+printf 'loop-execute tests passed\n'

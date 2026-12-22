@@ -56,7 +56,7 @@ test_contract_failure_aggregation() {
 
 test_contract_failure_aggregation
 
-pwsh -NoProfile -File "$ROOT_DIR/scripts/reuse-pr-review-test.ps1" -Workspace "$ROOT_DIR"
+pwsh -NoProfile -File "$ROOT_DIR/scripts/loop-review-reuse-test.ps1" -Workspace "$ROOT_DIR"
 
 assert_contains() {
     assert_file_contains "$WORKFLOW" "$1" 'Codex branch review workflow contract is missing'
@@ -103,7 +103,7 @@ assert_contains '      base_sha: ${{ steps.resolve.outputs.base_sha }}'
 assert_contains '      head_sha: ${{ steps.resolve.outputs.head_sha }}'
 assert_contains "uses: actions/upload-artifact@v4"
 assert_contains "uses: actions/download-artifact@v4"
-assert_contains "scripts/complete-review-approval.ps1"
+assert_contains "scripts/loop-review.ps1"
 assert_contains "github.event_name == 'pull_request_target'"
 assert_contains "github.event.pull_request.head.repo.full_name == github.repository"
 assert_contains "github.event.pull_request.base.repo.full_name == github.repository"
@@ -131,7 +131,23 @@ assert_contains 'review_score: ${{ steps.review_outcome.outputs.score }}'
 assert_contains 'review_passed: ${{ steps.review_outcome.outputs.passed }}'
 # COMMENT and scores below 4 must finish run_review successfully with the gate
 # not passed, so file_rejection_issue hands the findings to the repair loop.
-FALLBACK_SCRIPT="$ROOT_DIR/scripts/review-backend-fallback.ps1"
+# loop-review.ps1 holds the Review and Approve steps in one file (ADR-045).
+# The separation-of-duties checks below read each step's own part.
+LOOP_REVIEW="$ROOT_DIR/scripts/loop-review.ps1"
+[[ -f "$LOOP_REVIEW" ]] || fail "루프 리뷰 연결부가 없습니다: $LOOP_REVIEW"
+LOOP_REVIEW_PARTS="$(mktemp -d)"
+trap 'rm -rf "$LOOP_REVIEW_PARTS"' EXIT
+awk '
+  /^# --- Step Approve: functions/ { part = "approve" }
+  /^# --- Steps / { part = "" }
+  /^if \(\$Step -eq .Approve.\) \{/ { part = "approve" }
+  /^# Step Review$/ { part = "" }
+  part == "approve" { print > approve; next }
+  { print > review }
+' review="$LOOP_REVIEW_PARTS/review.ps1" approve="$LOOP_REVIEW_PARTS/approve.ps1" "$LOOP_REVIEW"
+grep -Fq 'ghPath pr merge' "$LOOP_REVIEW_PARTS/approve.ps1" || fail 'Approve 단계 범위를 나누지 못했습니다.'
+grep -Fq '$claudeBin = ' "$LOOP_REVIEW_PARTS/review.ps1" || fail 'Review 단계 범위를 나누지 못했습니다.'
+FALLBACK_SCRIPT="$LOOP_REVIEW_PARTS/review.ps1"
 grep -Fq "if (\$decision -eq 'COMMENT' -or (\$decision -ne 'NEEDS_HUMAN' -and \$score -lt 4)) {" "$FALLBACK_SCRIPT" \
     || fail 'COMMENT·4점 미만 리뷰가 반려 이슈로 이어지지 않습니다.'
 if grep -Fq 'returned COMMENT; the review gate is not satisfied.' "$FALLBACK_SCRIPT"; then
@@ -157,7 +173,7 @@ assert_contains 'commits/$headSha/pulls'
 assert_contains '$_.head.sha -eq $headSha'
 assert_contains '$_.author_association -in @('
 assert_contains "'OWNER', 'MEMBER', 'COLLABORATOR'"
-assert_contains 'scripts/review-backend-fallback.ps1'
+assert_contains 'scripts/loop-review.ps1'
 assert_contains '-PullRequestNumber'
 assert_contains '-BaseSha'
 assert_contains '-HeadSha'
@@ -166,7 +182,7 @@ assert_contains "-notmatch '^\\d+\$'"
 assert_not_contains "\$pullRequestNumber = '\${{ github.event.pull_request.number || inputs.pr_number }}'"
 assert_contains 'GH_TOKEN: ${{ github.token }}'
 assert_not_contains 'claude --model sonnet --effort medium -p'
-FALLBACK_SCRIPT="$ROOT_DIR/scripts/review-backend-fallback.ps1"
+FALLBACK_SCRIPT="$LOOP_REVIEW_PARTS/review.ps1"
 [[ -f "$FALLBACK_SCRIPT" ]] || fail "리뷰 backend fallback 스크립트가 없습니다: $FALLBACK_SCRIPT"
 [[ -f "$ROOT_DIR/scripts/review-policy.json" ]] || fail "리뷰 정책 파일이 없습니다: scripts/review-policy.json"
 [[ -f "$ROOT_DIR/scripts/review-risk.ps1" ]] || fail "결정론적 위험도 계산기가 없습니다: scripts/review-risk.ps1"
@@ -177,8 +193,10 @@ FALLBACK_SCRIPT="$ROOT_DIR/scripts/review-backend-fallback.ps1"
 [[ -f "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh" ]] || fail "실제 Git pre-push 진입 계약 테스트가 없습니다."
 cmp -s "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" "$ROOT_DIR/.claude/skills/review-loop/SKILL.md" \
   || fail 'Codex와 Claude review-loop skill 내용이 동기화되지 않았습니다.'
-grep -Fq -- '현재 primary reviewer는 Codex이므로 Claude 호출 없이 바로 읽기 전용 리뷰를 실행합니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
-  || fail 'review-loop skill이 Codex 직접 리뷰 경로를 설명하지 않습니다.'
+grep -Fq -- '현재 primary reviewer는 Claude입니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
+  || fail 'review-loop skill이 Claude 우선 리뷰 경로를 설명하지 않습니다.'
+grep -Fq -- 'code-reviewer.md' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
+  || fail 'review-loop skill이 루브릭 정본 문서를 가리키지 않습니다.'
 grep -Fq -- 'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
   || fail 'review-loop skill이 PASS 점수와 report artifact 조건을 설명하지 않습니다.'
 [[ -f "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh" ]] || fail "빈 branch diff pre-push 계약 테스트가 없습니다."
@@ -354,7 +372,7 @@ if grep -Fq -- 'PATH|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TEMP' "$ROOT_DIR/script
 fi
 jq -e '
     .version == 1
-    and .primaryReviewer == "codex"
+    and .primaryReviewer == "claude"
     and .dryRun == false
     and .riskScore.weights.security == 30
     and .riskScore.weights.apiDbEnvironment == 20
@@ -496,9 +514,9 @@ codex_fallback_route_line="$(grep -nF -- 'Claude did not produce a usable struct
     && "$structured_result_line" -lt "$claude_success_line" \
     && "$claude_success_line" -lt "$fallback_reason_line" ]] \
     || fail 'Codex must be the direct configured reviewer, and Claude missing/invalid results must route to Codex.'
-grep -Fq -- 'Malformed Claude output mentioning a timeout was not routed as an invalid result.' "$ROOT_DIR/scripts/review-backend-fallback-contract-test.ps1" \
+grep -Fq -- 'Malformed Claude output mentioning a timeout was not routed as an invalid result.' "$ROOT_DIR/scripts/loop-review-review-test.ps1" \
     || fail 'malformed Claude review output fallback 회귀 테스트가 없습니다.'
-grep -Fq -- 'Invoke-Tool did not preserve separate stdout/stderr for fallback classification' "$ROOT_DIR/scripts/review-backend-fallback-contract-test.ps1" \
+grep -Fq -- 'Invoke-Tool did not preserve separate stdout/stderr for fallback classification' "$ROOT_DIR/scripts/loop-review-review-test.ps1" \
     || fail 'Claude CLI 표준 출력과 오류 출력 분리 계약 테스트가 없습니다.'
 grep -Fq -- "return 'claude-invalid-structured-result'" "$FALLBACK_SCRIPT" \
     || fail 'Malformed or missing Claude structured output must route to Codex fallback.'
@@ -535,14 +553,15 @@ fi
 grep -Fq -- '$summaryLines.Count -ne 7' "$FALLBACK_SCRIPT" || fail 'review_summary는 정확히 7개의 구조화 줄만 허용해야 합니다.'
 grep -Fq -- '$rubricMatches.Count -ne 1' "$FALLBACK_SCRIPT" || fail 'review_summary rubric 중복을 차단하지 않습니다.'
 grep -Fq -- "summarySeparatorPattern = '(?:\\u2014|:)'" "$FALLBACK_SCRIPT" || fail 'review_summary must accept only the current and transition separators.'
-grep -Fq -- 'PASS\s*$summarySeparatorPattern\s+.{10,}$' "$FALLBACK_SCRIPT" || fail 'review_summary rubric은 지원하는 구분자로 PASS를 제한해야 합니다.'
+grep -Fq -- '(PASS|FAIL)\s*$summarySeparatorPattern\s+.{10,}$' "$FALLBACK_SCRIPT" || fail 'review_summary rubric은 지원하는 구분자로 PASS·FAIL을 제한해야 합니다.'
+grep -Fq -- 'if ($passCount -ne $Score)' "$FALLBACK_SCRIPT" || fail 'review_summary 점수는 PASS rubric 개수와 같아야 합니다.'
 grep -Fq -- 'score rationale:\s+$($Score)/5\s*$summarySeparatorPattern\s+.{10,}$' "$FALLBACK_SCRIPT" || fail 'review_summary 점수 설명도 지원하는 구분자로 제한해야 합니다.'
 grep -Fq -- '"<rubric>: PASS: ..."' "$FALLBACK_SCRIPT" || fail 'trusted review prompt는 ASCII colon 구분자를 요청해야 합니다.'
 grep -Fq -- '"score rationale: <reported score>/5: ..."' "$FALLBACK_SCRIPT" || fail 'trusted score prompt는 ASCII colon 구분자를 요청해야 합니다.'
 grep -Fq -- '$conclusionMatches.Count -ne 1' "$FALLBACK_SCRIPT" || fail 'review_summary conclusion 중복을 차단하지 않습니다.'
 grep -Fq -- '-Findings $findings' "$FALLBACK_SCRIPT" || fail 'review_summary 검증에 구조화 findings가 전달되지 않습니다.'
 grep -Fq -- 'When findings contain P2 or P3 items, mention every present severity in the score rationale or conclusion.' "$FALLBACK_SCRIPT" || fail 'review prompt가 P2/P3 finding의 summary 참조를 요구하지 않습니다.'
-grep -Fq -- 'A P2 finding without a summary reference was not isolated as a summary contract failure.' "$ROOT_DIR/scripts/review-backend-fallback-contract-test.ps1" || fail 'P2 finding과 summary 불일치 회귀 테스트가 없습니다.'
+grep -Fq -- 'A P2 finding without a summary reference was not isolated as a summary contract failure.' "$ROOT_DIR/scripts/loop-review-review-test.ps1" || fail 'P2 finding과 summary 불일치 회귀 테스트가 없습니다.'
 grep -Fq -- 'api --paginate --slurp $commentsEndpoint' "$FALLBACK_SCRIPT" || fail 'PASS 댓글 중복 방지를 위해 모든 PR 댓글을 조회하지 않습니다.'
 if grep -Fq -- 'api --paginate --slurp --jq' "$FALLBACK_SCRIPT"; then
     fail 'gh api --slurp와 --jq를 함께 사용하면 GitHub CLI가 댓글 조회를 거부합니다.'
@@ -550,17 +569,17 @@ fi
 grep -Fq -- 'Get-PaginatedJsonItems -Json $commentsJson' "$FALLBACK_SCRIPT" || fail '페이지 단위 PR 댓글 JSON을 PowerShell에서 평탄화하지 않습니다.'
 grep -Fq -- 'Get-ExistingPassComment -Comments $existingComments -Login $reviewLogin -HeadSha $HeadSha' "$FALLBACK_SCRIPT" || fail 'PASS 댓글 조회가 작성자와 현재 head SHA에 결합되지 않습니다.'
 grep -Fq -- 'api -X PATCH "repos/$Repository/issues/comments/$($existingComment.id)" -F "body=@$commentPath"' "$FALLBACK_SCRIPT" || fail '기존 PASS 댓글을 갱신하는 경로가 없습니다.'
-grep -Fq -- 'same-author PASS comment for the current head was not updated in place.' "$ROOT_DIR/scripts/review-backend-fallback-contract-test.ps1" || fail '동일 head의 PASS 댓글 갱신 회귀 테스트가 없습니다.'
+grep -Fq -- 'same-author PASS comment for the current head was not updated in place.' "$ROOT_DIR/scripts/loop-review-review-test.ps1" || fail '동일 head의 PASS 댓글 갱신 회귀 테스트가 없습니다.'
 grep -Fq -- '$claudeResult.FindingsContractValid' "$FALLBACK_SCRIPT" || fail 'Claude 구조화 findings 계약이 fallback 판단에 반영되지 않습니다.'
 grep -Fq -- '$claudeResult.ReviewSummaryContractValid' "$FALLBACK_SCRIPT" || fail 'Claude 구조화 summary 계약이 fallback 판단에 반영되지 않습니다.'
-APPROVAL_SCRIPT="$ROOT_DIR/scripts/complete-review-approval.ps1"
+APPROVAL_SCRIPT="$LOOP_REVIEW_PARTS/approve.ps1"
 [[ -f "$APPROVAL_SCRIPT" ]] || fail "분리된 승인 게이트 스크립트가 없습니다: $APPROVAL_SCRIPT"
 for approval_regression in \
     'paginated-changes-requested' \
     'same-timestamp-conflict' \
     'stale-current-head' \
     'case-variant-same-user'; do
-    grep -Fq -- "'$approval_regression'" "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+    grep -Fq -- "'$approval_regression'" "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
         || fail "승인 계약 회귀 테스트가 누락되었습니다: $approval_regression"
 done
 for approval_contract in \
@@ -652,19 +671,19 @@ grep -Fq -- 'REVIEW_JOB_RESULT: ${{ needs.run_review.result }}' "$ROOT_DIR/.gith
     || fail '승인 job에 상위 review job의 검증된 결과가 전달되지 않습니다.'
 grep -Fq -- '-ReviewJobResult $env:REVIEW_JOB_RESULT' "$ROOT_DIR/.github/workflows/codex-branch-review.yml" \
     || fail '승인 게이트가 상위 review job 결과를 사용하지 않습니다.'
-grep -Fq -- "State = 'DISMISSED'" "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- "State = 'DISMISSED'" "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 dismissed review state를 검증하지 않습니다.'
-grep -Fq -- "Scenario = 'stale-changes-requested-commented'" "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- "Scenario = 'stale-changes-requested-commented'" "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 후속 COMMENTED 뒤에도 stale change request를 차단하지 않습니다.'
-grep -Fq -- "Scenario = 'stale-changes-requested-dismissed'" "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- "Scenario = 'stale-changes-requested-dismissed'" "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 change request 명시적 dismissal 해제를 검증하지 않습니다.'
-grep -Fq -- 'Get-BranchProtectionApprovalRequirement -BaseBranch' "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- 'Get-BranchProtectionApprovalRequirement -BaseBranch' "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 branch protection live 검증 경로를 실행하지 않습니다.'
-grep -Fq -- 'Assert-FixedApprovalPolicy -ReviewPolicy' "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- 'Assert-FixedApprovalPolicy -ReviewPolicy' "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 고정 리뷰 정책 검증 경로를 실행하지 않습니다.'
-grep -Fq -- 'JDSNACK_FAKE_REVIEWER_PERMISSION' "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- 'JDSNACK_FAKE_REVIEWER_PERMISSION' "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 reviewer repository permission 경로를 실행하지 않습니다.'
-grep -Fq -- 'JDSNACK_FAKE_STATUS_CHECKS' "$ROOT_DIR/scripts/complete-review-approval-contract-test.ps1" \
+grep -Fq -- 'JDSNACK_FAKE_STATUS_CHECKS' "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 branch protection required check 경로를 실행하지 않습니다.'
 grep -Fq -- 'fixture_head_sha=' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" \
     || fail 'pre-push AI 리뷰 계약 테스트가 fixture HEAD를 명시적으로 검증하지 않습니다.'
@@ -714,7 +733,7 @@ fi
 diff -u <(sed 's/\r$//' "$CLAUDE_SKILL") <(sed 's/\r$//' "$AGENTS_SKILL") >/dev/null || fail ".claude와 .agents의 review-loop 스킬이 서로 다릅니다."
 for skill_contract in \
     'bash scripts/pr-contract-test.sh <N>' \
-    '현재 primary reviewer는 Codex이므로 Claude 호출 없이 바로 읽기 전용 리뷰를 실행합니다.' \
+    '현재 primary reviewer는 Claude입니다.' \
     'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' \
     'REQUEST_CHANGES는 GitHub review로 한 번 제출합니다.' \
     'COMMENT, NEEDS_HUMAN, score 4 미만은 정식 comment review를 남기고 자동 병합을 중단합니다.' \
@@ -727,7 +746,7 @@ for skill_contract in \
     'needs-human으로 멈춥니다.' \
     '현재 실행의 review check도 GitHub가 SUCCESS/pass로 완료한 경우에만 인정하며' \
     'check-run의 `head_sha`·`external_id`가 현재 PR head와 일치하는지 확인합니다.' \
-    'Codex는 구현·테스트와 현재 기본 PR 리뷰'; do
+    'Claude는 기본 PR 리뷰와 Codex 한도 시 폴백'; do
     assert_file_contains "$CLAUDE_SKILL" "$skill_contract" 'review-loop skill contract is missing'
 done
 if grep -Fq -- 'gh pr review <N> --approve' "$CLAUDE_SKILL" || grep -Fq -- 'gh pr merge <N>' "$CLAUDE_SKILL"; then
@@ -778,9 +797,9 @@ for db_isolated_job in run_review real_url_e2e; do
         record_contract_failure "Self-hosted job $db_isolated_job must blank JDSNACK_DB_URL so tests never reach the production DB"
     fi
 done
-grep -Fq -- 'Get-ReviewCheckRunsForHead -ExpectedHeadSha $HeadSha' "$ROOT_DIR/scripts/complete-review-approval.ps1" \
+grep -Fq -- 'Get-ReviewCheckRunsForHead -ExpectedHeadSha $HeadSha' "$ROOT_DIR/scripts/loop-review.ps1" \
     || fail 'Approval must verify review check metadata on the exact current PR head SHA.'
-grep -Fq -- 'ReviewCheckRun.head_sha' "$ROOT_DIR/scripts/complete-review-approval.ps1" \
+grep -Fq -- 'ReviewCheckRun.head_sha' "$ROOT_DIR/scripts/loop-review.ps1" \
     || fail 'Approval must compare the review check run head SHA with the current PR head.'
 grep -Fq -- 'approval job은 check-run의 `head_sha`·`external_id`와 PR check 목록의 URL을 대조하고' "$ROOT_DIR/.agent-os/operations/review-backend-fallback.md" \
     || fail 'Review operations documentation must describe current-head and current-run check verification.'

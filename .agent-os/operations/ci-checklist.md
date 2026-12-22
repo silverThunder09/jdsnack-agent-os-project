@@ -48,11 +48,11 @@ PR Router는 통합 job에서 경로 선택(`ci-evidence-detect-{attempt}`) JSON
 - `.github/workflows/docs-harness.yml`
 - PR 메타데이터 계약은 `.github/workflows/pr-ci-router.yml`의 `Validate PR contract`와 `scripts/pr-contract-test.sh`가 검증합니다.
 - `.github/workflows/backend-ci.yml`
-- PR 운영 스크립트 변경 시 `scripts/pr-feedback-detector-test.sh`로 반려·CI 오류·환경 실패 경계를 검증하고 Docs Harness에서 실행합니다.
+- PR 운영 스크립트 변경 시 `scripts/loop-feedback-detect-test.sh`로 반려·CI 오류·환경 실패 경계를 검증하고 Docs Harness에서 실행합니다. 반려 게시와 scan은 `loop-feedback-file-test.sh`·`loop-feedback-scan-test.sh`(Workflow CI)가 검증합니다.
 - Workflow 변경 시 `scripts/workflow-ci-test.sh`가 YAML 구조, PR CI Router, 반려 감지기, Codex 리뷰 workflow의 trigger·신뢰 경계를 함께 검증합니다.
-- Windows self-hosted runner의 PR feedback detector와 autonomous loop 디스패처는 공백이 없는 8.3 절대 경로 `C:\PROGRA~1\Git\bin\bash.exe`로 Git Bash를 명시적으로 사용합니다. `.gitattributes`의 `*.sh text eol=lf`로 checkout된 스크립트 줄바꿈을 고정합니다.
-- 디스패처는 `[self-hosted, jdsnack]`에서 trusted main을 checkout하고 PowerShell에서 `PYTHON_BIN`·`GH_BIN`·`JQ_BIN`의 Windows 실행 파일을 확인한 뒤 Git Bash에서 실제 의존성·큐 문서를 검사합니다. Actions `GH_TOKEN`으로 기존 큐 계약만 실행하며 PC 워커가 Codex 구현과 Spec 승격을 맡습니다. 누락·실행 실패는 `needs_human` 요약과 실패로 드러납니다. [운영 검증 절차](loop-worker.md#windows-디스패처-운영-검증)를 따릅니다.
-- 자율 큐의 `no_candidate_start_condition_satisfied`는 제품 신호 대기로 분류합니다. `needs_human`과 작업 중단을 유지하되 종료 코드 0, GitHub notice·step summary로 보고합니다. `autonomous-spec-loop-test.sh`는 이 대기의 무디스패치·무완료 기록과 잘못된 상태/준비 티켓 누락의 종료 코드 20을 함께 검증합니다.
+- Windows self-hosted runner의 리뷰 반려 게시 job은 공백이 없는 8.3 절대 경로 `C:\PROGRA~1\Git\bin\bash.exe`로 Git Bash를 명시적으로 사용합니다. `.gitattributes`의 `*.sh text eol=lf`로 checkout된 스크립트 줄바꿈을 고정합니다.
+- 작업 고르기(loop-queue)는 Actions가 아니라 개발자 PC의 loop-run이 실행합니다(ADR-050). 결과는 워커 로그의 `queue:` 줄로 확인합니다. [운영 확인](loop-worker.md#loop-queue-운영-확인)을 따릅니다.
+- 자율 큐의 `no_candidate_start_condition_satisfied`는 제품 신호 대기로 분류합니다. `needs_human`과 작업 중단을 유지하되 종료 코드 0, GitHub notice·step summary로 보고합니다. `loop-queue-test.sh`와 `loop-execute-test.sh`는 이 대기의 무디스패치·무완료 기록과 잘못된 상태/준비 티켓 누락의 종료 코드 20을 함께 검증합니다.
 - publish 검증은 실제 Git pre-push 입력에 브랜치 ref가 전달되는지, 작업 브랜치와 publish 대상이 일치하는지, 원격 SHA가 로컬 HEAD와 같은지 확인합니다. SHA 자체를 push 원본 ref로 전달하지 않습니다.
 
 ### 2. 백엔드 CI
