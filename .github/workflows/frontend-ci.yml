@@ -1,11 +1,6 @@
 name: Frontend CI
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'frontend/**'
   workflow_dispatch:
 
 permissions:

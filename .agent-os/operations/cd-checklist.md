@@ -9,7 +9,8 @@ CD는 배포 자동화 자체보다 **배포 가능한 상태인지 검증하는
 ## 현재 단계
 
 - 상태: 컨테이너 빌드 검증 v1
-- `.github/workflows/container.yml`에서 `main` 반영 후 백엔드 컨테이너 빌드와 compose 스모크 테스트를 검증합니다.
+- PR CI Router에서 머지 전에 백엔드 컨테이너 빌드·health와 Compose smoke를 검증합니다. `container.yml`의 수동 실행으로 동일 검사를 수행할 수 있습니다.
+- `container.yml`은 기존 이미지 게시 대상 경로의 main push에서 GHCR에 두 이미지의 `latest`와 merge SHA 태그를 게시하고 `compose.prod.yaml`의 SHA 태그 pull을 검증합니다.
 - 1차 MVP에는 외부 AI 비밀값 배포 검증이 없습니다.
 - EC2 수동 배포와 운영 배포 검증은 아직 실행하지 않았습니다.
 
