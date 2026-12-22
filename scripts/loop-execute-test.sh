@@ -944,6 +944,30 @@ FIXTURE
   # A Linux codex binary defaults to exec; only codex.exe defaults to app-server.
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT= > "$TEST_ROOT/transport-out" 2>&1
   grep -Fq "exec ran: exec --cd $TEST_ROOT" "$TEST_ROOT/transport-out"
+  if grep -Fq 'windows.sandbox' "$TEST_ROOT/transport-out"; then
+    echo 'a Linux codex must not get the Windows sandbox override' >&2
+    exit 1
+  fi
+  # Windows codex.exe runs in the MXC sandbox: the legacy unelevated one makes
+  # node child processes (Playwright browsers and workers) fail with spawn EPERM.
+  mkdir -p "$TEST_ROOT/winbin"
+  cp "$TEST_ROOT/bin/exec-codex" "$TEST_ROOT/winbin/codex.exe"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${@: -1}"\n' > "$TEST_ROOT/winbin/wslpath"
+  chmod +x "$TEST_ROOT/winbin/codex.exe" "$TEST_ROOT/winbin/wslpath"
+  transport_run PATH="$TEST_ROOT/winbin:$PATH" CODEX_BIN="$TEST_ROOT/winbin/codex.exe" JDSNACK_CODEX_TRANSPORT=exec > "$TEST_ROOT/transport-out" 2>&1
+  grep -Fq 'model_reasoning_effort="low" --config windows.sandbox="mxc" 프롬프트' "$TEST_ROOT/transport-out"
+  transport_run PATH="$TEST_ROOT/winbin:$PATH" CODEX_BIN="$TEST_ROOT/winbin/codex.exe" JDSNACK_CODEX_TRANSPORT=exec \
+    JDSNACK_CODEX_WINDOWS_SANDBOX= > "$TEST_ROOT/transport-out" 2>&1
+  grep -Fq 'exec ran: exec --cd' "$TEST_ROOT/transport-out"
+  if grep -Fq 'windows.sandbox' "$TEST_ROOT/transport-out"; then
+    echo 'an empty JDSNACK_CODEX_WINDOWS_SANDBOX must leave the sandbox to config.toml' >&2
+    exit 1
+  fi
+  transport_exit=0
+  transport_run PATH="$TEST_ROOT/winbin:$PATH" CODEX_BIN="$TEST_ROOT/winbin/codex.exe" JDSNACK_CODEX_TRANSPORT=exec \
+    'JDSNACK_CODEX_WINDOWS_SANDBOX=mxc" --x' > "$TEST_ROOT/transport-out" 2>&1 || transport_exit=$?
+  test "$transport_exit" -ne 0
+  grep -q 'codex_windows_sandbox_invalid' "$TEST_ROOT/transport-out"
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
     JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=75 > "$TEST_ROOT/transport-out" 2>&1
   grep -q 'codex app-server unavailable; running this turn with codex exec' "$TEST_ROOT/transport-out"
