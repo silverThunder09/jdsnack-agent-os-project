@@ -124,7 +124,7 @@ PR의 주 목적은 PR 본문에 한 문장으로 설명할 수 있어야 합니
 
 문서 하네스의 [PR 계약 실행 테스트](../../scripts/pr-contract-test-test.sh)는 예외가 선언된 제품 코드·Spec 추적성·문서 하네스 변경을 허용하는지, Spec 추적성과 운영 스크립트의 혼합을 거부하는지 로컬과 CI 모드에서 확인합니다.
 
-`automation/spec-*` 승격은 Spec 문서, 활성 인덱스, 실행 큐와 필요한 Markdown 링크 수정으로 범위를 검증합니다. 운영 PR이 변경한 자동화 흐름은 `docs/architecture/system-overview.md`에 함께 반영할 수 있습니다.
+`automation/spec-*` 승격은 Spec 문서, 활성 인덱스, 실행 큐와 필요한 Markdown 링크 수정으로 범위를 검증합니다. `.agent-os/`와 `docs/` 밖의 Markdown 변경은 해당 승격에서 보관한 Spec을 가리키는 링크 경로만 갱신한 경우에 허용합니다. 운영 PR이 변경한 자동화 흐름은 `docs/architecture/system-overview.md`에 함께 반영할 수 있습니다.
 
 분리 예시:
 

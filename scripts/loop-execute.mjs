@@ -864,10 +864,25 @@ ${reviewInput}\n`;
       const status = git(this.worktree, ['status', '--porcelain', '--untracked-files=all', '--', preserved]);
       if (status.code || status.stdout) stop('promotion_changed_preserved_spec');
     }
-    checked(python, [path.join(this.worktree, 'scripts/check-ai-readiness.py')]);
+    // The planner must leave protected documents alone. Apply the archive link
+    // exception only here, after checking the planner's changes.
+    const externalDocs = plan.paths.filter((file) => !file.startsWith('.agent-os/') && !file.startsWith('docs/'));
+    if (externalDocs.length) {
+      const status = git(this.worktree, ['--literal-pathspecs', 'status', '--porcelain', '--untracked-files=all', '--', ...externalDocs]);
+      if (status.code || status.stdout) stop('promotion_changed_linked_document');
+    }
+    const staged = gitText(this.worktree, ['diff', '--cached', '--name-only', '--no-renames', '-z']);
+    if (staged.split('\0').some((file) => file && !file.startsWith('.agent-os/') && !file.startsWith('docs/'))) {
+      stop('promotion_staged_unrelated_file');
+    }
+    const repaired = JSON.parse(this.engine(['rewrite-promotion-links', '--promotion', JSON.stringify(plan)], this.worktree));
+    checked(python, [path.join(scripts, 'check-ai-readiness.py')], {
+      cwd: this.worktree, env: { ...env, JDSNACK_AI_READINESS_ROOT: this.worktree },
+    });
     gitText(this.worktree, ['diff', '--check']);
     gitText(this.worktree, ['add', '.agent-os']);
     if (fs.existsSync(path.join(this.worktree, 'docs'))) gitText(this.worktree, ['add', 'docs']);
+    if (repaired.length) gitText(this.worktree, ['--literal-pathspecs', 'add', '--', ...repaired]);
     if (git(this.worktree, ['diff', '--cached', '--quiet']).code === 0) stop('spec_planner_created_no_changes');
     const body = `## 배경 · 문제 (Why)
 
@@ -894,7 +909,7 @@ ${reviewInput}\n`;
 - 위험도: \`Light\`.
 - 작업 시작 체크포인트: 루프 디스패처가 선택한 후보 \`${candidate.id}\`의 문서 승격.
 - 주 목적: 후보 문서를 활성 Spec으로 등록합니다.
-- 같은 PR에 포함한 이유: 새 Spec 문서, 활성 인덱스, 실행 큐를 함께 머지해야 인덱스와 큐가 같은 Spec을 가리키고 첫 티켓을 선택할 수 있습니다.
+- 같은 PR에 포함한 이유: 새 Spec 문서, 활성 인덱스, 실행 큐를 함께 머지해야 첫 티켓을 선택할 수 있습니다. 완료 Spec을 보관하는 경우 해당 Spec을 가리키던 링크 경로도 같은 PR에서 갱신합니다.
 - 별도 PR로 분리한 항목: 제품 코드와 기능 테스트는 구현 티켓에서 진행합니다.
 - 예외 적용 여부: 있음.
 

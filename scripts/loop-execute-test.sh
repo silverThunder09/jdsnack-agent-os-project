@@ -741,18 +741,36 @@ git --git-dir="$runner_remote" merge-base --is-ancestor main codex/issue-349
 test "$(git --git-dir="$runner_remote" show codex/issue-349:backend/receipt.txt)" = 'draft to recover'
 
 # TC-03: promote beside an unfinished spec and archive only the completed spec.
+# Issue #600: the actual readiness gate passes after inbound links are rewritten.
 mkdir -p "$runner_repo/.agent-os/archive/specs"
 mkdir -p "$runner_repo/.agent-os/specs/finished"
 cp "$TEST_ROOT/completed-plan.md" "$runner_repo/.agent-os/specs/finished/plan.md"
+mkdir -p "$runner_repo/.agent-os/specs/current/details" "$runner_repo/docs" "$runner_repo/evals"
+cat > "$runner_repo/.agent-os/specs/current/details/requirements.md" <<'EOF'
+# Preserved requirements
+
+[Archived plan](../../finished/plan.md#t1-first) · [Spec directory](../../finished/)
+[Unrelated plan](../plan.md) · [Local anchor](#preserved-requirements) · [External](https://example.com/finished/plan.md)
+[Preserved reference]: ../../finished/plan.md "Plan title"
+EOF
+printf '%s\n' '[Archived plan](../.agent-os/specs/finished/plan.md)' > "$runner_repo/docs/guide.md"
+printf '%s\n' '[Archived plan](.agent-os/specs/finished/plan.md)' > "$runner_repo/README.md"
+cat > "$runner_repo/.agent-os/ai-readiness.yml" <<'EOF'
+fail_on_broken_refs: true
+exclude:
+  - .agent-os/archive
+EOF
+printf '%s\n' '{"total":100,"meta":{"scored_at":"fixture","git_branch":"main"}}' > "$runner_repo/docs/ai-readiness-score.json"
+printf '%s\n' '{"cases":[{"id":"promotion","prompt":"Promote","expected_paths":[".agent-os/standards/index.yml"],"required_checks":["links"],"constraints":["preserve"],"status":"not-run"}]}' > "$runner_repo/evals/context-tasks.json"
 printf '  - .agent-os/specs/finished\n' >> "$runner_repo/.agent-os/standards/index.yml"
 queue="$runner_repo/.agent-os/product/spec-queue.json"
 jq '.candidates += [.candidates[0] | .id="finished" | .slug="finished" | .spec_path=".agent-os/specs/finished"]' "$queue" > "$queue.next"
 mv "$queue.next" "$queue"
 touch "$runner_repo/.agent-os/archive/specs/.gitkeep" "$runner_repo/.agent-os/product/roadmap.md" \
   "$runner_repo/.agent-os/product/spec-backlog.md"
-cp "$ROOT_DIR/scripts/autonomous_spec_loop.py" "$runner_repo/scripts/"
-printf 'print("fixture documentation check passed")\n' > "$runner_repo/scripts/check-ai-readiness.py"
-git -C "$runner_repo" add .agent-os scripts
+cp "$ROOT_DIR/scripts/"{autonomous_spec_loop.py,check-ai-readiness.py,spec_archive_links.py} "$runner_repo/scripts/"
+python3 "$runner_repo/scripts/check-ai-readiness.py" > "$TEST_ROOT/promotion-readiness-before"
+git -C "$runner_repo" add .agent-os scripts docs evals README.md
 git -C "$runner_repo" commit -qm 'promotion fixture setup'
 git -C "$runner_repo" push -q origin main
 
@@ -768,6 +786,12 @@ printf '# Requirements\n' > .agent-os/specs/issue-304/requirements.md
 printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- paths: [.agent-os/specs/issue-304/]\n' > .agent-os/specs/issue-304/plan.md
 printf 'active_specs:\n  - .agent-os/specs/current\n  - .agent-os/specs/issue-304\n' > .agent-os/standards/index.yml
 mv .agent-os/specs/finished .agent-os/archive/specs/finished
+if [ "${PROMOTION_ASSERT_BROKEN:-0}" = 1 ]; then
+  if python3 scripts/check-ai-readiness.py > "$PROMOTION_META/readiness-after-move" 2>&1; then
+    exit 1
+  fi
+  grep -Fq 'broken Markdown link: .agent-os/specs/current/details/requirements.md -> ../../finished/plan.md' "$PROMOTION_META/readiness-after-move"
+fi
 queue=.agent-os/product/spec-queue.json
 jq '(.candidates[] | select(.id == "finished")) |= (.status="completed" | .spec_path=".agent-os/archive/specs/finished")
   | .candidates += [{id:"issue-304",slug:"issue-304",title:"Export analysis report",priority:0,status:"active",
@@ -775,9 +799,11 @@ jq '(.candidates[] | select(.id == "finished")) |= (.status="completed" | .spec_
 mv "$queue.next" "$queue"
 mkdir -p .agent-os/adr
 printf '# ADR link moved to archive\n' > .agent-os/adr/adr-001-fixture.md
-if [ "${PROMOTION_MUTATE_PRESERVED:-0}" = 1 ]; then
-  printf 'unexpected file\n' > .agent-os/specs/current/untracked.md
-fi
+case "${PROMOTION_MUTATE_PRESERVED:-}" in
+  untracked) printf 'unexpected file\n' > .agent-os/specs/current/untracked.md ;;
+  content) printf '\nUnexpected paragraph.\n' >> .agent-os/specs/current/details/requirements.md ;;
+  link) sed -i 's#../../finished/plan.md#../../archive/specs/finished/plan.md#g' .agent-os/specs/current/details/requirements.md ;;
+esac
 EOF
 chmod +x "$TEST_ROOT/bin/spec-planner-fixture"
 
@@ -812,6 +838,17 @@ gh() {
     'api repos/{owner}/{repo}/pulls/1/commits')
       git --git-dir="$PROMOTION_REMOTE" log --format=%s "main..$(cat "$PROMOTION_META/branch")"
       ;;
+    'api repos/{owner}/{repo}/pulls/1/files')
+      local patch
+      patch="$(git --git-dir="$PROMOTION_REMOTE" diff --no-color "main...$(cat "$PROMOTION_META/branch")" -- README.md | sed -n '/^@@ /,$p')"
+      if [ "${PROMOTION_TAMPER_PATCH:-0}" = 1 ]; then
+        patch="${patch/+\[Archived plan\]/+[Changed label]}"
+      fi
+      jq -n --arg patch "$patch" '[[
+        {filename:".agent-os/archive/specs/finished/plan.md",status:"renamed",previous_filename:".agent-os/specs/finished/plan.md"},
+        {filename:"README.md",status:"modified",additions:1,deletions:1,patch:$patch}
+      ]]'
+      ;;
     *) return 2 ;;
   esac
 }
@@ -822,16 +859,18 @@ gh "$@"
 EOF
 chmod +x "$TEST_ROOT/bin/gh-promotion-fixture"
 mkdir "$TEST_ROOT/promotion-meta"
-promotion_code=0
-PROMOTION_MUTATE_PRESERVED=1 GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
-  GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 \
-  JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
-  "${EXECUTOR[@]}" --repo "$runner_repo" --decision-file "$TEST_ROOT/promotion.json" \
-  --event-key promotion:preserved-fixture --apply > "$TEST_ROOT/promotion-preserved-output" 2>&1 || promotion_code=$?
-test "$promotion_code" -eq 20
-grep -q '"reason":"promotion_changed_preserved_spec"' "$TEST_ROOT/promotion-preserved-output"
+for mutation in untracked content link; do
+  promotion_code=0
+  PROMOTION_MUTATE_PRESERVED="$mutation" GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
+    GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 \
+    JDSNACK_WORKTREE_TMPDIR="$runner_worktrees" CODEX_BIN="$TEST_ROOT/bin/spec-planner-fixture" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" --decision-file "$TEST_ROOT/promotion.json" \
+    --event-key "promotion:preserved-$mutation" --apply > "$TEST_ROOT/promotion-preserved-output" 2>&1 || promotion_code=$?
+  test "$promotion_code" -eq 20
+  grep -q '"reason":"promotion_changed_preserved_spec"' "$TEST_ROOT/promotion-preserved-output"
+done
 test -z "$(git --git-dir="$runner_remote" for-each-ref --format='%(refname)' 'refs/heads/automation/spec-*')"
-PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" \
+PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" PROMOTION_ASSERT_BROKEN=1 \
   PROMOTION_CONTRACT="$ROOT_DIR/scripts/pr-contract-test.sh" GH_BIN="$TEST_ROOT/bin/gh-promotion-fixture" GITHUB_REPOSITORY=fixture/repo \
   GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security CODEX_PUSH_ATTEMPTS=1 JDSNACK_LOOP_EXECUTOR=real \
   GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com \
@@ -848,7 +887,15 @@ diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## 
 # Harness doc link fixes made while archiving must ship with the promotion.
 git --git-dir="$runner_remote" cat-file -e "$(cat "$TEST_ROOT/promotion-meta/branch"):.agent-os/adr/adr-001-fixture.md"
 promoted_branch="$(cat "$TEST_ROOT/promotion-meta/branch")"
-git --git-dir="$runner_remote" diff --exit-code "main...$promoted_branch" -- .agent-os/specs/current
+preserved_doc=.agent-os/specs/current/details/requirements.md
+test "$(git --git-dir="$runner_remote" diff --name-only "main...$promoted_branch" -- .agent-os/specs/current)" = "$preserved_doc"
+diff -u <(sed 's#../../finished/#../../archive/specs/finished/#g' "$runner_repo/$preserved_doc") \
+  <(git --git-dir="$runner_remote" show "$promoted_branch:$preserved_doc")
+test "$(git --git-dir="$runner_remote" show "$promoted_branch:docs/guide.md")" = '[Archived plan](../.agent-os/archive/specs/finished/plan.md)'
+test "$(git --git-dir="$runner_remote" show "$promoted_branch:README.md")" = '[Archived plan](.agent-os/archive/specs/finished/plan.md)'
+PROMOTION_META="$TEST_ROOT/promotion-meta" PROMOTION_REMOTE="$runner_remote" PROMOTION_TAMPER_PATCH=1 \
+  bash "$ROOT_DIR/scripts/pr-contract-test.sh" 1 > "$TEST_ROOT/promotion-tampered-contract" 2>&1 && exit 1
+grep -Fq '승격 범위 밖의 Markdown 변경은 보관 링크 경로 갱신만 허용합니다.' "$TEST_ROOT/promotion-tampered-contract"
 git --git-dir="$runner_remote" cat-file -e "$promoted_branch:.agent-os/archive/specs/finished/plan.md"
 git --git-dir="$runner_remote" show "$promoted_branch:.agent-os/product/spec-queue.json" |
   jq -e '[.candidates[] | select(.status == "active") | .id] == ["current","issue-304"]' >/dev/null

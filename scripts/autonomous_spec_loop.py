@@ -17,6 +17,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+# Keep the shared worker checkout clean when importing a sibling script.
+sys.dont_write_bytecode = True
+# Windows embedded Python omits the invoking script's directory from sys.path.
+if getattr(sys.flags, "safe_path", False):
+    sys.path.append(str(Path(__file__).resolve().parent))
+from spec_archive_links import PROMOTION_DOC_DIRS, link_repairs, markdown_paths
+
 
 class LoopError(RuntimeError):
     pass
@@ -309,10 +316,26 @@ def promotion_scope(repo: Path, specs: list[ActiveSpec], candidate: dict[str, An
         raise LoopError("promotion has no available active spec path")
     paths = [*PROMOTION_PATHS, f"{target}/"]
     if archived:
-        # the executor (loop-execute.mjs) stages archive link repairs under both directories.
-        paths.extend([f"{archive_source}/", f"{archive_target}/", ".agent-os/", "docs/"])
+        external_docs = [doc for doc in markdown_paths(repo) if not doc.startswith(PROMOTION_DOC_DIRS)]
+        linked_docs = [doc for doc, _ in link_repairs(repo, external_docs, archive_source, archive_target)]
+        paths.extend([f"{archive_source}/", f"{archive_target}/", *PROMOTION_DOC_DIRS, *linked_docs])
     return {"target": target, "archive_source": archive_source, "archive_target": archive_target,
             "preserved": preserved, "paths": valid_paths(repo, paths)}
+
+
+def rewrite_promotion_links(repo: Path, promotion: dict[str, Any]) -> list[str]:
+    source, target = promotion["archive_source"], promotion["archive_target"]
+    if not source:
+        return []
+    paths = set(promotion["paths"])
+    documents = [doc for doc in markdown_paths(repo, include_untracked=True)
+                 if doc.startswith(PROMOTION_DOC_DIRS) or doc in paths]
+    rewritten_outside_doc_dirs = []
+    for doc, content in link_repairs(repo, documents, source, target):
+        (repo / doc).write_bytes(content)
+        if not doc.startswith(PROMOTION_DOC_DIRS):
+            rewritten_outside_doc_dirs.append(doc)
+    return rewritten_outside_doc_dirs
 
 
 def validate_promotion(repo: Path, promotion: dict[str, Any]) -> None:
@@ -548,7 +571,8 @@ def validate_queue(queue: dict[str, Any]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["decide", "record", "validate", "ingest-issue", "claim",
-                                            "promotion-plan", "validate-promotion", "reconcile-ticket"])
+                                            "promotion-plan", "validate-promotion", "rewrite-promotion-links",
+                                            "reconcile-ticket"])
     parser.add_argument("--repo", default=".")
     parser.add_argument("--event", default="manual")
     parser.add_argument("--event-key", default="")
@@ -596,6 +620,9 @@ def main() -> int:
             return 0
         if args.command == "validate-promotion":
             validate_promotion(repo, json.loads(args.promotion))
+            return 0
+        if args.command == "rewrite-promotion-links":
+            print(json.dumps(rewrite_promotion_links(repo, json.loads(args.promotion))))
             return 0
         if args.command == "ingest-issue":
             if not args.issue_number or not args.issue_title:

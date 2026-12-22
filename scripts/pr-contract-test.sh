@@ -2,6 +2,7 @@
 set -euo pipefail
 
 TITLE_CONTRACT="$(dirname -- "${BASH_SOURCE[0]}")/commit_title.py"
+ARCHIVE_LINK_CONTRACT="$(dirname -- "${BASH_SOURCE[0]}")/spec_archive_links.py"
 
 usage() {
   echo "Usage: $0 <PR_NUMBER>" >&2
@@ -139,6 +140,7 @@ has_spec_index=0
 has_spec_queue=0
 has_non_spec_feature=0
 has_non_promotion_file=0
+promotion_link_docs=()
 has_backend=0
 has_frontend=0
 has_api_implementation=0
@@ -186,6 +188,7 @@ while IFS= read -r file; do
     .agent-os/standards/index.yml) has_spec_index=1 ;;
     .agent-os/product/spec-queue.json) has_spec_queue=1 ;;
     .agent-os/*.md|docs/*.md|'') ;;
+    *.md) promotion_link_docs+=("$file") ;;
     *) has_non_promotion_file=1 ;;
   esac
 
@@ -222,6 +225,15 @@ if [ "$has_feature" -eq 1 ] && [ "$has_operations" -eq 1 ]; then
     fi
   fi
   if [[ "$promotion_branch" == automation/spec-* ]]; then
+    if [ "${#promotion_link_docs[@]}" -gt 0 ]; then
+      if [ "$target" = "local HEAD" ]; then
+        "$PYTHON_BIN" -X utf8 "$ARCHIVE_LINK_CONTRACT" local "$base_sha" "$files" "${promotion_link_docs[@]}" \
+          || add_error "승격 범위 밖의 Markdown 변경은 보관 링크 경로 갱신만 허용합니다."
+      elif ! gh api "repos/{owner}/{repo}/pulls/$PR_NUMBER/files" --paginate --slurp \
+          | "$PYTHON_BIN" -X utf8 "$ARCHIVE_LINK_CONTRACT" remote "${promotion_link_docs[@]}"; then
+        add_error "승격 범위 밖의 Markdown 변경은 보관 링크 경로 갱신만 허용합니다."
+      fi
+    fi
     warnings+=("자동 Spec 승격에 필요한 문서·활성 인덱스·큐 변경이 함께 있습니다.")
   elif [ "$has_spec" -eq 1 ] && [ "$has_non_spec_feature" -eq 0 ] \
       && [ "$has_spec_index" -eq 0 ] && [ "$has_spec_queue" -eq 0 ]; then
