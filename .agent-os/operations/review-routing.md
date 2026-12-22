@@ -32,6 +32,6 @@
 
 ## 자동 병합 게이트
 
-`scripts/review-policy.json`의 `dryRun`은 `false`이며 현재 기본 reviewer는 `codex`입니다. 현재 PR head에 대해 리뷰 결과 `PASS`와 4점 이상, PR 계약, PR CI Gate, 모든 branch-required check, 미해결 `CHANGES_REQUESTED` 부재가 확인되면 Squash auto-merge를 큐에 넣습니다. 구현과 리뷰 backend가 같아도 같은 기준을 적용합니다.
+`scripts/review-policy.json`의 `dryRun`은 `false`이며 현재 기본 reviewer는 `codex`입니다. 현재 PR head에 대해 리뷰 결과 `PASS`와 4점 이상, PR 계약, PR CI Gate, 모든 branch-required check, 미해결 `CHANGES_REQUESTED` 부재가 확인되면 리뷰한 커밋을 Squash 머지합니다. 구현과 리뷰 backend가 같아도 같은 기준을 적용합니다.
 
 위험도는 PR 라벨과 리뷰 경로만 결정하며 점수 기준이나 추가 승인 수를 바꾸지 않습니다. 자동화 정책의 추가 사람 승인 수는 0입니다. GitHub branch protection에 실제 필수 승인 수가 설정되어 있으면 해당 수와 check-provider 조건은 그대로 존중하며, GitHub가 충족 전 merge하지 않습니다. PASS 보고서와 review check는 반드시 같은 base/head SHA를 가리켜야 합니다.

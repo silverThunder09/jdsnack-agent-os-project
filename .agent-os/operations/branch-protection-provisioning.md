@@ -79,5 +79,5 @@ stale review 설정도 확인합니다. 첫 번째 응답에서 required status 
    `scripts/codex-branch-review-workflow-test.sh`를 실행합니다.
 3. PR의 base/head SHA, 필수 CI check, 리뷰의 commit SHA를 다시 확인합니다.
 4. PASS 4점 이상과 현재 head의 필수 check가 통과한 뒤 approval job이 Squash
-   auto-merge를 큐에 넣는지 확인합니다. 사람 승인은 GitHub branch protection의 실제
+   머지하는지 확인합니다. 사람 승인은 GitHub branch protection의 실제
    설정값이 0보다 큰 경우에만 추가로 요구됩니다.

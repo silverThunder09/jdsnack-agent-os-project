@@ -647,7 +647,8 @@ for approval_contract in \
     'The normalized review risk label does not match the deterministic label.' \
     'minimumApprovals' \
     'autoMergePolicy' \
-    ' --auto' \
+    ' --match-head-commit $HeadSha' \
+    'pulls/$PullRequestNumber/update-branch' \
     "'--json', 'name,state,bucket,link'" \
     'Test-CurrentRunReviewCheck' \
     "[string]\$Check.state -cne 'SUCCESS'" \
@@ -691,9 +692,9 @@ if grep -Fq -- "if (\$reviewState -ieq 'DISMISSED')" "$APPROVAL_SCRIPT"; then
     fail 'Dismissed human reviews must remain in latest-state selection so they revoke earlier approvals.'
 fi
 unresolved_changes_line="$(grep -nF -- 'Assert-NoUnresolvedChangeRequests -ApprovalSummary $approvalSummary' "$APPROVAL_SCRIPT" | cut -d: -f1)"
-merge_command_line="$(grep -nF -- '& $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto' "$APPROVAL_SCRIPT" | cut -d: -f1)"
+merge_command_line="$(grep -nF -- '$mergeResult = Merge-ReviewedHead -MergeState $mergeState' "$APPROVAL_SCRIPT" | cut -d: -f1)"
 [[ -n "$unresolved_changes_line" && -n "$merge_command_line" && "$unresolved_changes_line" -lt "$merge_command_line" ]] \
-    || fail 'Unresolved change requests must be rejected before queuing Squash auto-merge.'
+    || fail 'Unresolved change requests must be rejected before the Squash merge.'
 RISK_SCRIPT="$ROOT_DIR/scripts/review-risk.ps1"
 grep -Fq -- 'expectedScoringPathPatterns' "$RISK_SCRIPT" || fail '위험도 계산기가 source/test scoring path patterns를 고정하지 않습니다.'
 grep -Fq -- 'Review policy dryRun must be false to enable score-based auto-merge.' "$RISK_SCRIPT" || fail '위험도 계산기가 dryRun=false 정책을 고정하지 않습니다.'
@@ -708,8 +709,11 @@ approval_summary_line="$(grep -nF -- '$approvalSummary = Get-HumanApprovalSummar
 if grep -Fq -- '--admin' "$APPROVAL_SCRIPT"; then
     fail '분리된 승인 게이트는 관리자 우회 머지를 포함하면 안 됩니다.'
 fi
+if grep -Eq -- 'pr merge .*--auto' "$APPROVAL_SCRIPT"; then
+    fail '자동 머지 예약은 리뷰하지 않은 새 커밋을 머지할 수 있어 쓰지 않습니다(ADR-054).'
+fi
 if ! grep -Fq -- 'pr merge' "$APPROVAL_SCRIPT"; then
-    fail 'PASS와 필수 게이트 통과 후 Squash auto-merge를 큐에 넣는 경로가 없습니다.'
+    fail 'PASS와 필수 게이트 통과 후 리뷰한 커밋을 Squash 머지하는 경로가 없습니다.'
 fi
 if grep -Fq -- 'pulls/$PullRequestNumber/reviews' "$APPROVAL_SCRIPT" || grep -Fq -- "event = 'APPROVE'" "$APPROVAL_SCRIPT"; then
     fail '저장소 소유자가 자기 PR에 별도 GitHub APPROVE 리뷰를 제출하도록 요구하지 않습니다.'
@@ -741,7 +745,7 @@ for skill_contract in \
     'approval job은 report와 최신 PR이 리뷰한 base/head SHA, Validate PR contract' \
     'PR head에 게시된 review check' \
     '위험도 구간별 추가 사람 승인은 요구하지 않습니다.' \
-    'Squash auto-merge를 큐에 넣습니다.' \
+    '리뷰한 커밋을 Squash 머지합니다.' \
     'gh pr view의 state가 MERGED이고 mergedAt이 있을 때만 완료로 보고합니다.' \
     'needs-human으로 멈춥니다.' \
     '현재 실행의 review check도 GitHub가 SUCCESS/pass로 완료한 경우에만 인정하며' \
@@ -783,7 +787,7 @@ for real_e2e_contract in \
     'JDSNACK_REAL_E2E_ENV_FILE: ${{ vars.JDSNACK_REAL_E2E_ENV_FILE }}' \
     "steps.head.outputs.runtime_changed == 'true'" \
     'git worktree remove --force $env:E2E_WORKTREE'; do
-    assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$real_e2e_contract" 'Real URL e2e gate before Squash auto-merge is missing'
+    assert_file_contains "$ROOT_DIR/.github/workflows/codex-branch-review.yml" "$real_e2e_contract" 'Real URL e2e gate before Squash merge is missing'
 done
 # #556: self-hosted review/e2e jobs must not inherit the runner host's production DB URL,
 # otherwise `./gradlew test` enables PostgresMigrationTest against production Neon.

@@ -343,3 +343,9 @@
 - 결정: 리뷰 재사용 단계가 이전 리뷰 head와 main 사이의 실제 충돌을 만나면 `needs-human`으로 멈추지 않고 재사용 없이 전체 모델 리뷰를 실행합니다. 충돌이 있는 병합 head는 이미 사람이 해결한 새 코드이기 때문입니다.
 - 상태: `accepted` (2026-12-22)
 - 상세: [adr-053-review-resolved-conflict-merge](../adr/adr-053-review-resolved-conflict-merge.md)
+
+## ADR-054 자동 머지를 예약하지 않고 리뷰한 커밋만 머지
+
+- 결정: approval job은 리뷰한 head SHA를 지정해 바로 Squash 머지합니다. `main`이 앞서면 브랜치를 갱신하고, 새 head가 CI와 리뷰를 다시 통과해야 머지합니다.
+- 상태: `accepted` (2026-12-23)
+- 상세: [adr-054-merge-reviewed-head-only](../adr/adr-054-merge-reviewed-head-only.md)

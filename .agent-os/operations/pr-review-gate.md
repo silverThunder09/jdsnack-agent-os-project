@@ -9,7 +9,7 @@ PR Review Gate는 PR을 바로 머지하지 않고, 변경 범위와 위험도�
 ## 실행 주체
 
 - PR 리뷰어는 `scripts/review-policy.json`의 `primaryReviewer`가 정합니다. 현재 Codex가 바로 실행되며, Claude가 primary일 때 실행 불가 또는 구조화 결과 누락·오류는 Codex read-only reviewer로 넘깁니다.
-- 리뷰어는 PR diff와 기준만 읽고 결과를 반환합니다. 구현 파일을 수정하지 않으며, GitHub의 별도 approval job이 현재 head와 필수 check를 다시 확인한 뒤 자동 병합을 큐에 넣습니다.
+- 리뷰어는 PR diff와 기준만 읽고 결과를 반환합니다. 구현 파일을 수정하지 않으며, GitHub의 별도 approval job이 현재 head와 필수 check를 다시 확인한 뒤 리뷰한 커밋을 Squash 머지합니다.
 - 자동 배포 검증은 사용자가 별도 지시한 경우에만 코덱스가 수행합니다.
 
 ## 후속 이슈 점검
@@ -31,9 +31,9 @@ bash scripts/pr-contract-test.sh <PR_NUMBER>
 
 리뷰어는 아래 넷 중 하나를 고릅니다.
 
-- `PASS`: 점수 4점 이상이고 finding이 없거나 `P2`·`P3`만 있을 때. 안전하고 완결된 변경이라 자동 병합 후보가 됩니다. approval job이 현재 head의 `review` check와 모든 필수 check를 다시 확인한 뒤 Squash auto-merge를 큐에 넣습니다.
+- `PASS`: 점수 4점 이상이고 finding이 없거나 `P2`·`P3`만 있을 때. 안전하고 완결된 변경이라 자동 병합 후보가 됩니다. approval job이 현재 head의 `review` check와 모든 필수 check를 다시 확인한 뒤 리뷰한 커밋을 Squash 머지합니다.
 - `COMMENT`: `P0`·`P1`은 없고 점수가 4점 미만일 때. **머지하지 않습니다.** 지적을 PR 코멘트 리뷰로 남기고 "리뷰 반려" 이슈로 넘겨 루프가 같은 브랜치를 고칩니다. 점수 4점 미만인 `PASS`도 같은 경로로 처리합니다.
-  - 점수 4점 이상에 `P2`·`P3`만 남은 결과는 `COMMENT`로 내도 `PASS`로 처리합니다(ADR-046). 이때 필수 check가 모두 통과해야 하며, 하나라도 실패하면 지금처럼 반려 경로로 갑니다. 남은 지적은 Squash auto-merge를 큐에 넣은 뒤 PR마다 버그 이슈 하나로 묶어 엽니다(`codex-auto` 라벨 없음, 우선순위는 개발자가 정함). 수리 횟수와 관계없이 같습니다.
+  - 점수 4점 이상에 `P2`·`P3`만 남은 결과는 `COMMENT`로 내도 `PASS`로 처리합니다(ADR-046). 이때 필수 check가 모두 통과해야 하며, 하나라도 실패하면 지금처럼 반려 경로로 갑니다. 남은 지적은 Squash 머지 뒤 PR마다 버그 이슈 하나로 묶어 엽니다(`codex-auto` 라벨 없음, 우선순위는 개발자가 정함). 수리 횟수와 관계없이 같습니다.
 - `REQUEST_CHANGES`: `P0`·`P1`이 하나라도 있을 때. 머지 금지이며 GitHub request changes(작성자 본인 계정이면 코멘트)를 남기고 `needs-human`으로 멈춥니다.
 - `NEEDS_HUMAN`: 출력이 모호하거나 필요한 근거가 없거나 서비스·권한 경계에 걸릴 때. 자동 루프를 멈춥니다.
 
@@ -66,7 +66,7 @@ bash scripts/pr-contract-test.sh <PR_NUMBER>
 - `Light`: 0~30점, 위험도 라벨입니다.
 - `Standard`: 31~60점, 위험도 라벨입니다.
 - `High-risk`: 61~100점, 위험도 라벨입니다. 위험 구간만으로 추가 승인을 요구하지 않습니다.
-- `dryRun=false`; PASS 4점 이상과 현재 head의 모든 필수 게이트가 통과하면 Squash auto-merge를 큐에 넣습니다.
+- `dryRun=false`; PASS 4점 이상과 현재 head의 모든 필수 게이트가 통과하면 리뷰한 커밋을 Squash 머지합니다.
 
 점수 항목과 경로 조건은 [review-routing.md](review-routing.md)와 `scripts/review-policy.json`에 고정합니다. `Security` 30점, `API/DB/환경변수` 20점, `PR 크기·범위` 15점, `테스트 공백` 15점, `마이그레이션` 20점으로 총 100점입니다.
 
@@ -77,7 +77,7 @@ bash scripts/pr-contract-test.sh <PR_NUMBER>
 3. PR 본문의 필수 섹션을 확인합니다.
 4. CI 상태를 확인합니다.
 5. `PASS`면 요약·점수·위험도·head SHA를 PR 코멘트로 공개하고 전문 라벨을 붙입니다.
-6. approval job이 최신 base/head SHA, 현재 `review` check, PR 계약·CI Gate·branch-required check, branch protection이 실제 요구하는 승인만 재확인한 뒤 Squash auto-merge를 큐에 넣습니다.
+6. approval job이 최신 base/head SHA, 현재 `review` check, PR 계약·CI Gate·branch-required check, branch protection이 실제 요구하는 승인만 재확인한 뒤 리뷰한 커밋을 Squash 머지합니다.
 7. `REQUEST_CHANGES`면 GitHub PR에 request changes를 남기고 실패 Issue를 생성합니다.
 
 대표 명령:

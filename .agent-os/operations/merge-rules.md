@@ -6,16 +6,18 @@
 
 ## 실행 주체
 
-- 머지 판단은 리뷰·검증 결과로 자동화하며, trusted GitHub approval job만 Squash auto-merge를 큐에 넣습니다.
+- 머지 판단은 리뷰·검증 결과로 자동화하며, trusted GitHub approval job만 리뷰한 커밋을 Squash 머지합니다.
 - 코덱스는 GitHub에서 직접 머지 명령을 실행하지 않습니다.
 - 코덱스는 머지 전 리뷰 결과에 따른 코드 수정, 테스트, 사용자가 지시한 자동 배포 작업만 수행합니다.
-- **무인 배치**: `codex/*` 구현 PR은 configured reviewer의 `PASS`와 **4/5 이상**, 최신 base/head SHA, PR 계약, PR CI Gate, 모든 branch-required check, 실제 공고 URL e2e(`real_url_e2e`), 미해결 변경요청 부재를 확인하면 Squash auto-merge를 큐에 넣습니다. 4점 미만이면 구조화된 변경요청을 Codex에 전달합니다. 자율 루프가 `spec-queue.json`에서 선택한 `automation/spec-*` promotion PR은 Docs Harness·traceability·diff 범위 검증을 통과하면 자동 머지합니다. 위험도는 라벨로만 기록하며, High-risk 또는 구현/reviewer backend 동일 여부만으로 추가 사람 승인을 요구하지 않습니다.
+- **무인 배치**: `codex/*` 구현 PR은 configured reviewer의 `PASS`와 **4/5 이상**, 최신 base/head SHA, PR 계약, PR CI Gate, 모든 branch-required check, 실제 공고 URL e2e(`real_url_e2e`), 미해결 변경요청 부재를 확인하면 리뷰한 커밋을 Squash 머지합니다. 4점 미만이면 구조화된 변경요청을 Codex에 전달합니다. 자율 루프가 `spec-queue.json`에서 선택한 `automation/spec-*` promotion PR은 Docs Harness·traceability·diff 범위 검증을 통과하면 자동 머지합니다. 위험도는 라벨로만 기록하며, High-risk 또는 구현/reviewer backend 동일 여부만으로 추가 사람 승인을 요구하지 않습니다.
 
 ## 기본 전략
 
 기본 리뷰어는 Claude입니다([ADR-040](../adr/adr-040-claude-primary-review.md)). Claude가 unavailable이거나 구조화 결과를 만들지 못하면 같은 근거로 Codex read-only reviewer가 대신 리뷰합니다. 두 번째 리뷰도 실행 불가·형식 오류면 `needs-human`으로 멈춥니다. 두 리뷰어 모두 [code-reviewer.md](../../.claude/agents/code-reviewer.md)의 루브릭·심각도와 [pr-review-gate.md](pr-review-gate.md)의 리뷰 결정 절을 프롬프트로 받아 같은 기준과 결정론 필수 게이트를 적용합니다([ADR-041](../adr/adr-041-review-rules-from-documents.md)).
 
-PR에 `needs-human` 라벨이 붙어 있으면 리뷰가 다시 PASS여도 approval job이 Squash auto-merge를 켜지 않고, 이미 켜진 자동 머지는 끕니다. 라벨을 떼야 다음 PASS 리뷰가 자동 머지를 큐에 넣습니다.
+PR에 `needs-human` 라벨이 붙어 있으면 리뷰가 다시 PASS여도 approval job이 머지하지 않고, 이미 켜진 자동 머지 예약은 끕니다. 라벨을 떼야 다음 PASS 리뷰가 머지합니다.
+
+approval job은 리뷰한 head SHA를 지정해 바로 머지하고 GitHub 자동 머지를 예약하지 않습니다([ADR-054](../adr/adr-054-merge-reviewed-head-only.md)). 리뷰 뒤 `main`이 앞서면 브랜치를 갱신하고 끝냅니다. 새 head가 CI와 리뷰(변경이 없으면 이전 리뷰 재사용)를 다시 통과해야 머지됩니다.
 
 위험도 점수와 라벨은 `scripts/review-policy.json` 및 [review-routing.md](review-routing.md)를 정본으로 사용합니다. 위험도는 병합 조건이 아닙니다.
 

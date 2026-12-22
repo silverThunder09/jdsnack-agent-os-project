@@ -78,13 +78,14 @@ if ($null -eq $assertCurrentTargetAst) {
 $humanApprovalOffset = $approvalSource.IndexOf('$approvalSummary = Get-HumanApprovalSummary')
 $minimumApprovalOffset = $approvalSource.IndexOf('Assert-MinimumHumanApprovalCount `')
 if ($humanApprovalOffset -lt 0 -or $minimumApprovalOffset -lt 0 -or
-    $approvalSource.IndexOf('& $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto') -lt 0 -or
+    $approvalSource.IndexOf('& $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --match-head-commit $HeadSha') -lt 0 -or
+    $approvalSource -match 'pr merge [^\r\n]*--auto' -or
     -not $approvalSource.Contains('Test-SuccessfulConditionalPrCheckSkip') -or
     -not $approvalSource.Contains('Get-ReviewCheckRunsForHead -ExpectedHeadSha $HeadSha') -or
     $approvalSource.Contains('if ([bool]$riskAssessment.dryRun)') -or
     $approvalSource.Contains('Get-OwnerAutoMergeSignoff') -or
     $approvalSource.Contains('Implementation and reviewer backend are both Codex fallback')) {
-    throw 'Approval must enforce actual branch protection and queue Squash auto-merge without custom dry-run, owner-signoff, or same-backend gates.'
+    throw 'Approval must enforce actual branch protection and Squash merge only the reviewed head without custom dry-run, owner-signoff, or same-backend gates.'
 }
 
 $functionAst = $ast.Find({
@@ -295,10 +296,11 @@ if (Test-NeedsHumanLabel -PullRequest ([pscustomobject]@{ labels = @() })) {
     throw 'A PR without labels was treated as stopped.'
 }
 $needsHumanGuardIndex = $approvalSource.IndexOf('if (Test-NeedsHumanLabel -PullRequest $pullRequestBeforeMerge)')
-$queueMergeIndex = $approvalSource.IndexOf('pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto')
+$queueMergeIndex = $approvalSource.IndexOf('$mergeResult = Merge-ReviewedHead -MergeState $mergeState')
+$disableAutoIndex = $approvalSource.IndexOf('Disable-QueuedAutoMerge -MergeState $mergeState')
 if ($needsHumanGuardIndex -lt 0 -or $queueMergeIndex -lt 0 -or $needsHumanGuardIndex -gt $queueMergeIndex -or
-    -not $approvalSource.Contains('--disable-auto')) {
-    throw 'The approval script must stop before queueing Squash auto-merge on a needs-human PR and disable an existing request.'
+    $disableAutoIndex -lt 0 -or $disableAutoIndex -gt $needsHumanGuardIndex) {
+    throw 'The approval script must disable an existing auto-merge request and stop before merging a needs-human PR.'
 }
 
 $branchProtectionFunctionAst = $ast.Find({
@@ -1139,7 +1141,95 @@ $protection | ConvertTo-Json -Depth 10 -Compress
 }
 
 
-# ADR-046 (#588): after queueing Squash auto-merge, a COMMENT handled as PASS
+# ADR-054: only the reviewed commit merges. A moved main updates the branch and
+# sends the new head through CI and review again; auto-merge is never queued.
+foreach ($functionName in @('Get-MergeState', 'Disable-QueuedAutoMerge', 'Merge-ReviewedHead')) {
+    $mergeAst = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq $functionName
+        }, $true)
+    if ($null -eq $mergeAst) {
+        throw "$functionName function was not found."
+    }
+    . ([scriptblock]::Create($mergeAst.Extent.Text))
+}
+& {
+    $Repository = 'owner/jdsnack'
+    $PullRequestNumber = 605
+    $HeadSha = 'b' * 40
+    $script:ghPath = 'Invoke-FakeMergeGh'
+    function Stop-NeedsHuman { param([string]$Reason) throw $Reason }
+    function Invoke-FakeMergeGh {
+        $line = $args -join ' '
+        $script:mergeCalls += $line
+        $global:LASTEXITCODE = 0
+        if ($line -like 'pr view*') {
+            $state = $script:mergeStates[0]
+            if ($script:mergeStates.Count -gt 1) { $script:mergeStates = @($script:mergeStates | Select-Object -Skip 1) }
+            return ($state | ConvertTo-Json -Compress)
+        }
+        foreach ($pattern in $script:mergeFailures) {
+            if ($line -like $pattern) { $global:LASTEXITCODE = 1 }
+        }
+    }
+    function New-MergeState {
+        param([string]$Status, [string]$State = 'OPEN', [string]$Head = $HeadSha, $Auto = $null)
+        return [pscustomobject]@{ state = $State; mergeStateStatus = $Status; headRefOid = $Head; autoMergeRequest = $Auto }
+    }
+    $merge = "pr merge 605 --repo owner/jdsnack --squash --delete-branch --match-head-commit $HeadSha"
+    $update = "api -X PUT repos/owner/jdsnack/pulls/605/update-branch -f expected_head_sha=$HeadSha"
+    $open = New-MergeState 'CLEAN'
+    $merged = New-MergeState 'UNKNOWN' 'MERGED'
+    $behind = New-MergeState 'BEHIND'
+    $scenarios = @(
+        @{ Name = 'clean head merges'; States = @($open, $merged); Expected = 'merged'; Writes = @($merge) },
+        @{ Name = 'already merged'; States = @($merged); Expected = 'merged'; Writes = @() },
+        @{ Name = 'behind main updates the branch and does not merge'; States = @($behind); Expected = 'updated'; Writes = @($update) },
+        @{ Name = 'main moves during the merge'; States = @($open, $behind); Failures = @('pr merge*'); Expected = 'updated'; Writes = @($merge, $update) },
+        @{ Name = 'mergeability is computed late'; States = @((New-MergeState 'UNKNOWN'), $open, $merged); Expected = 'merged'; Writes = @($merge) },
+        @{ Name = 'new head after the review'; States = @((New-MergeState 'CLEAN' 'OPEN' ('c' * 40))); Error = '*changed after the review*'; Writes = @() },
+        @{ Name = 'new head merged elsewhere'; States = @((New-MergeState 'CLEAN' 'MERGED' ('c' * 40))); Error = '*changed after the review*'; Writes = @() },
+        @{ Name = 'conflict with main'; States = @((New-MergeState 'DIRTY')); Error = '*conflicts with main*'; Writes = @() },
+        @{ Name = 'closed PR'; States = @((New-MergeState 'UNKNOWN' 'CLOSED')); Error = '*not open*'; Writes = @() },
+        @{ Name = 'branch update fails'; States = @($behind); Failures = @('api*'); Error = '*could not be updated*'; Writes = @($update) },
+        @{ Name = 'merge keeps failing'; States = @($open); Failures = @('pr merge*'); Error = '*could not be Squash merged*'; Writes = @($merge, $merge, $merge, $merge, $merge) }
+    )
+    foreach ($scenario in $scenarios) {
+        $script:mergeCalls = @()
+        $script:mergeStates = @($scenario.States)
+        $script:mergeFailures = @($scenario.Failures | Where-Object { $_ })
+        $actual = $null
+        $failure = ''
+        try { $actual = Merge-ReviewedHead -MergeState (Get-MergeState) -RetryDelaySeconds 0 } catch { $failure = $_.Exception.Message }
+        $writes = @($script:mergeCalls | Where-Object { $_ -notlike 'pr view*' })
+        if ($scenario.Error) {
+            if ($failure -notlike $scenario.Error) { throw "ADR-054 $($scenario.Name): unexpected result '$actual' / '$failure'." }
+        } elseif ($failure -or $actual -cne $scenario.Expected) {
+            throw "ADR-054 $($scenario.Name): expected '$($scenario.Expected)', got '$actual' / '$failure'."
+        }
+        if (($writes -join '|') -cne (@($scenario.Writes) -join '|')) {
+            throw "ADR-054 $($scenario.Name): unexpected GitHub writes: $($writes -join '|')"
+        }
+    }
+
+    $script:mergeCalls = @()
+    $script:mergeFailures = @()
+    Disable-QueuedAutoMerge -MergeState $open
+    if ($script:mergeCalls.Count -ne 0) { throw 'ADR-054: nothing was queued, so nothing may be disabled.' }
+    $queued = New-MergeState 'BLOCKED' 'OPEN' $HeadSha ([pscustomobject]@{ mergeMethod = 'SQUASH' })
+    Disable-QueuedAutoMerge -MergeState $queued
+    if ($script:mergeCalls.Count -ne 1 -or $script:mergeCalls[0] -notlike '*--disable-auto') {
+        throw 'ADR-054: an existing auto-merge request must be disabled.'
+    }
+    $script:mergeFailures = @('pr merge*')
+    $failure = ''
+    try { Disable-QueuedAutoMerge -MergeState $queued } catch { $failure = $_.Exception.Message }
+    if ($failure -notlike '*could not be disabled*') { throw 'ADR-054: a failed disable must stop the merge.' }
+    $global:LASTEXITCODE = 0
+}
+
+# ADR-046 (#588): after the Squash merge, a COMMENT handled as PASS
 # files its P2/P3 findings as one follow-up bug issue per PR.
 foreach ($functionName in @('Get-ReviewFindingLines', 'New-ReviewFollowUpIssueBody', 'Publish-ReviewFollowUpIssue')) {
     $followUpAst = $ast.Find({
@@ -1152,10 +1242,10 @@ foreach ($functionName in @('Get-ReviewFindingLines', 'New-ReviewFollowUpIssueBo
     }
     . ([scriptblock]::Create($followUpAst.Extent.Text))
 }
-$queueIndex = $approvalSource.IndexOf('& $script:ghPath pr merge $PullRequestNumber --repo $Repository --squash --delete-branch --auto')
+$queueIndex = $approvalSource.IndexOf('$mergeResult = Merge-ReviewedHead -MergeState $mergeState')
 $followUpIndex = $approvalSource.IndexOf('$followUpIssue = Publish-ReviewFollowUpIssue -Report $report')
-if ($followUpIndex -lt 0 -or $followUpIndex -lt $queueIndex) {
-    throw '#588: the follow-up issue must be filed only after Squash auto-merge is queued.'
+if ($queueIndex -lt 0 -or $followUpIndex -lt $queueIndex) {
+    throw '#588: the follow-up issue must be filed only after the Squash merge.'
 }
 $workflowSource = [System.IO.File]::ReadAllText((Join-Path $Workspace '.github/workflows/codex-branch-review.yml'), [System.Text.Encoding]::UTF8)
 if ($workflowSource -notmatch '(?s)  queue_squash:.*?permissions:\s*\r?\n(?:\s+[a-z-]+: (?:read|write)\r?\n)*?\s+issues: write') {
