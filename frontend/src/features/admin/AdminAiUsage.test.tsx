@@ -109,7 +109,8 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
 
     render(<App />)
 
-    await screen.findByRole('button', { name: '분석 기록' })
+    await screen.findByRole('button', { name: '새 분석' })
+    expect(screen.queryByRole('button', { name: '분석 기록' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '관리자' })).not.toBeInTheDocument()
   })
 

@@ -28,22 +28,12 @@ export type ApiErrorCode =
   | 'COVER_LETTER_NOT_ENABLED'
   | 'INVALID_COVER_LETTER_INPUT'
   | 'INVALID_ANALYSIS_INPUT'
-  | 'ANALYSIS_HISTORY_NOT_FOUND'
-  | 'ANALYSIS_NOT_COMPLETED'
   | 'INVALID_FEEDBACK_INPUT'
   | 'AGENT_INBOX_KEY_REQUIRED'
   | 'AGENT_INBOX_KEY_INVALID'
   | 'INVALID_AGENT_POSTING'
   | 'AGENT_POSTING_NOT_FOUND'
   | 'INTERNAL_ERROR'
-
-export interface DiagnosisResult {
-  score: number
-  summary: string
-  strengths: string[]
-  improvements: string[]
-  sourceText: string
-}
 
 export interface MatchPreviewRequest {
   resumeSource: {
@@ -223,43 +213,6 @@ export type ResumeFileCheckResult =
 
 export type JdInputType = 'TEXT' | 'SARAMIN_URL' | 'JOBKOREA_URL' | 'WANTED_URL'
 export type JdSourceSite = 'saramin' | 'jobkorea' | 'wanted'
-
-export interface AnalysisHistorySummary {
-  id: string
-  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'
-  createdAt: string
-  jdLabel: string
-  jdSourceUrl: string | null
-  summary: string | null
-}
-
-export interface AnalysisHistoryDetail {
-  id: string
-  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'
-  createdAt: string
-  input: {
-    resumeText: string
-    jdInputType: JdInputType
-    jdText: string
-    sourceUrl: string | null
-    sourceSite: string | null
-    fetchMode: string | null
-  }
-  result: {
-    diagnosis: DiagnosisResult | null
-    match: MatchPreviewResult | null
-  } | null
-  failure: ApiError | null
-  feedback: AnalysisHistoryFeedback | null
-}
-
-export type AnalysisFeedbackRating = 'LIKE' | 'DISLIKE'
-
-export interface AnalysisHistoryFeedback {
-  rating: AnalysisFeedbackRating
-  comment: string | null
-  updatedAt: string
-}
 
 export interface ApiError {
   code: ApiErrorCode

@@ -163,7 +163,7 @@ try {
     Assert-Equal ($assessment.reviewLabels -contains 'Architecture') $true 'Architecture routing label'
     Assert-Equal ($assessment.topLevelScopes -contains 'backend/src/main/controller') $true 'controller logical scope'
     Assert-Equal ($assessment.topLevelScopes -contains 'backend/src/main/resources') $true 'resources logical scope'
-    Assert-Equal $assessment.primaryReviewer 'codex' 'configured primary reviewer'
+    Assert-Equal $assessment.primaryReviewer 'claude' 'configured primary reviewer'
     Assert-Equal $assessment.dryRun $false 'automatic merge policy'
 
     $invalidShaResult = Invoke-RiskAssessmentProcess -Workspace $tempRoot -BaseSha 'invalid-base-sha' -HeadSha $headSha -PolicyPath $policyPath

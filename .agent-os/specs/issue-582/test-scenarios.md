@@ -1,6 +1,6 @@
 # 테스트 시나리오
 
-기존 [Workflow CI](../../../scripts/workflow-ci-test.sh), [디스패처 테스트](../../../scripts/loop-dispatcher-test.sh), [Router 테스트](../../../scripts/pr-ci-router-test.sh), [리뷰 workflow 테스트](../../../scripts/codex-branch-review-workflow-test.sh), [피드백 workflow 테스트](../../../scripts/pr-feedback-workflow-test.sh)를 사용해 새 계약과 회귀를 검증합니다.
+기존 [Workflow CI](../../../scripts/workflow-ci-test.sh), 디스패처 테스트(#631 이후 `scripts/loop-queue-test.sh`), [Router 테스트](../../../scripts/pr-ci-router-test.sh), [리뷰 workflow 테스트](../../../scripts/codex-branch-review-workflow-test.sh), 피드백 workflow 테스트(#624 이후 `scripts/loop-feedback-scan-test.sh`)를 사용해 새 계약과 회귀를 검증합니다.
 
 | ID | 실행 | 기대 결과 |
 |---|---|---|

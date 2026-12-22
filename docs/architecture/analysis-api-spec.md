@@ -48,8 +48,8 @@ Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보�
 
 입력·상세 결과·실행별 원장은 새로 기록하지 않습니다. 로그인 DB에는 내부 사용자 ID와 제공자 식별자를 기록합니다. 로그인 과정에서 새로 받은 Google 이메일과 이름은 세션에만 기록합니다. 전환 전에 DB에 저장된 이메일과 이름은 기존 값으로 보존하며, 이후 로그인에서 갱신하지 않습니다. UI는 결과를 메모리에 두고 내보내기와 인쇄를 제공합니다. 입력과 결과는 브라우저 저장소에 기록하지 않습니다.
 
-이전에 저장한 분석은 소유자가 조회·내보내기·삭제할 수 있습니다. 저장된 진단·매칭 JSON은 지원하는 필드만 응답하며 미지원 ATS·키워드·품질 필드는 건너뜁니다. 조회는 저장 레코드를 변경하지 않습니다. 분석 이력 생성, 이력을 통한 재시도, 자유 입력 피드백 경로는 410을 반환합니다. Flyway 마이그레이션은 기존 데이터를 일괄 삭제하지 않습니다.
+분석 기록 API(`/api/analysis-histories`와 하위 경로)는 폐기되었습니다. 인증 세션으로 요청하면 과거 기록의 존재 여부와 관계없이 `404 NOT_FOUND`, 비인증 요청에는 `401 AUTHENTICATION_REQUIRED`로 응답합니다. 기존 기록 테이블과 데이터는 보존합니다.
 
 Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 후 프론트를 배포합니다. 배포 중 이전 프론트가 보내는 요청도 서버에서 기본 분석을 실행합니다.
 
-`AnalysisControllerTest`는 텍스트·파일 분석, JD 적합도 실패 처리, 한도 차단, 문장 첨삭 이어 쓰기와 캐시·한도, 기존 기록 소유권, DB 비저장, 파일 확인의 길이 경계와 오류·인증을 검증합니다. `CoverLetterControllerTest`·`CoverLetterComposerTest`·`GeminiCoverLetterProviderTest`는 자기소개서 초안의 입력 검증, 한도, 원문 조합, 길이 경계, 호출 로그를 확인합니다. `GeminiGenerationConfigTest`와 각 provider 테스트는 모델별 `thinkingLevel` 전송과 JD 매칭 프롬프트의 `jdSections` 축소를 확인합니다. 프론트 앱과 브라우저 테스트는 파일 확인과 복구, 단일 분석 요청, 문장 첨삭 지연 요청, 결과 표시 및 내보내기를 확인합니다.
+`AnalysisControllerTest`는 텍스트·파일 분석, JD 적합도 실패 처리, 한도 차단, 문장 첨삭 이어 쓰기와 캐시·한도, 폐기 경로의 404와 기존 데이터 보존, DB 비저장, 파일 확인의 길이 경계와 오류·인증을 검증합니다. `CoverLetterControllerTest`·`CoverLetterComposerTest`·`GeminiCoverLetterProviderTest`는 자기소개서 초안의 입력 검증, 한도, 원문 조합, 길이 경계, 호출 로그를 확인합니다. `GeminiGenerationConfigTest`와 각 provider 테스트는 모델별 `thinkingLevel` 전송과 JD 매칭 프롬프트의 `jdSections` 축소를 확인합니다. 프론트 앱과 브라우저 테스트는 파일 확인과 복구, 단일 분석 요청, 문장 첨삭 지연 요청, 결과 표시 및 내보내기를 확인합니다.

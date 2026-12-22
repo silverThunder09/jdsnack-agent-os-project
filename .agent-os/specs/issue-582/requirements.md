@@ -6,7 +6,7 @@
 
 ## REQ-01 디스패처의 Windows self-hosted 실행
 
-[Autonomous JDSnack Loop](../../../.github/workflows/autonomous-loop.yml)의 디스패처를 기존 개발자 Windows 러너(`jdsnack-windows-jeg`, `[self-hosted, jdsnack]`)에서 실행합니다. Git Bash 및 Python, GitHub CLI, jq 등의 실제 접근성과 큐 작성 동작을 확인합니다. trusted main checkout, 기존 Actions 토큰 권한, 허용된 이벤트·작성자 조건, 5분 timeout, concurrency 및 작업 항목 신뢰 경계를 유지합니다. Codex 실행은 [PC 루프 워커](../../operations/loop-worker.md)가 맡습니다.
+Autonomous JDSnack Loop(`autonomous-loop.yml`, #631에서 PC loop-queue로 대체 예정)의 디스패처를 기존 개발자 Windows 러너(`jdsnack-windows-jeg`, `[self-hosted, jdsnack]`)에서 실행합니다. Git Bash 및 Python, GitHub CLI, jq 등의 실제 접근성과 큐 작성 동작을 확인합니다. trusted main checkout, 기존 Actions 토큰 권한, 허용된 이벤트·작성자 조건, 5분 timeout, concurrency 및 작업 항목 신뢰 경계를 유지합니다. Codex 실행은 [PC 루프 워커](../../operations/loop-worker.md)가 맡습니다.
 
 ## REQ-02 디스패처 대기와 운영 대응
 
@@ -18,7 +18,7 @@
 
 ## REQ-04 리뷰 근거와 실패 복구 보존
 
-통합 job의 경로 선택 artifact 및 출처 계약을 기존 리뷰 근거 수집기와 일치시킵니다. 이전 실행 정의를 사용한 PR도 현재 head와 신뢰된 실행 정의에 따른 검증을 유지합니다. `PR CI Router`의 성공 이벤트는 기존 리뷰 흐름으로, 필수 CI 실패는 기존 반려 감지·재시도 흐름으로 연결합니다. 상세 규칙은 리뷰 근거 Spec #507(requirements.md), [리뷰 실행 정책](../../operations/review-backend-fallback.md), [PR 피드백 감지](../../operations/pr-feedback-detector.md)를 참조합니다.
+통합 job의 경로 선택 artifact 및 출처 계약을 기존 리뷰 근거 수집기와 일치시킵니다. 이전 실행 정의를 사용한 PR도 현재 head와 신뢰된 실행 정의에 따른 검증을 유지합니다. `PR CI Router`의 성공 이벤트는 기존 리뷰 흐름으로, 필수 CI 실패는 기존 반려 감지·재시도 흐름으로 연결합니다. 상세 규칙은 리뷰 근거 Spec #507(requirements.md), [리뷰 실행 정책](../../operations/review-backend-fallback.md), PR 피드백 감지 운영 문서(얇은 루프 5단계 #624 이후 `.agent-os/operations/loop-feedback.md`)를 참조합니다.
 
 ## REQ-05 main push 중복 CI 제거
 

@@ -28,7 +28,7 @@ final class JdImageOcrFallback {
 
     private static final int MAX_IMAGE_BODY_LENGTH = 8 * 1024 * 1024;
     private static final int MAX_IMAGE_REDIRECTS = 3;
-    private static final String IMAGE_OCR_FETCH_MODE = "image-ocr";
+    static final String IMAGE_OCR_FETCH_MODE = "image-ocr";
     private static final int MAX_OCR_IMAGES = 10;
     private static final long MAX_TOTAL_IMAGE_BYTES = 24L * 1024 * 1024;
     private static final long MIN_CONTENT_IMAGE_AREA = 200L * 200;
@@ -52,15 +52,18 @@ final class JdImageOcrFallback {
     private final JdHtmlExtractor htmlExtractor;
     private final JdImageOcr imageOcr;
     private final Runnable reserveQuota;
+    private final Runnable onAttempt;
     private boolean quotaReserved;
 
     JdImageOcrFallback(
-            HttpClient httpClient, JdHtmlExtractor htmlExtractor, JdImageOcr imageOcr, Runnable reserveQuota
+            HttpClient httpClient, JdHtmlExtractor htmlExtractor, JdImageOcr imageOcr,
+            Runnable reserveQuota, Runnable onAttempt
     ) {
         this.httpClient = httpClient;
         this.htmlExtractor = htmlExtractor;
         this.imageOcr = imageOcr;
         this.reserveQuota = reserveQuota;
+        this.onAttempt = onAttempt;
     }
 
     Optional<JdFetchResponse> tryExtract(List<FetchedHtml> fetchedPages, String jdUrl, String sourceSite) {
@@ -72,6 +75,7 @@ final class JdImageOcrFallback {
         if (candidates.isEmpty()) {
             return Optional.empty();
         }
+        onAttempt.run();
 
         List<String> texts = new ArrayList<>();
         long totalBytes = 0;

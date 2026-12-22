@@ -22,7 +22,7 @@
 
 ## 위험도별 승인 계약
 
-`scripts/complete-review-approval.ps1`이 branch protection을 live
+`scripts/loop-review.ps1`이 branch protection을 live
 검증 지점으로 사용합니다.
 
 - Light/Standard/High-risk 구간 모두 자동화가 추가로 요구하는 사람 승인은 0입니다.
@@ -75,7 +75,7 @@ stale review 설정도 확인합니다. 첫 번째 응답에서 required status 
 ## 변경 후 검증
 
 1. 보호 설정 응답을 저장해 변경 전후를 비교합니다.
-2. `scripts/complete-review-approval.ps1`의 승인 계약 테스트와
+2. `scripts/loop-review.ps1`의 승인 계약 테스트와
    `scripts/codex-branch-review-workflow-test.sh`를 실행합니다.
 3. PR의 base/head SHA, 필수 CI check, 리뷰의 commit SHA를 다시 확인합니다.
 4. PASS 4점 이상과 현재 head의 필수 check가 통과한 뒤 approval job이 Squash

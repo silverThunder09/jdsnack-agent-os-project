@@ -1091,11 +1091,6 @@
   color: var(--text);
 }
 
-.history-page {
-  width: min(100%, 78rem);
-  margin: 0 auto;
-}
-
 /* Issue #243 — compact, content-first analysis workspace */
 .ui-icon { display: block; width: 1.15rem; height: 1.15rem; flex: 0 0 auto; }
 .file-select-button:focus-within, .cta-button:focus-visible, .ghost-button:focus-visible,
@@ -1158,101 +1153,6 @@
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
-.history-page__head,
-.history-detail__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.history-page__sub {
-  margin: 0.5rem 0 0;
-  color: var(--muted);
-}
-
-.history-layout {
-  display: grid;
-  grid-template-columns: minmax(15rem, 0.8fr) minmax(0, 1.2fr);
-  gap: 1rem;
-  margin-top: 1.5rem;
-}
-
-.history-list,
-.history-detail {
-  min-height: 30rem;
-  padding: 1.25rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  box-shadow: 0 1rem 2.5rem rgba(32, 41, 70, 0.06);
-}
-
-.history-list h2,
-.history-detail h2,
-.history-detail h3 {
-  margin-top: 0;
-}
-
-.history-list__items {
-  display: grid;
-  gap: 0.65rem;
-}
-
-.history-list__item {
-  display: grid;
-  gap: 0.3rem;
-  width: 100%;
-  padding: 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.history-list__item:hover,
-.history-list__item--active {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-}
-
-.history-list__item > span:not(.history-status),
-.history-list__item small,
-.history-detail__head p {
-  color: var(--muted);
-}
-
-.history-status {
-  display: inline-flex;
-  width: fit-content;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-chip);
-  font-size: 0.72rem;
-  font-weight: 800;
-}
-
-.history-status--succeeded {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.history-status--failed {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.history-status--running {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
-.history-detail__actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
 .danger-button {
   min-height: 2.5rem;
   padding: 0.55rem 0.9rem;
@@ -1262,77 +1162,6 @@
   color: var(--danger);
   font-weight: 800;
   cursor: pointer;
-}
-
-.history-detail__input,
-.history-result-card {
-  margin-top: 1rem;
-  padding: 1rem;
-  border-radius: var(--radius-card);
-  background: var(--bg);
-}
-
-.history-detail__input p,
-.history-result-card p {
-  color: var(--muted);
-  line-height: 1.65;
-  white-space: pre-wrap;
-}
-
-.history-result-card strong {
-  font-size: 1.8rem;
-}
-
-.history-empty {
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-.history-feedback {
-  margin-top: 1rem;
-  padding: 1rem;
-  border-radius: var(--radius-card);
-  background: var(--bg);
-}
-
-.history-feedback__ratings {
-  display: flex;
-  gap: 0.5rem;
-  margin: 0.7rem 0;
-}
-
-.ghost-button--active {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-}
-
-.history-feedback__comment {
-  display: block;
-}
-
-.history-feedback__comment span {
-  display: block;
-  margin-bottom: 0.35rem;
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.history-feedback__comment textarea {
-  width: 100%;
-  min-height: 5rem;
-  padding: 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  background: var(--surface);
-  font: inherit;
-  resize: vertical;
-}
-
-.history-feedback__saved {
-  margin: 0.6rem 0 0;
-  color: var(--primary);
-  font-weight: 600;
-  font-size: 0.9rem;
 }
 
 .quality-prototype {
@@ -1651,12 +1480,6 @@
   .quality-prototype__dashboard { grid-template-columns: 1fr; }
   .quality-prototype__score-rail { min-height: 12rem; }
   .quality-prototype__ring { width: 7rem; height: 7rem; }
-}
-
-@media (max-width: 860px) {
-  .history-layout {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* W10 관리자 AI 사용량 */

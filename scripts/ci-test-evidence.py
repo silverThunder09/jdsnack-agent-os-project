@@ -32,7 +32,7 @@ KNOWN_JOBS = set(JOB_FILTERS) | {
 }
 SUITES = {
     name: f'bash scripts/{name}.sh' for name in (
-        'loop-dispatcher-test', 'loop-worker-test', 'file-review-rejection-test',
+        'loop-queue-test', 'loop-run-test', 'loop-feedback-file-test', 'loop-feedback-scan-test',
         'pr-contract-test-test', 'pr-review-gate-test', 'pre-push-git-invocation-test',
         'install-git-hooks-test', 'pre-push-empty-diff-test', 'pre-push-ai-review-test',
         'backends-contract-test', 'real-url-e2e-test',
@@ -44,12 +44,12 @@ SUITES.update({
     ) for name in (
         'install-loop-worker-test', 'review-risk-test', 'secure-review-temp-acl-contract-test',
         'codex-review-outcome-parser-test', 'verify-trusted-hook-bundle-acl-test',
-        'verify-codex-auth-permissions-test', 'review-backend-fallback-contract-test',
-        'complete-review-approval-contract-test',
+        'verify-codex-auth-permissions-test', 'loop-review-review-test',
+        'loop-review-approve-test',
     )
 })
 SUITES.update({name: f'./scripts/{name}.sh' for name in (
-    'pr-ci-router-test', 'pr-feedback-workflow-test', 'codex-branch-review-workflow-test',
+    'pr-ci-router-test', 'codex-branch-review-workflow-test',
 )})
 SUITES['ci-test-evidence-test'] = 'python3 scripts/ci-test-evidence-test.py'
 WORKFLOW_COMMAND = 'bash scripts/workflow-ci-test.sh --contracts-only'
@@ -617,7 +617,7 @@ def collect(api, repo, pr, base, head):
                     continue
                 # Only the isolated job's GitHub step result can attest suite execution.
                 verified_suite_jobs.add(name)
-                label = 'Loop worker tests passed' if suite == 'loop-worker-test' and conclusion == 'success' else suite
+                label = 'Loop run tests passed' if suite == 'loop-run-test' and conclusion == 'success' else suite
                 line = f'CI-{job_id}-1: Workflow CI | {SUITES[suite]} | {label} | {conclusion} | counts unknown | {job_link}'
                 (details if conclusion == 'success' else priority).append(line)
             for name, area in JOB_FILTERS.items():

@@ -53,34 +53,39 @@ flowchart LR
   Ocr --> Quota
   Ocr -->|"예약 성공"| Gemini
   Jd -->|"최종 공고 본문 · 제목 기준 섹션별 개수"| Frontend
+  JdUrl -->|"서비스 완료 시 성공·실패 한 건"| JdLog[("JD 수집 결과")]
+  Jd -->|"서비스 완료 결과에 수집 방식 포함"| JdUrl
+  Backend -->|"/api/admin/jd-fetch/summary · 세션 및 관리자 인가"| JdSummary["사이트별 수집 집계"]
+  JdSummary -->|"UTC 조회 구간"| JdLog
+  JdRetention["일일 보관 정리"] -->|"90일 초과 행 삭제"| JdLog
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Frontend -->|"/api/admin/ai-usage · 기간 / 사용자 코드"| AdminUsage["관리자 인가 → AI 사용량 조회"]
   AdminUsage -->|계정과 일일 한도| Store
   AdminUsage --> CallLog["AI 호출 메타데이터"]
   AdminUsage -->|요약 / 사용자별 집계 / 호출 로그| Frontend
-  Backend --> Legacy["Existing history\nowner read and delete · legacy JSON"]
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
-  Flyway --> Legacy
+  Flyway --> JdLog
+  Flyway --> Legacy["Legacy analysis tables\nretained schema and data"]
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
 
-  MainPush["main push / product Issue"] --> Dispatcher["autonomous-loop.yml\nWindows self-hosted / Git Bash (5 min)"]
+  MainPush["main / codex-auto Issues"] --> Dispatcher["loop-queue.sh\nPC loop-run: 120s마다·항목 종료 직후"]
   Dispatcher --> Queue["spec-queue.json + codex-auto Issues\n활성 Spec별 준비 티켓과 승격 후보"]
   Dispatcher --> DispatchGuard["슬롯 정원·차단·경로 겹침 확인"]
   DispatchGuard --> Item["loop:queued Issue\n목록 반영 뒤 다음 배정 평가"]
   DispatchGuard -->|"머지 후 계획서 갱신 확인"| MergeEvidence["원본 티켓 PR·수용 기준"]
   MergeEvidence -->|확인 완료| Item
   MergeEvidence -->|검증 대기| Human
-  Item --> Worker["PC loop worker\nloop-worker.sh (Task Scheduler)"]
-  Worker --> Admission["신규 배정 차단 확인\nWSL 공통 슬롯·이슈 잠금 획득 후 라벨 재조회"]
+  Item --> Worker["PC loop worker\nloop-run.mjs (Task Scheduler → WSL Node)"]
+  Worker --> Admission["신규 배정 차단 확인\n공통 실행 잠금·프로세스 내 항목 소유권과 라벨 확인"]
   Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]
   Slot --> SpecPlanner["Codex Spec planner\nbackends.json documentation-planning"]
   SpecPlanner --> SpecPR["automation/spec-* promotion PR"]
   Slot --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
   Slot --> PlanSync["최신 main 재검증\n계획서 갱신 PR"]
-  Codex --> Publish["게시 전 main 반영·재검증"]
+  Codex --> Publish["loop-execute.mjs\n게시 전 main 반영·재검증"]
   Slot -->|"동일 작업의 보존 커밋"| Publish
   Publish --> Preflight["로컬 PR 계약·변경 경로별 문서 하네스"]
   Preflight -->|통과| Branch["codex/* push"]
@@ -98,7 +103,7 @@ flowchart LR
   PrContract --> BrowserEvidence["frontend 선택 시 Playwright fixture\nGitHub-hosted, Gate 완료 대기"]
   BrowserEvidence --> CiEvidence
   Reuse -->|전체 리뷰| CiEvidence
-  CiEvidence -->|"GitHub run/attempt/job/check/checkout 대조"| Review["review job\nCodex read-only (default)\nPASS ≥ 4, risk = labels only"]
+  CiEvidence -->|"GitHub run/attempt/job/check/checkout 대조"| Review["review job\nClaude primary / Codex read-only fallback\nPASS ≥ 4, risk = labels only"]
   Reuse -->|base 충돌| Human
   Review -->|PASS| Check
   Check -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
@@ -142,7 +147,7 @@ flowchart LR
 - 외부 공개 엔드포인트는 reverse proxy 또는 ingress 뒤에서 하나의 서비스처럼 노출할 수 있습니다.
 - Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
-- 새 분석의 이력서와 결과는 요청에만 사용합니다. 소유자는 이전에 저장한 기록을 확인하거나 삭제할 수 있습니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
+- 새 분석의 이력서와 결과는 요청에만 사용합니다. 분석 기록의 메뉴와 API를 폐기했으며 기존 기록 테이블과 데이터는 유지합니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
 - 에이전트가 보낸 공고는 사용자별 추천함에만 저장합니다. 공고는 근무지·경력·고용형태와 주요업무·자격요건·우대사항·기술스택을 항목별 칸에, 마감일을 `deadline_date`(DATE)에 함께 저장해 목록에서 마감 순서·마감 지난 정리를 할 수 있습니다. 키 원문은 발급 시 한 번만 보여 주고 해시만 저장하며, 인입 링크를 서버가 열지 않습니다. [추천함 API 계약](agent-inbox-api-spec.md) · [추천함 UI 계약](agent-inbox-ui-spec.md)
-- Spec 자동화는 `spec-queue.json`을 실행 큐로 사용합니다. `main push`와 승인된 제품 Issue가 Actions 디스패처를 깨웁니다. 디스패처는 활성 Spec별 준비 티켓을 평가하고 슬롯과 예상 변경 경로가 허용하는 범위에서 항목을 배정합니다. Codex 실행은 형 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 맡습니다.
+- Spec 자동화는 `spec-queue.json`을 실행 큐로 사용합니다. 개발자 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 주기마다 loop-queue로 활성 Spec별 준비 티켓을 평가하고 슬롯과 예상 변경 경로가 허용하는 범위에서 항목을 배정한 뒤 Codex로 실행합니다(ADR-050).

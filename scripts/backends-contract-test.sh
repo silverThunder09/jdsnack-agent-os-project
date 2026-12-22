@@ -14,8 +14,8 @@ jq -e '
     .workers.codex["review-fallback"],
     .workers.claude.review
   ] | all(.[]; (.provider | type == "string") and (.provider | length > 0) and (.model | type == "string") and (.model | length > 0) and (.reason | type == "string") and (.reason | length > 0)))
-  and .workers.codex["review-fallback"].model == "gpt-6-luna"
-  and .workers.codex["review-fallback"].effort == "max"
+  and .workers.codex["review-fallback"].model == "gpt-6.2-sol"
+  and .workers.codex["review-fallback"].effort == "high"
   and ([
     .workers.codex.implementation,
     .workers.codex["documentation-planning"],

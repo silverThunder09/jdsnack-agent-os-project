@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -79,6 +80,44 @@ class PostgresMigrationTest {
                 WHERE table_schema = current_schema()
                   AND constraint_name = 'uq_agent_job_posting_user_url'
                 """, Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void tc03AddsOnlyJdFetchLogMigrationAndPreservesExistingRows() {
+        String schema = "jd_fetch_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        var dataSource = flyway.getConfiguration().getDataSource();
+        Flyway previous = Flyway.configure().dataSource(dataSource).schemas(schema).target("10.1").load();
+        Flyway current = Flyway.configure().dataSource(dataSource).schemas(schema).load();
+        try {
+            previous.migrate();
+            jdbcTemplate.update("""
+                    INSERT INTO %s.app_user (user_id, provider, provider_subject, created_at, updated_at)
+                    VALUES ('prior-user', 'google', 'prior-subject', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """.formatted(schema));
+
+            assertThat(current.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(current.info().current().getVersion().getVersion()).isEqualTo("11");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT provider_subject FROM " + schema + ".app_user WHERE user_id = 'prior-user'",
+                    String.class)).isEqualTo("prior-subject");
+
+            OffsetDateTime cutoff = OffsetDateTime.parse("2026-09-23T05:45:00Z");
+            jdbcTemplate.update("""
+                    INSERT INTO %s.jd_fetch_log (site_host, success, failure_code, fetch_mode, duration_ms, completed_at)
+                    VALUES ('jobkorea.co.kr', TRUE, NULL, 'static-html', 0, ?),
+                           ('saramin.co.kr', TRUE, NULL, 'image-ocr', 1, ?),
+                           (NULL, FALSE, 'INVALID_JD_URL', NULL, 0, ?)
+                    """.formatted(schema), cutoff.minusNanos(1000), cutoff, cutoff.plusNanos(1000));
+            String purge = "DELETE FROM " + schema + ".jd_fetch_log WHERE completed_at < ?";
+            assertThat(jdbcTemplate.update(purge, cutoff)).isEqualTo(1);
+            assertThat(jdbcTemplate.update(purge, cutoff)).isZero();
+            assertThat(jdbcTemplate.queryForList(
+                    "SELECT completed_at FROM " + schema + ".jd_fetch_log ORDER BY completed_at",
+                    OffsetDateTime.class)).containsExactly(cutoff, cutoff.plusNanos(1000));
+            assertThat(current.migrate().migrationsExecuted).isZero();
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
     }
 
     @Test
@@ -156,7 +195,7 @@ class PostgresMigrationTest {
                 String.class
         );
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "10.1");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "10.1", "11");
     }
 
     /** 저장 계층에 넘기는 값. 상세 항목과 마감일 해석은 서비스가 채우지만, 바인딩 경로만 확인하려고 여기서 만든다. */

@@ -171,18 +171,40 @@ test('TC-04 390px 폰에서 OAuth 세션 확인 중과 오류를 전체 화면�
 
 for (const role of ['USER', 'ADMIN'] as const) {
   test(`TC-02·10 폰 헤더 메뉴와 로그아웃 (${role})`, async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 667 })
+    const historyRequests: string[] = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.startsWith('/api/analysis-histories')) historyRequests.push(request.url())
+    })
+    await page.setViewportSize({ width: 1280, height: 800 })
     await mockSession(page, { role })
+    await page.route('**/api/agent-inbox/postings?*', (route) => route.fulfill({
+      json: { success: true, data: { items: [], nextCursor: null, summary: { total: 0, newCount: 0, importedCount: 0, expiredCount: 0 } } },
+    }))
+    await page.route('**/api/agent-inbox/key', (route) => route.fulfill({
+      json: { success: true, data: { hasKey: false, prefix: null, createdAt: null, lastUsedAt: null } },
+    }))
     await page.route('**/api/auth/logout', (route) => route.fulfill({ status: 204 }))
     await page.goto('/')
     const menu = page.getByRole('button', { name: /^메뉴 (열기|닫기)$/ })
     const nav = page.getByRole('navigation', { name: '주요 내비게이션' })
+    const expectedMenus = ['새 분석', '분석 결과', '모의 면접', '에이전트 추천함', ...(role === 'ADMIN' ? ['관리자'] : [])]
+    await expect(nav.getByRole('button')).toHaveText(expectedMenus)
+    for (const name of ['분석 결과', '모의 면접']) {
+      await nav.getByRole('button', { name }).click()
+      await expect(page.getByText('먼저 새 분석을 시작해 주세요.')).toBeVisible()
+    }
+    await nav.getByRole('button', { name: '에이전트 추천함' }).click()
+    await expect(page.getByText('아직 에이전트가 보낸 공고가 없습니다.')).toBeVisible()
+    await nav.getByRole('button', { name: '새 분석' }).click()
+    await expect(page.getByRole('heading', { name: '새 분석' })).toBeVisible()
+    await page.setViewportSize({ width: 375, height: 667 })
     await expect(menu).toBeVisible()
     await expect(nav).toBeHidden()
     await menu.press('Enter')
     await expect(menu).toHaveAttribute('aria-expanded', 'true')
     await expect(nav.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
-    await expect(nav.getByRole('button', { name: '분석 기록' })).toBeVisible()
+    await expect(nav.getByRole('button')).toHaveText(expectedMenus)
+    await expect(nav.getByRole('button', { name: '분석 기록' })).toHaveCount(0)
     await expect(nav.getByRole('button', { name: '관리자' })).toHaveCount(role === 'ADMIN' ? 1 : 0)
     await expect(nav.getByText('요금제')).toHaveCount(0)
     await expect(nav.getByText('이력서 관리')).toHaveCount(0)
@@ -193,6 +215,7 @@ for (const role of ['USER', 'ADMIN'] as const) {
     await page.getByRole('button', { name: '로그아웃' }).click()
     await expect(page.getByRole('heading', { name: homeTitle })).toBeVisible()
     await expect(page.getByText(/하루 .*회까지 무료/)).toHaveCount(0)
+    expect(historyRequests).toEqual([])
     await expectViewportFit(page)
   })
 }
@@ -234,7 +257,7 @@ test('TC-01·02 공통 포인트 색이 입력·결과, 선택 상태와 포커�
   await main.getByRole('button', { name: '분석 시작하기', exact: true }).click()
   const result = nav.getByRole('button', { name: '분석 결과' })
   await expect(main.getByText('공고와 경험을 비교한 결과입니다.')).toBeVisible()
-  await expect(main.locator('.preview-panel').first()).toHaveCSS('border-radius', '12px')
+  await expect(main.getByRole('region', { name: '한눈에 보기' })).toHaveCSS('border-radius', '12px')
   await expect(result).toHaveAttribute('aria-current', 'page')
   await expect(result).toHaveCSS('color', 'rgb(35, 74, 97)')
   await expectViewportFit(page)

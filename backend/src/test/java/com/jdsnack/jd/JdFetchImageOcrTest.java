@@ -60,7 +60,7 @@ class JdFetchImageOcrTest {
     }
 
     private JdFetchService fetchService(HttpClient client, JdHtmlExtractor extractor, JdImageOcr ocr) {
-        return new JdFetchService(client, client, extractor, ocr, quotaService);
+        return new JdFetchService(client, client, extractor, ocr, quotaService, mock(JdFetchLogRecorder.class));
     }
 
     @Test

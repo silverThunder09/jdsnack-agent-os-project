@@ -11,6 +11,7 @@ const imageOnlyPdf = path.resolve(currentDir, 'fixtures/resume-image-only.pdf')
 const shortDocx = path.resolve(currentDir, 'fixtures/resume-short.docx')
 const shortResumeWarning = '파일에서 텍스트를 충분히 읽지 못했습니다. 텍스트가 포함된 파일로 바꾸거나 이력서 내용을 직접 붙여넣어 주세요.'
 const analysisQuality = { score: 96, evaluatorVersion: 'quality-v1', metrics: [] }
+const matchSummary = 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.'
 const qualityText = /AI (분석 품질|품질 평가)|quality-v1|96점|96\/100/
 const jdText =
   'Spring Boot 기반 REST API 개발과 운영 경험, 테스트 자동화, 배포 경험을 요구하며 협업과 문서화 역량을 중요하게 봅니다.'
@@ -97,7 +98,7 @@ async function mockFixtureFlow(
             ? { result: null, error: { code: 'GEMINI_API_REQUEST_FAILED', message: '공고 분석 요청 시간이 초과됐어요.' } }
             : { result: {
             matchingScore: 76,
-            summary: 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.',
+            summary: matchSummary,
             strengths: ['Spring Boot 관련 표현이 JD와 겹칩니다.'],
             gaps: ['배포 관련 경험 또는 성과 근거가 이력서에서 약하게 보입니다.'],
             suggestions: ['배포 경험이 있다면 프로젝트 맥락, 사용 기술, 결과를 함께 적어 보세요.'],
@@ -253,7 +254,7 @@ test('TC-05·10·11 데스크톱 세 단계의 입력 보존, 키보드 포커�
   await expect(nextButton).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('checkbox')).toHaveCount(0)
 
-  await page.getByRole('button', { name: '이전' }).press('Enter')
+  await page.getByRole('button', { name: '이전', exact: true }).press('Enter')
   await expect(page.getByLabel('공고 내용')).toHaveValue(jdText)
   await expect(page.getByRole('heading', { name: '지원할 공고' })).toBeFocused()
   await stepper.getByRole('button', { name: /이력서/ }).press('Enter')
@@ -425,14 +426,14 @@ for (const missingKeywords of [['Kubernetes'], []]) {
   })
 }
 
-for (const historyResult of [false, true]) {
-  test(`TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (${historyResult ? '이력' : '현재 결과'})`, async ({ page }) => {
+for (const above of [false, true]) {
+  test(`TC-08·TC-13 항목 판정과 경력 경고를 화면·Markdown·인쇄에 표시한다 (${above ? '초과' : '미달'})`, async ({ page }) => {
     const jdWithAssessments = {
       ...jdSections,
       responsibilities: assessments.responsibilities.map(({ item }) => item),
       preferred: assessments.preferred.map(({ item }) => item),
     }
-    const warning = historyResult
+    const warning = above
       ? '이력서에서 확인한 경력이 공고의 최대 경력 3년을 초과합니다.'
       : '이력서에서 확인한 경력이 공고의 최소 경력 2년에 미달합니다.'
     const match = {
@@ -440,68 +441,42 @@ for (const historyResult of [false, true]) {
       jdSections: jdWithAssessments,
       requirements: [{ item: 'Java 개발 경험', status: 'MET', evidence: ['Java로 API를 개발했습니다.'] }],
       experience: {
-        resumeMonths: historyResult ? 48 : 12,
+        resumeMonths: above ? 48 : 12,
         requiredMinYears: 2, requiredMaxYears: 3,
-        status: historyResult ? 'ABOVE' : 'BELOW', warning,
+        status: above ? 'ABOVE' : 'BELOW', warning,
       },
       techStack: { matched: ['Java'], similar: [{ jd: 'JPA', resume: 'MyBatis' }], missing: ['Kafka'] },
     } satisfies Partial<MatchPreviewResult>
     await mockFixtureFlow(page, undefined, match)
-    const history = { id: 'history-match', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z', jdLabel: '판정이 있는 공고' }
-    if (historyResult) {
-      await page.route('**/api/analysis-histories', (route) => route.fulfill({ json: { success: true, data: [history] } }))
-      await page.route('**/api/analysis-histories/history-match', (route) => route.fulfill({
-        json: { success: true, data: {
-          ...history,
-          input: { jdInputType: 'TEXT', jdText },
-          result: { match: { matchingScore: 76, summary: '저장된 분석 요약', ...match } },
-        } },
-      }))
-    }
-
     await page.goto('/')
-    if (historyResult) {
-      await page.getByRole('button', { name: '분석 기록' }).click()
-      await page.getByRole('button', { name: /판정이 있는 공고/ }).click()
-    } else {
-      await pasteJdAndUpload(page)
-      await next(page)
-      await page.getByRole('button', { name: '분석 시작하기' }).click()
-    }
+    await pasteJdAndUpload(page)
+    await next(page)
+    await page.getByRole('button', { name: '분석 시작하기' }).click()
 
-    const result = page.getByRole('region', { name: historyResult ? '분석 이력 상세' : '분석 결과' })
+    const result = page.getByRole('region', { name: '분석 결과' })
     await expect(result.getByText('76점').filter({ visible: true })).toBeVisible()
     await expect(result.getByText(assessments.headline)).toBeVisible()
-    await expect(result.getByRole('heading', { name: '주요업무' })).toHaveCount(1)
+    await expect(result.getByRole('heading', { name: '주요업무', exact: true })).toHaveCount(1)
     await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
     await expect(result).not.toContainText(/합격 가능성/)
     const warningStatus = result.getByRole('status').filter({ hasText: warning })
     await expect(warningStatus).toBeVisible()
-    if (historyResult) {
-      for (const label of ['해 봤음', '비슷함', '근거 없음', '있음', '일부', '없음', '충족']) {
-        await expect(result.getByText(`(${label})`, { exact: true })).toBeVisible()
-      }
-      for (const label of ['일치', '비슷함', '없음']) {
-        await expect(result.getByRole('heading', { name: label, exact: true })).toBeVisible()
-      }
-    } else {
-      await expect(result.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
-      await expect(warningStatus.getByText('확인 필요')).toBeVisible()
-      const duties = result.getByRole('tabpanel', { name: /주요업무/ })
-      for (const label of ['해 봤음', '비슷함', '근거 없음', '이력서에서 찾지 못했어요']) {
-        await expect(duties.getByText(label, { exact: true })).toBeVisible()
-      }
-      await result.getByRole('tab', { name: /우대사항/ }).click()
-      const preferred = result.getByRole('tabpanel', { name: /우대사항/ })
-      for (const label of ['갖춤', '비슷함', '근거 없음', '테스트를 자동화했습니다.']) {
-        await expect(preferred.getByText(label, { exact: true })).toBeVisible()
-      }
-      await result.getByRole('tab', { name: /조건·기술/ }).click()
-      await expect(result.getByText('충족', { exact: true })).toBeVisible()
-      await expect(result.getByText('1개 중 1개 충족')).toBeVisible()
-      await expect(result.locator('.result-tech dt')).toHaveText(['일치', '비슷함', '없음'])
+    await expect(result.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
+    await expect(warningStatus.getByText('확인 필요')).toBeVisible()
+    const duties = result.getByRole('tabpanel', { name: /주요업무/ })
+    for (const label of ['해 봤음', '비슷함', '근거 없음', '이력서에서 찾지 못했어요']) {
+      await expect(duties.getByText(label, { exact: true })).toBeVisible()
     }
+    await result.getByRole('tab', { name: /우대사항/ }).click()
+    const preferred = result.getByRole('tabpanel', { name: /우대사항/ })
+    for (const label of ['갖춤', '비슷함', '근거 없음', '테스트를 자동화했습니다.']) {
+      await expect(preferred.getByText(label, { exact: true })).toBeVisible()
+    }
+    await result.getByRole('tab', { name: /조건·기술/ }).click()
+    await expect(result.getByText('충족', { exact: true })).toBeVisible()
+    await expect(result.getByText('1개 중 1개 충족')).toBeVisible()
+    await expect(result.locator('.result-tech dt')).toHaveText(['일치', '비슷함', '없음'])
     await expect(result.getByText('Java로 API를 개발했습니다.')).toBeVisible()
     await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
 
@@ -520,10 +495,9 @@ for (const historyResult of [false, true]) {
     await expect(result.getByText(assessments.headline)).toBeVisible()
     await expect(result.getByText('REST API를 운영했습니다.')).toBeVisible()
     await expect(result.getByText('운영 기간을 적어 보세요.')).toBeVisible()
-    const preferred = historyResult ? result : result.getByRole('tabpanel', { name: /우대사항/ })
-    await expect(preferred.getByText(historyResult ? '(일부)' : '비슷함', { exact: true })).toBeVisible()
+    await expect(preferred.getByText('비슷함', { exact: true })).toBeVisible()
     await expect(warningStatus).toBeVisible()
-    await expect(result.getByText(historyResult ? '(충족)' : '충족', { exact: true })).toBeVisible()
+    await expect(result.getByText('충족', { exact: true })).toBeVisible()
     await expect(result.getByText('JPA ↔ MyBatis')).toBeVisible()
   })
 }
@@ -687,9 +661,14 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
   await expect(result.getByRole('heading', { name: '분석을 완료하지 못했습니다' })).toBeVisible()
   const popup = await openSentenceWindow(page)
   await expect(popup.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
-  const closed = popup.waitForEvent('close')
-  await popup.getByRole('button', { name: '창 닫기' }).click()
-  await closed
+  await Promise.all([
+    popup.waitForEvent('close'),
+    popup.getByRole('button', { name: '창 닫기' }).click({ noWaitAfter: true }).catch((error: unknown) => {
+      // 창 닫기가 클릭 응답보다 먼저 도착할 수 있습니다.
+      if (!popup.isClosed() || !(error instanceof Error)
+        || !error.message.includes('Target page, context or browser has been closed')) throw error
+    }),
+  ])
   await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
   const sentence = result.getByRole('region', { name: '문장 첨삭' })
   const downloadEvent = page.waitForEvent('download')
@@ -744,7 +723,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       const originalText = original.locator('.sentence-resume__text')
       await originalText.evaluate((element) => { element.scrollTop = element.scrollHeight })
       expect(await originalText.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
-      await original.getByRole('button', { name: '1번 카드로 이동' }).click()
+      await original.getByRole('button', { name: '1번 카드로 이동', exact: true }).click()
       await expect(editor.getByRole('heading', { name: `고칠 문장 ${count}개 중 1번` })).toBeFocused()
 
       const footer = editor.locator('footer')
@@ -808,52 +787,6 @@ test('TC-07·13 W5 주소를 직접 열면 API 호출 없이 결과 화면으로
   await page.goto('/analysis/sentence')
   await expect(page.getByRole('status')).toHaveText('분석 결과 화면에서 문장 첨삭을 다시 열어 주세요.')
   expect(requests).toEqual([])
-})
-
-test('이전 분석의 상세와 Markdown에 AI 품질 점수를 표시하지 않는다', async ({ page }) => {
-  await mockFixtureFlow(page)
-  const history = {
-    id: 'history-1', status: 'SUCCEEDED', createdAt: '2026-07-19T12:00:00Z',
-    jdLabel: '이전 채용 공고', jdSourceUrl: null, summary: '저장된 분석 요약',
-  }
-  await page.route('**/api/analysis-histories', (route) => route.fulfill({
-    json: { success: true, data: [history] },
-  }))
-  await page.route('**/api/analysis-histories/history-1', (route) => route.fulfill({
-    json: {
-      success: true,
-      data: {
-        ...history,
-        input: { jdInputType: 'TEXT', jdText, sourceUrl: null, sourceSite: null, fetchMode: null },
-        result: {
-          diagnosis: null,
-          match: { matchingScore: 79, summary: history.summary },
-          analysisQuality,
-        },
-        failure: null,
-        feedback: null,
-      },
-    },
-  }))
-
-  await page.goto('/')
-  await page.getByRole('button', { name: '분석 기록' }).click()
-  await page.getByRole('button', { name: /이전 채용 공고/ }).click()
-  const detail = page.getByRole('region', { name: '분석 이력 상세' })
-  await expect(detail.getByRole('heading', { name: 'JD 적합도' })).toBeVisible()
-  await expect(detail.getByText('79점')).toBeVisible()
-  await expect(detail).not.toContainText(qualityText)
-
-  const downloadEvent = page.waitForEvent('download')
-  await detail.getByRole('button', { name: '내보내기' }).click()
-  const download = await downloadEvent
-  const markdown = await readFile(await download.path(), 'utf8')
-  expect(markdown).toContain('## JD 적합도 점수: 79점')
-  expect(markdown).not.toMatch(qualityText)
-  expect(markdown).not.toContain('### 기본 조건')
-  await page.emulateMedia({ media: 'print' })
-  await expect(detail.getByText('79점')).toBeVisible()
-  await expect(detail.getByRole('heading', { name: '기본 조건' })).toHaveCount(0)
 })
 
 test('이미지 PDF에서 경고를 표시하고 정상 파일로 교체하면 분석한다', async ({ page }) => {
@@ -1129,10 +1062,10 @@ for (const posting of [
         sourceUrl: posting.desktop, sourceSite: posting.sourceSite, fetchMode: posting.fetchMode,
       } } })
     })
-    const historyWrites: string[] = []
+    const historyRequests: string[] = []
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname.startsWith('/api/analysis-histories') && request.method() === 'POST') {
-        historyWrites.push(request.url())
+      if (new URL(request.url()).pathname.startsWith('/api/analysis-histories')) {
+        historyRequests.push(request.url())
       }
     })
     await page.goto('/')
@@ -1157,7 +1090,7 @@ for (const posting of [
     expect(submitted).toContain(fetchedJdText)
     expect(submitted).toContain(posting.desktop)
     await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
-    expect(historyWrites).toEqual([])
+    expect(historyRequests).toEqual([])
   })
 }
 
@@ -1254,7 +1187,7 @@ test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스�
   await next(page)
   await page.getByRole('tab', { name: '직접 붙여넣기' }).click()
   await page.getByLabel('이력서 내용').fill(resumeText)
-  await page.getByRole('button', { name: '이전' }).click()
+  await page.getByRole('button', { name: '이전', exact: true }).click()
   await expect(page.getByLabel('공고 내용')).toHaveValue(jdText)
   await next(page)
   await expect(page.getByLabel('이력서 내용')).toHaveValue(resumeText)
@@ -1263,7 +1196,8 @@ test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스�
   await page.getByRole('button', { name: '분석 시작하기' }).click()
 
   const stepper = page.getByRole('navigation', { name: '분석 단계' })
-  await expect(page.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeVisible()
+  const result = page.getByRole('region', { name: '분석 결과' })
+  await expect(result.getByRole('heading', { name: matchSummary, exact: true, level: 1 })).toBeVisible()
   await expect(stepper).toHaveCount(0)
   await expect(page.getByText('76점').filter({ visible: true })).toBeVisible()
   expect(analysisRequests).toEqual([{ jdText, resumeText }])
@@ -1275,7 +1209,7 @@ test('TC-05·13 저장된 이전 옵션과 관계없이 세 단계에서 텍스�
     'jdsnack.analysis-input': JSON.stringify({ options: { jdMatch: false, ats: false, keyword: false, sentence: false } }),
   })
   expect(storage.session).toEqual({})
-  await page.getByRole('region', { name: '분석 결과' }).getByRole('button', { name: '새 분석' }).click()
+  await result.getByRole('button', { name: '새 분석' }).click()
   await expect(stepper.locator('[aria-current="step"]')).toContainText('공고')
   await next(page)
   await expect(page.getByLabel('이력서 내용')).toHaveValue('')
