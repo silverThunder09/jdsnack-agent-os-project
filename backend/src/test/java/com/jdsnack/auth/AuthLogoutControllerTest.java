@@ -61,17 +61,17 @@ class AuthLogoutControllerTest {
 
     /** 로그아웃 후 보호 API는 인증 오류를 반환한다. */
     @Test
-    void protectedApiIsBlockedAfterLogout() throws Exception {
+    void tc03ProtectedApiIsBlockedAfterLogout() throws Exception {
         MockHttpSession session = authenticatedSession();
 
-        mockMvc.perform(get("/api/analysis-histories").session(session))
+        mockMvc.perform(get("/api/agent-inbox/postings").session(session))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/auth/logout").session(session))
                 .andExpect(status().isNoContent());
 
         // 무효화된 세션을 그대로 다시 보내면 서버는 인증 정보를 찾지 못한다.
-        mockMvc.perform(get("/api/analysis-histories").session(session))
+        mockMvc.perform(get("/api/agent-inbox/postings").session(session))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("AUTHENTICATION_REQUIRED"));
     }

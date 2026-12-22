@@ -29,4 +29,12 @@
   - `cd frontend && npm run test:e2e -- --reporter=dot`는 spawn EPERM으로 브라우저 시작 실패했습니다. 권한 요청도 실행 환경에서 거절되었습니다. `node node_modules/@playwright/test/cli.js test --list --reporter=list`에서 4개 파일 57개 테스트 인식은 확인했습니다.
   - fixture 모드에서 `docker compose -f compose.local.yaml up -d --build`를 실행했으나 Docker Desktop Linux 엔진 연결이 실패했습니다. Docker Desktop 시작 권한 요청 실패, Compose 상태 조회 실패, 백엔드와 프론트 프록시 `/api/health` 연결 실패, `scripts/smoke-test.sh` Git Bash 시작 실패를 확인했습니다.
   - `python scripts/check-ai-readiness.py`, `git diff --check` 통과. 백엔드 JD, AI 비용, migration 및 서버 API 구현의 변경 경로가 비어 있음을 확인했습니다.
-- T2 (AC-03~AC-05, TC-03~TC-05): 구현 및 검증 대기.
+- T2 (AC-03~AC-05, TC-03~TC-05)
+  - 서버 기록 API 7개의 매핑과 전용 Controller·Service·Repository·모델을 제거했습니다. MockMvc는 기록의 존재 여부와 관계없는 404·`NOT_FOUND`, 비인증 401, 기존 데이터 보존, 추천함 목록의 로그아웃 후 접근 차단을 검사합니다.
+  - 관련 Gradle 테스트 첫 실행은 Windows에서 Mockito의 런타임 attach 권한 오류가 발생해 중단했습니다. 임시 Gradle init script로 테스트 JVM에 Mockito agent를 미리 로드하고 `gradlew.bat -I .ticket-mockito.init.gradle test build --quiet --max-workers=2`를 실행했습니다. 전체 513개 중 509개가 통과했고 실패·오류는 0개입니다. PostgreSQL 전용 4개는 기존 환경변수 조건에 따라 실행되지 않았습니다.
+  - fixture Spring Boot JAR와 Vite를 각각 로컬에서 띄워 직접 및 프록시 health의 `UP`을 확인했습니다. 같은 프록시에서 폐기 경로 7개 모두 비인증 401·`AUTHENTICATION_REQUIRED`와 인증 404·`NOT_FOUND`를 반환했고, 추천함 목록의 로그아웃 후 차단도 확인했습니다.
+  - `npm run lint`와 `npm run build`는 통과했습니다. `npm test -- --reporter=dot`에서 Vitest 145개 통과·16개 실패를 확인했습니다. 실패 파일 8개는 `--maxWorkers=1` 재실행에서 63개 통과·32개 실패였고, 같은 파일을 `npm test -- --pool=threads --maxWorkers=1 --testTimeout=30000 --reporter=json`으로 재실행해 95개 전부 통과했습니다. 최초 실행과 최종 재실행을 합쳐 161개 테스트의 통과를 확인했습니다.
+  - `npm run test:e2e -- --reporter=dot`에서 테스트 57개를 시작했습니다. Windows 클립보드의 줄바꿈 차이로 문장 첨삭 패널 시나리오 3개가 실패했고, 전체 실행은 결과 집계가 나오지 않아 중단했습니다. 동일 3개를 `npm run test:e2e -- --grep '문장 수와 관계없이 패널을 고정한다' --workers=1 --global-timeout=120000 --reporter=json`으로 재실행해 같은 3개 비교 실패와 Playwright 정리 단계 시간 초과를 확인했습니다.
+  - `python scripts/check-ai-readiness.py`와 `git diff --check`가 통과했습니다. 프론트 소스, 백엔드 JD·AI 비용 패키지 및 Flyway migration 경로는 기준 커밋과 동일합니다.
+  - fixture 모드의 `docker compose -f compose.local.yaml up -d --build`와 `docker compose -f compose.local.yaml ps`는 Docker Desktop Linux 엔진 연결 실패로 종료 코드 1을 반환했습니다. Docker Desktop 시작도 프로세스 종료로 실패했습니다. 백엔드와 프론트 프록시 health 요청은 시간 초과되었고 `bash scripts/smoke-test.sh`는 Git Bash 시작 중 권한 오류로 차단되었습니다.
+  - 게시 상태는 `needs-human`입니다. T2의 API 폐기와 함께 기존 410 smoke 검증을 404로 바꿔야 합니다. 현재 `scripts/pr-contract-test.sh`는 `scripts/smoke-test.sh`를 테스트 하네스 예외에 속하지 않는 운영 파일로 분류하므로 두 변경을 포함한 PR을 차단합니다.

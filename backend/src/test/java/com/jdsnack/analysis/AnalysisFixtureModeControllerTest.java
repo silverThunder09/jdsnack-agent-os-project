@@ -11,8 +11,8 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.web.servlet.MockMvc;
 
-import static com.jdsnack.analysis.AnalysisHistoryTestSupport.authenticatedSession;
-import static com.jdsnack.analysis.AnalysisHistoryTestSupport.createUser;
+import static com.jdsnack.analysis.AnalysisTestSupport.authenticatedSession;
+import static com.jdsnack.analysis.AnalysisTestSupport.createUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;

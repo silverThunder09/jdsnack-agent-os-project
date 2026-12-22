@@ -6,14 +6,14 @@ import org.springframework.mock.web.MockHttpSession;
 
 import java.util.UUID;
 
-final class AnalysisHistoryTestSupport {
+final class AnalysisTestSupport {
 
     static final String RESUME_TEXT =
             "Experienced backend engineer with Spring Boot REST API development, validation handling, and test automation delivery across projects.";
     static final String JD_TEXT =
             "Spring Boot 기반 REST API 개발과 운영 경험, 테스트 자동화와 배포 경험을 요구합니다. 협업과 장애 대응 경험도 중요합니다.";
 
-    private AnalysisHistoryTestSupport() {
+    private AnalysisTestSupport() {
     }
 
     static String createUser(JdbcTemplate jdbcTemplate) {

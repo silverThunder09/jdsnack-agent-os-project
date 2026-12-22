@@ -326,15 +326,31 @@ run_transient_analysis_check() {
     curl -fsS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis/sentence" \
       -H 'Content-Type: application/json' --data-binary @- >/tmp/jdsnack-sentence.json
   assert_contains /tmp/jdsnack-sentence.json '"edits":' "sentence endpoint must return the sentence edit result"
+}
 
+run_retired_history_check() {
+  local method
+  local path
   local status
-  status="$(curl -sS -b "${SMOKE_COOKIE_JAR}" "${FRONTEND_URL}/api/analysis-histories" \
-      -H 'Content-Type: application/json' -d '{}' -o /tmp/jdsnack-history-disabled.json -w '%{http_code}')"
-  if [[ "${status}" != "410" ]]; then
-    echo "Expected 410 for the old analysis history write API, got ${status}"
-    return 1
-  fi
-  assert_contains /tmp/jdsnack-history-disabled.json '"code":"ANALYSIS_HISTORY_WRITE_DISABLED"' "history writes must be disabled"
+  local response_file="${SMOKE_TMP_DIR}/retired-history.json"
+
+  while read -r method path; do
+    status="$(curl -sS -b "${SMOKE_COOKIE_JAR}" -X "${method}" \
+      -H 'Accept: application/json' -o "${response_file}" -w '%{http_code}' "${FRONTEND_URL}${path}")"
+    if [[ "${status}" != "404" ]]; then
+      echo "Expected 404 for authenticated ${method} ${path}, got ${status}"
+      return 1
+    fi
+    assert_contains "${response_file}" '"code":"NOT_FOUND"' "${method} ${path} must return NOT_FOUND"
+  done <<'ROUTES'
+GET /api/analysis-histories
+GET /api/analysis-histories/retired-id
+DELETE /api/analysis-histories/retired-id
+POST /api/analysis-histories
+POST /api/analysis-histories/file
+POST /api/analysis-histories/retired-id/retry
+POST /api/analysis-histories/retired-id/feedback
+ROUTES
 }
 
 run_protected_api_auth_check() {
@@ -400,6 +416,7 @@ main() {
   run_transient_analysis_check
   run_short_resume_check
   prepare_upload_fixtures
+  run_retired_history_check
   run_pdf_upload_check
   run_docx_upload_check
   run_unsupported_upload_check
