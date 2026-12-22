@@ -446,8 +446,8 @@ reconcile_merged_ticket() {
       result "$plan"
       reason="$(loop_jq -r '.reason' <<<"$plan")"
       unchecked="$(loop_jq -r '(.unchecked // []) | join(", ")' <<<"$plan")"
-      summary "### JDSnack loop dispatcher: needs human" "" "- Merged ticket: `$slug $ticket` (PR #$pull)" \
-        "- Reason: `$reason`"
+      summary "### JDSnack loop dispatcher: needs human" "" "- Merged ticket: \`$slug $ticket\` (PR #$pull)" \
+        "- Reason: \`$reason\`"
       if [ -n "$unchecked" ]; then summary "- Unchecked acceptance criteria: $unchecked"; fi
       summary "- Verify the remaining acceptance criteria and update the Spec before resuming."
       printf '%s\n' "::error title=JDSnack ticket completion needs verification::$slug $ticket (PR #$pull). See the dispatch summary."
