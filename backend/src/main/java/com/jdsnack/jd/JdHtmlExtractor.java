@@ -24,7 +24,7 @@ import java.util.Set;
 public class JdHtmlExtractor {
 
     private static final int MIN_CONTENT_LENGTH = 50;
-    private static final String FETCH_MODE = "static-html";
+    static final String FETCH_MODE = "static-html";
     static final List<String> CANDIDATE_SELECTORS = List.of(
             "article",
             "main",

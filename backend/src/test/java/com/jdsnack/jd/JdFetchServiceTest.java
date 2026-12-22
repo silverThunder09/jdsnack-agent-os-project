@@ -41,9 +41,10 @@ class JdFetchServiceTest {
     private static final String USER_ID = "jd-test-user";
 
     private final AiUsageQuotaService quotaService = mock(AiUsageQuotaService.class);
+    private final JdFetchLogRecorder recorder = mock(JdFetchLogRecorder.class);
 
     private JdFetchService fetchService(HttpClient client, JdHtmlExtractor extractor) {
-        return new JdFetchService(client, client, extractor, mock(JdImageOcr.class), quotaService);
+        return new JdFetchService(client, client, extractor, mock(JdImageOcr.class), quotaService, recorder);
     }
 
     @Test
@@ -309,7 +310,7 @@ class JdFetchServiceTest {
     void invalidMobileInputStopsBeforeNetwork(String url, ErrorCode expected) {
         HttpClient http = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
-        var service = new JdFetchService(http, http, new JdHtmlExtractor(), ocr, quotaService);
+        var service = new JdFetchService(http, http, new JdHtmlExtractor(), ocr, quotaService, recorder);
 
         assertEquals(expected, assertThrows(ApiException.class,
                 () -> service.fetch(USER_ID, new JdFetchRequest(url))).errorCode());
@@ -348,7 +349,7 @@ class JdFetchServiceTest {
     void invalidJobKoreaAppShareIdStopsBeforeNetwork(String query) {
         HttpClient client = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
-        var service = new JdFetchService(client, client, new JdHtmlExtractor(), ocr, quotaService);
+        var service = new JdFetchService(client, client, new JdHtmlExtractor(), ocr, quotaService, recorder);
 
         assertEquals(ErrorCode.INVALID_JD_URL, assertThrows(ApiException.class, () -> service.fetch(USER_ID,
                 new JdFetchRequest("https://m.jobkorea.co.kr/info/app_down.asp?" + query))).errorCode());
@@ -382,7 +383,7 @@ class JdFetchServiceTest {
     void invalidSharedTextStopsBeforeNetwork(String input) {
         HttpClient client = mock(HttpClient.class);
         JdImageOcr ocr = mock(JdImageOcr.class);
-        var service = new JdFetchService(client, client, new JdHtmlExtractor(), ocr, quotaService);
+        var service = new JdFetchService(client, client, new JdHtmlExtractor(), ocr, quotaService, recorder);
 
         assertEquals(ErrorCode.INVALID_JD_URL, assertThrows(ApiException.class,
                 () -> service.fetch(USER_ID, new JdFetchRequest(input))).errorCode());

@@ -59,11 +59,15 @@ public class JdFetchService {
     private final JdHtmlExtractor jdHtmlExtractor;
     private final JdImageOcr jdImageOcr;
     private final AiUsageQuotaService quotaService;
+    private final JdFetchLogRecorder fetchLogRecorder;
     private final WantedJdSourceAdapter wantedAdapter = new WantedJdSourceAdapter();
 
     @Autowired
     public JdFetchService(
-            JdHtmlExtractor jdHtmlExtractor, JdImageOcr jdImageOcr, AiUsageQuotaService quotaService
+            JdHtmlExtractor jdHtmlExtractor,
+            JdImageOcr jdImageOcr,
+            AiUsageQuotaService quotaService,
+            JdFetchLogRecorder fetchLogRecorder
     ) {
         this(
                 HttpClient.newBuilder()
@@ -76,7 +80,8 @@ public class JdFetchService {
                         .build(),
                 jdHtmlExtractor,
                 jdImageOcr,
-                quotaService
+                quotaService,
+                fetchLogRecorder
         );
     }
 
@@ -85,20 +90,40 @@ public class JdFetchService {
             HttpClient imageHttpClient,
             JdHtmlExtractor jdHtmlExtractor,
             JdImageOcr jdImageOcr,
-            AiUsageQuotaService quotaService
+            AiUsageQuotaService quotaService,
+            JdFetchLogRecorder fetchLogRecorder
     ) {
         this.httpClient = httpClient;
         this.imageHttpClient = imageHttpClient;
         this.jdHtmlExtractor = jdHtmlExtractor;
         this.jdImageOcr = jdImageOcr;
         this.quotaService = quotaService;
+        this.fetchLogRecorder = fetchLogRecorder;
     }
 
     public JdFetchResponse fetch(String userId, JdFetchRequest request) {
-        URI uri = validateUrl(request);
+        long startedAt = System.nanoTime();
+        FetchAttempt attempt = new FetchAttempt();
+        ErrorCode failureCode = ErrorCode.INTERNAL_ERROR;
+        try {
+            URI uri = validateUrl(request, attempt);
+            JdFetchResponse response = fetchValidatedUrl(userId, uri, attempt);
+            attempt.mode = response.fetchMode();
+            failureCode = null;
+            return response;
+        } catch (ApiException exception) {
+            failureCode = exception.errorCode();
+            throw exception;
+        } finally {
+            fetchLogRecorder.record(attempt.siteHost, failureCode, attempt.mode, startedAt);
+        }
+    }
+
+    private JdFetchResponse fetchValidatedUrl(String userId, URI uri, FetchAttempt attempt) {
         var imageOcrFallback = new JdImageOcrFallback(
-                imageHttpClient, jdHtmlExtractor, jdImageOcr, () -> quotaService.reserveJdOcr(userId));
-        JdFetchResponse content = fetchContent(uri, imageOcrFallback);
+                imageHttpClient, jdHtmlExtractor, jdImageOcr, () -> quotaService.reserveJdOcr(userId),
+                () -> attempt.mode = JdImageOcrFallback.IMAGE_OCR_FETCH_MODE);
+        JdFetchResponse content = fetchContent(uri, imageOcrFallback, attempt);
         JdSections sections = JdSectionParser.fromHeadings(content.jdText());
         return new JdFetchResponse(
                 content.jdText(), content.sourceUrl(), content.title(), content.fetchMode(), content.sourceSite(),
@@ -108,8 +133,9 @@ public class JdFetchService {
         );
     }
 
-    private JdFetchResponse fetchContent(URI inputUri, JdImageOcrFallback imageOcrFallback) {
+    private JdFetchResponse fetchContent(URI inputUri, JdImageOcrFallback imageOcrFallback, FetchAttempt attempt) {
         try {
+            attempt.mode = JdHtmlExtractor.FETCH_MODE;
             URI uri = isSaraminShortHost(inputUri.getHost()) ? resolveSaraminShortLink(inputUri) : inputUri;
             String jdUrl = uri.toString();
             String sourceSite = sourceSiteFor(uri);
@@ -135,6 +161,7 @@ public class JdFetchService {
                 }
             }
             try {
+                attempt.mode = JdHtmlExtractor.FETCH_MODE;
                 return jdHtmlExtractor.extract(page.html(), jdUrl);
             } catch (ApiException exception) {
                 if (!shouldTrySaraminAjaxFallback(exception, uri)) {
@@ -625,10 +652,11 @@ public class JdFetchService {
         return detailUri.toString();
     }
 
-    private URI validateUrl(JdFetchRequest request) {
+    private URI validateUrl(JdFetchRequest request, FetchAttempt attempt) {
         try {
             URI uri = new URI(extractSharedUrl(request));
             String host = uri.getHost();
+            attempt.siteHost = representativeHost(uri);
             if (!isSafeJdUri(uri)) {
                 throw new ApiException(ErrorCode.INVALID_JD_URL);
             }
@@ -654,6 +682,27 @@ public class JdFetchService {
         } catch (URISyntaxException exception) {
             throw new ApiException(ErrorCode.INVALID_JD_URL);
         }
+    }
+
+    private String representativeHost(URI uri) {
+        String host = uri.getHost();
+        if ("m.saramin.co.kr".equalsIgnoreCase(host) || isSaraminShortHost(host)) {
+            return "saramin.co.kr";
+        }
+        if ("m.jobkorea.co.kr".equalsIgnoreCase(host)) {
+            return "jobkorea.co.kr";
+        }
+        return switch (sourceSiteFor(uri)) {
+            case "saramin" -> "saramin.co.kr";
+            case "jobkorea" -> "jobkorea.co.kr";
+            case "wanted" -> "wanted.co.kr";
+            default -> null;
+        };
+    }
+
+    private static final class FetchAttempt {
+        private String siteHost;
+        private String mode;
     }
 
     private String extractSharedUrl(JdFetchRequest request) {
