@@ -69,7 +69,7 @@ final class WantedJdSourceAdapter {
         if (!isUsable(text, qualityValidator)) {
             throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
         }
-        return new JdFetchResponse(text, sourceUrl, title, "static-html", "wanted");
+        return new JdFetchResponse(text, sourceUrl, title, JdHtmlExtractor.FETCH_MODE, "wanted");
     }
 
     private String selectMoreComplete(String embeddedText, String articleText, JdHtmlExtractor qualityValidator) {

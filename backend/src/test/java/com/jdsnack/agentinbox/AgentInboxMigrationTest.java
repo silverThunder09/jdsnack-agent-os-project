@@ -43,7 +43,7 @@ class AgentInboxMigrationTest {
         );
         assertThat(Arrays.stream(flyway.info().applied())
                 .map(info -> info.getVersion().getVersion())
-                .toList()).endsWith("10", "10.1");
+                .toList()).endsWith("10", "10.1", "11");
     }
 
     /** 기존 행은 그 공고를 받은 해를 기준으로 마감일을 읽는다. 연말 아래해 초 마감도 같은 규칙을 따른다. */

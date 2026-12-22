@@ -53,6 +53,11 @@ flowchart LR
   Ocr --> Quota
   Ocr -->|"예약 성공"| Gemini
   Jd -->|"최종 공고 본문 · 제목 기준 섹션별 개수"| Frontend
+  JdUrl -->|"서비스 완료 시 성공·실패 한 건"| JdLog[("JD 수집 결과")]
+  Jd -->|"서비스 완료 결과에 수집 방식 포함"| JdUrl
+  Backend -->|"/api/admin/jd-fetch/summary · 세션 및 관리자 인가"| JdSummary["사이트별 수집 집계"]
+  JdSummary -->|"UTC 조회 구간"| JdLog
+  JdRetention["일일 보관 정리"] -->|"90일 초과 행 삭제"| JdLog
   Analysis --> Gemini["Gemini provider\nserver-side only"]
   Backend --> Store["Account identity + daily usage"]
   Frontend -->|"/api/admin/ai-usage · 기간 / 사용자 코드"| AdminUsage["관리자 인가 → AI 사용량 조회"]
@@ -61,6 +66,7 @@ flowchart LR
   AdminUsage -->|요약 / 사용자별 집계 / 호출 로그| Frontend
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
+  Flyway --> JdLog
   Flyway --> Legacy["Legacy analysis tables\nretained schema and data"]
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
