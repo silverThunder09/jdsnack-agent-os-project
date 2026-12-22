@@ -986,6 +986,16 @@ FIXTURE
   grep -q '구현 완료' "$TEST_ROOT/transport-out"
 fi
 
+# The PC worker's Node is not on PATH; checks the executor starts (docs harness ->
+# loop-execute-publish-test.sh) call `node`, so the executor puts its own Node first.
+node_bin="$(command -v node)"
+env PATH=/nonexistent "$node_bin" --input-type=module -e '
+  const path = await import("node:path");
+  await import(process.argv[2]);
+  const dir = path.dirname(process.execPath);
+  if (process.env.PATH.split(path.delimiter)[0] !== dir) { console.error("PATH=" + process.env.PATH); process.exit(1); }
+' path-check "$ROOT_DIR/scripts/loop-execute.mjs" || { echo 'executor must put its own Node on PATH' >&2; exit 1; }
+
 # Loop guide (ADR-043): a branch made before the guide existed still gets the
 # rules, inline from the runner's copy; a branch that has it gets only a pointer.
 guide_run() {

@@ -10,6 +10,11 @@ import { fileURLToPath } from 'node:url';
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(scripts);
 const env = process.env;
+// The PC worker runs this with a private Node (~/.local/share/jdsnack-loop/...) that is not on
+// PATH. Checks it starts (docs harness -> loop-execute-publish-test.sh calls `node`) need it, or the
+// local PR preflight fails with exit 127 on every publish.
+const nodeDir = path.dirname(process.execPath);
+if (!(env.PATH || '').split(path.delimiter).includes(nodeDir)) env.PATH = [nodeDir, env.PATH].filter(Boolean).join(path.delimiter);
 const python = env.PYTHON_BIN || 'python3';
 const gh = env.GH_BIN || 'gh';
 const codex = env.CODEX_BIN || 'codex';
