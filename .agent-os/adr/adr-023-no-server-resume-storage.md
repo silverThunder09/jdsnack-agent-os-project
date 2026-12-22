@@ -20,7 +20,7 @@ related_issues: "#250, #251, #307, #324"
 
 - 새 분석 요청은 결과를 응답으로만 돌려주고, 이력서 본문·JD 입력·상세 결과·실행별 원장을 DB에 새로 기록하지 않습니다([PR #251](https://github.com/silverThunder09/jdsnack-agent-os-project/pull/251)).
 - DB에는 계정 식별자와 일일 사용량, AI 호출 비용 로그처럼 원문이 없는 운영 데이터만 남깁니다. 계정 이메일도 필수 저장 항목에서 뺐습니다(Flyway `V4__minimize_account_storage.sql`).
-- 기존 보관 데이터는 소유자가 조회·내보내기·삭제할 수 있고, 이력 생성·재시도·피드백 쓰기 API는 410을 반환합니다.
+- [#583](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/583)에서 분석 기록의 조회·삭제와 쓰기 API를 폐기했습니다. 기존 보관 데이터와 테이블은 유지합니다.
 - 이력서 저장 후 재사용 기능은 만들지 않습니다. [#307](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/307)과 [PR #324](https://github.com/silverThunder09/jdsnack-agent-os-project/pull/324)는 2026-12-08 개발자 결정으로 닫았습니다(not planned).
 - 이 결정을 바꾸려면 개인정보 처리방침과 보관·파기 정책을 먼저 마련하고 새 ADR로 대체합니다.
 

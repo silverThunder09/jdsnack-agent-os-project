@@ -26,6 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.http.HttpClient;
@@ -38,7 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static com.jdsnack.analysis.AnalysisHistoryTestSupport.*;
+import static com.jdsnack.analysis.AnalysisTestSupport.*;
 import static com.jdsnack.diagnose.ResumeExtractionService.MAX_FILE_SIZE_BYTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
@@ -430,71 +431,59 @@ class AnalysisControllerTest {
         assertThat(count("ai_usage_quota")).isZero();
     }
 
+    /** TC-03: 폐기된 쓰기 API는 분석을 실행하거나 데이터를 기록하지 않습니다. */
     @Test
-    void oldClientsCannotCreateRetryOrWriteFeedback() throws Exception {
-        for (String path : new String[]{HISTORY_PATH, HISTORY_PATH + "/file", HISTORY_PATH + "/old/retry",
-                HISTORY_PATH + "/old/feedback"}) {
-            mockMvc.perform(post(path).session(session).contentType(MediaType.APPLICATION_JSON).content("{}"))
-                    .andExpect(status().isGone())
-                    .andExpect(jsonPath("$.error.code").value("ANALYSIS_HISTORY_WRITE_DISABLED"));
+    void tc03RetiredHistoryWriteRoutesReturnNotFoundWithoutStartingAnalysis() throws Exception {
+        for (String path : List.of(HISTORY_PATH, HISTORY_PATH + "/old/retry", HISTORY_PATH + "/old/feedback")) {
+            assertRetiredHistoryRoute(post(path).contentType(MediaType.APPLICATION_JSON).content(textInput(RESUME_TEXT)));
         }
-        assertNoAnalysisRecords();
+        assertRetiredHistoryRoute(multipart(HISTORY_PATH + "/file").file(resumeFile(true, RESUME_TEXT)));
+
+        assertUnusedAnalysis();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void earlierHistoryRemainsAccessibleAndDeletableOnlyByItsOwner(boolean legacyFields) throws Exception {
+    /** TC-03, TC-04: 과거 기록이 남아 있어도 조회와 삭제는 404를 반환합니다. */
+    @Test
+    void tc03RetiredHistoryReadAndDeleteRoutesReturnNotFoundAndPreserveLegacyRows() throws Exception {
         String snapshotId = UUID.randomUUID().toString();
         String historyId = UUID.randomUUID().toString();
         jdbc.update("""
                 INSERT INTO analysis_input_snapshot (snapshot_id, user_id, resume_text, jd_input_type, jd_text, created_at)
                 VALUES (?, ?, ?, 'TEXT', ?, CURRENT_TIMESTAMP)
                 """, snapshotId, userId, RESUME_TEXT, JD_TEXT);
-        String diagnosis = legacyFields
-                ? "{\"score\":84,\"summary\":\"Diagnosis\",\"ats\":{\"atsScore\":72}}"
-                : "{\"score\":84,\"summary\":\"Diagnosis\"}";
-        String match = legacyFields
-                ? """
-                  {"matchingScore":79,"missingKeywords":["Kubernetes"],"keyword":{"extra":true},
-                   "analysisQuality":{"score":96,"evaluatorVersion":"quality-v1"}}
-                  """
-                : "{\"matchingScore\":79}";
+        String diagnosis = "{\"score\":84,\"summary\":\"Diagnosis\",\"ats\":{\"atsScore\":72}}";
+        String match = "{\"matchingScore\":79,\"missingKeywords\":[\"Kubernetes\"]}";
         jdbc.update("""
                 INSERT INTO analysis_history (
                     history_id, user_id, snapshot_id, status, diagnosis_json, match_json, created_at, updated_at
                 ) VALUES (?, ?, ?, 'SUCCEEDED', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 """, historyId, userId, snapshotId, diagnosis, match);
-        mockMvc.perform(get(HISTORY_PATH).session(session))
-                .andExpect(jsonPath("$.data[0].id").value(historyId))
-                .andExpect(jsonPath("$.data[0].summary").value("Diagnosis"));
-        mockMvc.perform(get(HISTORY_PATH + "/" + historyId).session(session))
-                .andExpect(jsonPath("$.data.input.resumeText").value(RESUME_TEXT))
-                .andExpect(jsonPath("$.data.result.diagnosis.score").value(84))
-                .andExpect(jsonPath("$.data.result.match.matchingScore").value(79))
-                .andExpect(jsonPath("$.data.result.match.jdSections").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.headline").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.responsibilities").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.preferred").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.requirements").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.experience").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.techStack").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.diagnosis.ats").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.keyword").doesNotHaveJsonPath())
-                .andExpect(jsonPath("$.data.result.match.analysisQuality").doesNotHaveJsonPath());
+        jdbc.update("""
+                INSERT INTO analysis_feedback (feedback_id, history_id, user_id, rating, comment, created_at, updated_at)
+                VALUES (?, ?, ?, 'HELPFUL', 'Legacy feedback', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID().toString(), historyId, userId);
+
+        assertRetiredHistoryRoute(get(HISTORY_PATH));
+        for (String id : List.of(historyId, UUID.randomUUID().toString())) {
+            assertRetiredHistoryRoute(get(HISTORY_PATH + "/" + id));
+            assertRetiredHistoryRoute(delete(HISTORY_PATH + "/" + id));
+        }
+
         assertThat(jdbc.queryForObject("SELECT diagnosis_json FROM analysis_history WHERE history_id = ?",
                 String.class, historyId)).isEqualTo(diagnosis);
         assertThat(jdbc.queryForObject("SELECT match_json FROM analysis_history WHERE history_id = ?",
                 String.class, historyId)).isEqualTo(match);
-        var anotherUser = authenticatedSession(createUser(jdbc));
-        mockMvc.perform(get(HISTORY_PATH).session(anotherUser))
-                .andExpect(jsonPath("$.data").isEmpty());
-        mockMvc.perform(get(HISTORY_PATH + "/" + historyId).session(anotherUser))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(delete(HISTORY_PATH + "/" + historyId).session(anotherUser))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(delete(HISTORY_PATH + "/" + historyId).session(session))
-                .andExpect(status().isNoContent());
-        assertNoAnalysisRecords();
+        assertThat(jdbc.queryForObject("SELECT resume_text FROM analysis_input_snapshot WHERE snapshot_id = ?",
+                String.class, snapshotId)).isEqualTo(RESUME_TEXT);
+        assertThat(jdbc.queryForObject("SELECT comment FROM analysis_feedback WHERE history_id = ?",
+                String.class, historyId)).isEqualTo("Legacy feedback");
+    }
+
+    private void assertRetiredHistoryRoute(MockHttpServletRequestBuilder request) throws Exception {
+        mockMvc.perform(request.session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
     }
 
     private String textInput(String resume) {
