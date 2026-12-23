@@ -90,9 +90,9 @@ Spec 큐 후보 하나를 Feature Spec으로 만드는 작업입니다. 코드 �
 1. AGENTS.md, roadmap, spec-backlog, spec-queue.json과 활성 Spec을 읽습니다.
 2. 후보 하나를 Feature Spec 하나로만 만들고 필수 문서 requirements.md, acceptance-criteria.md, test-scenarios.md, traceability.md, api-spec.md, ui-spec.md, plan.md를 만듭니다.
 3. plan.md에는 T1부터 Tn까지 수직 티켓을 두고 첫 티켓만 ready, 나머지는 pending으로 둡니다. 각 티켓에 저장소 기준 예상 변경 범위를 `- paths: [경로, 경로]`로 적습니다. 디렉터리 경로는 `/`로 끝내고, 티켓이 갱신할 plan.md·traceability.md 등도 범위에 넣습니다.
-4. 프롬프트의 승격 범위 JSON대로 처리합니다. target 경로의 새 Spec을 active_specs에 넣고 해당 큐 후보를 active로 바꿉니다. archive_source가 있으면 그 완료 Spec만 archive_target으로 옮기고 색인에서 빼며 해당 큐 후보를 completed로 바꿉니다. preserved의 활성 Spec 문서·색인 항목과 나머지 큐 후보는 그대로 둡니다.
+4. 프롬프트의 승격 범위 JSON대로 처리합니다. target 경로의 새 Spec을 active_specs에 넣고 해당 큐 후보를 active로 바꿉니다. archive_source가 있으면 그 완료 Spec만 archive_target으로 옮기고 색인에서 빼며 해당 큐 후보를 completed로 바꿉니다. preserved의 활성 Spec 문서·색인 항목과 나머지 큐 후보는 그대로 둡니다. 실행기가 이 보존 조건을 확인한 뒤 보관으로 이동한 Spec을 가리키는 상대 링크 경로를 갱신합니다.
 5. 문서 중복을 새로 만들지 않고 기존 정본을 링크합니다.
-6. traceability REQ/AC/TC 집합을 맞추고 `python3 scripts/check-ai-readiness.py`를 실행합니다.
+6. traceability REQ/AC/TC 집합을 맞춥니다. 실행기는 보관 링크 갱신 후 `python3 scripts/check-ai-readiness.py`를 실행합니다. 승격 작업 중 직접 검사할 때 보관 이동으로 발생한 기존 문서 링크 오류는 실행기의 갱신 단계에서 해소됩니다.
 
 ### Claude 폴백
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -91,6 +92,52 @@ class AutonomousSpecLoopTest(unittest.TestCase):
         payload = json.loads(result.stdout)
         self.assertEqual(payload["status"], "promote_spec")
         self.assertEqual(payload["candidate"]["id"], "next-feature")
+
+    def test_archiving_completed_spec_repairs_markdown_before_readiness(self):
+        self.set_active("current", "retained")
+        self.set_plan("retained", "### T1. First\n- 상태: `ready`\n")
+        archive = ".agent-os/archive/specs/current"
+        preserved = self.temp / ".agent-os/specs/retained/requirements.md"
+        before = "[Plan](../current/plan.md#first) [Own plan](plan.md)\r\n"
+        preserved.write_bytes(before.encode())
+        source_plan = self.temp / ".agent-os/specs/current/plan.md"
+        with source_plan.open("a", encoding="utf-8") as document:
+            document.write("\n[Self](../../../.agent-os/specs/current/plan.md)\n")
+        (self.temp / "README.md").write_text("[Plan](.agent-os/specs/current/plan.md)\n", encoding="utf-8")
+        (self.temp / ".agent-os/ai-readiness.yml").write_text("exclude:\n  - .agent-os/archive\n", encoding="utf-8")
+        (self.temp / "docs").mkdir()
+        (self.temp / "docs/ai-readiness-score.json").write_text(
+            '{"total": 100, "meta": {"scored_at": "fixture", "git_branch": "main"}}', encoding="utf-8"
+        )
+        (self.temp / "evals").mkdir()
+        (self.temp / "evals/context-tasks.json").write_text(json.dumps({"cases": [dict(
+            id="promotion", prompt="Promote", expected_paths=["README.md"], required_checks=["links"],
+            constraints=["preserve"], status="not-run"
+        )]}), encoding="utf-8")
+        subprocess.run(["git", "init", "-q"], cwd=self.temp, check=True)
+        subprocess.run(["git", "update-index", "--add", "--info-only", "--", "README.md"], cwd=self.temp, check=True)
+        candidate = {"id": "next-feature", "slug": "next-feature"}
+        result = self.run_engine("promotion-plan", "--slots", "2", "--promotion", json.dumps(candidate))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        plan = json.loads(result.stdout)
+        self.assertIn("README.md", plan["paths"])
+        self.assertEqual(plan["archive_target"], archive)
+
+        archive_dir = self.temp / archive
+        archive_dir.parent.mkdir(parents=True)
+        source_plan.parent.rename(archive_dir)
+        readiness = [sys.executable, str(ROOT / "scripts/check-ai-readiness.py")]
+        env = {**os.environ, "JDSNACK_AI_READINESS_ROOT": str(self.temp)}
+        broken = subprocess.run(readiness, cwd=self.temp, env=env, capture_output=True)
+        self.assertEqual(broken.returncode, 1)
+        self.assertIn(b"broken Markdown link:", broken.stdout)
+        result = self.run_engine("rewrite-promotion-links", "--promotion", json.dumps(plan))
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(json.loads(result.stdout), ["README.md"])
+        self.assertEqual(preserved.read_bytes(), before.replace("../current/", "../../archive/specs/current/").encode())
+        self.assertIn(b"[Self](plan.md)", (archive_dir / "plan.md").read_bytes())
+        healthy = subprocess.run(readiness, cwd=self.temp, env=env, capture_output=True)
+        self.assertEqual(healthy.returncode, 0, healthy.stdout + healthy.stderr)
 
     def set_acceptance(self, final_checked=True):
         spec = self.temp / ".agent-os/specs/current"
