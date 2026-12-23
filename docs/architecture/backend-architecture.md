@@ -38,7 +38,7 @@
 - `spring.sql.init`의 매 부팅 초기화는 사용하지 않으며, 적용된 migration은 수정하지 않고 새 버전 파일을 추가합니다.
 - 실제 PostgreSQL 연결·최초 migration·재기동 멱등성은 `PostgresMigrationTest`와 PR CI의 PostgreSQL 서비스로 확인합니다.
 - JD 수집 서비스는 요청 완료 시 대표 호스트와 결과 메타데이터를 `jd_fetch_log`에 한 번 기록합니다. INSERT 실패는 수집 응답과 분리하고 고정 메시지로 로깅합니다. 일일 정리는 90일보다 오래된 행을 삭제합니다.
-- `GET /api/admin/jd-fetch/summary`는 기존 세션과 관리자 인가를 거쳐 같은 테이블에서 지정 기간을 집계합니다. 기간과 응답 필드는 [JD 수집 결과 API 계약](../../.agent-os/specs/issue-584/api-spec.md)을 따릅니다.
+- `GET /api/admin/jd-fetch/summary`는 기존 세션과 관리자 인가를 거쳐 같은 테이블에서 지정 기간을 집계합니다. 기간과 응답 필드는 JD 수집 결과 API 계약(#584 Spec의 `api-spec.md`)을 따릅니다.
 
 ## Common changes and gotchas
 

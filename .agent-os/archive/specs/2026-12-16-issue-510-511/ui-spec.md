@@ -1,6 +1,6 @@
 # 에이전트 추천함 화면 계약 (목록+상세)
 
-#511은 추천함 화면을 목록+상세 구성으로 바꾸고 연결 관리를 팝업으로 옮깁니다. 디자인은 Montage 기준([ADR-030](../../adr/adr-030-montage-design-system.md))과 `frontend/src/index.css`의 토큰을 그대로 쓰고, 화면 높이는 창 높이에 고정합니다(데스크톱 1280×800, 폰 390×844). 이슈에 적힌 구성·상태·문구·반응형 규칙을 그대로 옮겼고, 시안 PNG(`design-mockups/agent-inbox/`)는 저장소에 없어 시안 대신 이 문서를 기준으로 구현합니다. [요구사항](requirements.md) · [API 계약](api-spec.md)
+#511은 추천함 화면을 목록+상세 구성으로 바꾸고 연결 관리를 팝업으로 옮깁니다. 디자인은 Montage 기준([ADR-030](../../../adr/adr-030-montage-design-system.md))과 `frontend/src/index.css`의 토큰을 그대로 쓰고, 화면 높이는 창 높이에 고정합니다(데스크톱 1280×800, 폰 390×844). 이슈에 적힌 구성·상태·문구·반응형 규칙을 그대로 옮겼고, 시안 PNG(`design-mockups/agent-inbox/`)는 저장소에 없어 시안 대신 이 문서를 기준으로 구현합니다. [요구사항](requirements.md) · [API 계약](api-spec.md)
 
 ## 공통
 
