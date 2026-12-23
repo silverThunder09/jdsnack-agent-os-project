@@ -14,7 +14,6 @@ import { SentenceWorkspace } from './features/analysis/SentenceWorkspace'
 import { SENTENCE_WORKSPACE_PATH } from './features/analysis/sentenceWorkspaceTransfer'
 import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { InterviewQuestionsDialog } from './features/analysis/InterviewQuestionsDialog'
-import { AnalysisQualityPrototype } from './features/analysis/AnalysisQualityPrototype'
 import { AgentInboxView } from './features/agent-inbox/AgentInboxView'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
 import { ApiContractError, analyzeResume, previewSentence } from './services/api'
@@ -421,8 +420,6 @@ function AuthenticatedApp() {
 
 function AppContent() {
   const { status } = useAuthGate()
-  const isQualityPrototype = import.meta.env.DEV && new URLSearchParams(window.location.search).get('prototype') === 'analysis-quality'
-  if (isQualityPrototype) return <AnalysisQualityPrototype />
   return status === 'authenticated' ? <AuthenticatedApp /> : <PublicHome />
 }
 
