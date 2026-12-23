@@ -2,7 +2,7 @@
 
 - 구현 상태: `completed`
 
-마지막 수정일은 2026-12-20입니다. 각 티켓은 독립 PR로 구현·회귀 검증·운영 문서 및 [추적성](traceability.md) 갱신까지 수행합니다. [완료 정의](../../standards/definition-of-done.md) 및 [문서 생명주기](../../standards/doc-lifecycle.md)를 따릅니다. 기존 활성 Spec과 예상 경로가 겹치는 경우 디스패처의 경로 충돌 방지 규칙을 적용합니다.
+마지막 수정일은 2026-12-20입니다. 각 티켓은 독립 PR로 구현·회귀 검증·운영 문서 및 [추적성](traceability.md) 갱신까지 수행합니다. [완료 정의](../../../standards/definition-of-done.md) 및 [문서 생명주기](../../../standards/doc-lifecycle.md)를 따릅니다. 기존 활성 Spec과 예상 경로가 겹치는 경우 디스패처의 경로 충돌 방지 규칙을 적용합니다.
 
 ### T1. Windows 러너에서 디스패처 큐 등록 및 대기 측정
 

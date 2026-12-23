@@ -2,7 +2,7 @@
 
 마지막 수정일은 2026-12-22입니다. [GitHub Issue #584](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/584)에서 승격합니다.
 
-관리자는 공고 URL 수집이 자주 실패하는 사이트와 해당 사이트의 주요 실패 원인을 확인할 수 있어야 합니다. 공고 수집 결과는 기존 `ai_call_log`와 별도의 저장소를 사용합니다. 공고 수집과 OCR 동작은 [통합 아키텍처](../../../docs/architecture/integration-architecture.md)를 따릅니다.
+관리자는 공고 URL 수집이 자주 실패하는 사이트와 해당 사이트의 주요 실패 원인을 확인할 수 있어야 합니다. 공고 수집 결과는 기존 `ai_call_log`와 별도의 저장소를 사용합니다. 공고 수집과 OCR 동작은 [통합 아키텍처](../../../../docs/architecture/integration-architecture.md)를 따릅니다.
 
 ## REQ-01. 수집 요청의 최종 결과 기록
 
