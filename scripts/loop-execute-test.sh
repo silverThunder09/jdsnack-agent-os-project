@@ -171,7 +171,13 @@ mkdir -p "$runner_repo/.agent-os/standards" "$runner_repo/.agent-os/product" \
 printf 'active_specs:\n  - .agent-os/specs/current\n' > "$runner_repo/.agent-os/standards/index.yml"
 printf '# Plan\n- 구현 상태: `active`\n\n### T1. First\n- 상태: `ready`\n- 범위: 프론트 화면 표시만\n\n### T2. Second\n- 상태: `pending`\n- 범위: 백엔드 API\n' > "$runner_repo/.agent-os/specs/current/plan.md"
 cp "$TEST_ROOT/.agent-os/product/spec-queue.json" "$runner_repo/.agent-os/product/"
-cp -R "$ROOT_DIR/.agent-os/standards/personas" "$runner_repo/.agent-os/standards/"
+# Prompt routing needs these paths and headings. Keep the fixture independent of
+# links to repository documents that are absent from the temporary checkout.
+mkdir -p "$runner_repo/.agent-os/standards/personas"
+for role in backend frontend; do
+  persona=".agent-os/standards/personas/$role-implementer.md"
+  sed -n '1p' "$ROOT_DIR/$persona" > "$runner_repo/$persona"
+done
 mkdir -p "$runner_repo/.agent-os/operations"
 mkdir -p "$runner_repo/backend"
 cat > "$runner_repo/backend/gradlew" <<'EOF'
@@ -180,7 +186,8 @@ set -eu
 test "$1" = test
 printf 'validated backend after repair\n' >> "$CODEX_EXEC_LOG.preflight-build"
 EOF
-cp "$ROOT_DIR/.agent-os/operations/loop-agent-guide.md" "$runner_repo/.agent-os/operations/"
+grep -E '^#{1,3} ' "$ROOT_DIR/.agent-os/operations/loop-agent-guide.md" \
+  > "$runner_repo/.agent-os/operations/loop-agent-guide.md"
 cp "$ROOT_DIR/"{.gitattributes,backends.json} "$runner_repo/"
 cp "$ROOT_DIR/scripts/"create-codex-worktree.sh "$runner_repo/scripts/"
 cp "$ROOT_DIR/scripts/"{pr-contract-test.sh,commit_title.py} "$runner_repo/scripts/"
@@ -769,7 +776,10 @@ mv "$queue.next" "$queue"
 touch "$runner_repo/.agent-os/archive/specs/.gitkeep" "$runner_repo/.agent-os/product/roadmap.md" \
   "$runner_repo/.agent-os/product/spec-backlog.md"
 cp "$ROOT_DIR/scripts/"{autonomous_spec_loop.py,check-ai-readiness.py,spec_archive_links.py} "$runner_repo/scripts/"
-python3 "$runner_repo/scripts/check-ai-readiness.py" > "$TEST_ROOT/promotion-readiness-before"
+python3 "$runner_repo/scripts/check-ai-readiness.py" > "$TEST_ROOT/promotion-readiness-before" 2>&1 || {
+  tail -n 20 "$TEST_ROOT/promotion-readiness-before" >&2
+  exit 1
+}
 git -C "$runner_repo" add .agent-os scripts docs evals README.md
 git -C "$runner_repo" commit -qm 'promotion fixture setup'
 git -C "$runner_repo" push -q origin main
