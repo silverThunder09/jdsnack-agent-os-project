@@ -899,7 +899,7 @@ git --git-dir="$runner_remote" cat-file -e "$(cat "$TEST_ROOT/promotion-meta/bra
 promoted_branch="$(cat "$TEST_ROOT/promotion-meta/branch")"
 preserved_doc=.agent-os/specs/current/details/requirements.md
 test "$(git --git-dir="$runner_remote" diff --name-only "main...$promoted_branch" -- .agent-os/specs/current)" = "$preserved_doc"
-diff -u <(sed 's#../../finished/#../../archive/specs/finished/#g' "$runner_repo/$preserved_doc") \
+diff -u <(sed 's#../../finished/#../../../archive/specs/finished/#g' "$runner_repo/$preserved_doc") \
   <(git --git-dir="$runner_remote" show "$promoted_branch:$preserved_doc")
 test "$(git --git-dir="$runner_remote" show "$promoted_branch:docs/guide.md")" = '[Archived plan](../.agent-os/archive/specs/finished/plan.md)'
 test "$(git --git-dir="$runner_remote" show "$promoted_branch:README.md")" = '[Archived plan](.agent-os/archive/specs/finished/plan.md)'
