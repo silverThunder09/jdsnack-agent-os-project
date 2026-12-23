@@ -499,6 +499,10 @@ set_state "{\"issues\":[$closed_item,$(ticket_issue 121 '["loop:failed","needs-h
 for item in 120 121 122 1200; do
   mkdir -p "$JDSNACK_LOOP_HOME/.codex/worktrees/item-$item/jdsnack-ticket.TEST/backend"
 done
+app_copy="$JDSNACK_LOOP_HOME/.codex/worktrees/item-120/jdsnack-ticket.TEST"
+git -C "$app_copy" init -q
+git -C "$app_copy" remote add origin https://github.com/fixture/repo.git
+git -C "$REPO" remote set-url origin https://github.com/fixture/repo.git
 mkdir "$TEST_ROOT/windows-cleanup"
 export CLEANUP_LOG="$TEST_ROOT/cleanup.log"
 cat > "$TEST_ROOT/windows-cleanup/wslpath" <<'SH'
@@ -513,13 +517,23 @@ printf '%s\n' "$8" >> "$CLEANUP_LOG"
 SH
 chmod +x "$TEST_ROOT/windows-cleanup/"*
 PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
-[ ! -e "$JDSNACK_LOOP_HOME/.codex/worktrees/item-120" ] || fail 'closed item copy must be removed'
+# ADR-056: the Codex app needs the session folder with the project's origin URL.
+[ ! -e "$app_copy/backend" ] || fail 'closed item copy must be removed'
+[ "$(git -C "$app_copy" remote get-url origin)" = https://github.com/fixture/repo ] || fail 'a placeholder with the project origin must stay for the Codex app'
+[ "$(git -C "$app_copy" rev-parse --show-toplevel)" = "$(realpath "$app_copy")" ] || fail 'the placeholder must be its own repository'
+[ "$(git -C "$REPO" remote get-url origin)" = https://github.com/fixture/repo ] || fail 'the worker clone must use the project origin form'
 [ ! -e "$JDSNACK_LOOP_HOME/.codex/worktrees/item-122" ] || fail 'done item copy must be removed'
 [ -d "$JDSNACK_LOOP_HOME/.codex/worktrees/item-121/jdsnack-ticket.TEST" ] || fail 'failed item copy must be kept'
 [ -d "$JDSNACK_LOOP_HOME/.codex/worktrees/item-1200/jdsnack-ticket.TEST" ] || fail 'similarly named running copy must be kept'
 [ "$(labels_of 1200)" = '["loop:running"]' ] || fail 'running item must retain its label'
 printf '%s\n' "$JDSNACK_LOOP_HOME/.codex/worktrees/item-"{120,122}/jdsnack-ticket.TEST > "$TEST_ROOT/expected-cleanup.log"
 diff -u "$TEST_ROOT/expected-cleanup.log" "$CLEANUP_LOG" || fail 'only completed copies may release processes'
+: > "$FAKE_GH_LOG"
+PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
+[ -e "$app_copy/.git/jdsnack-placeholder" ] || fail 'the placeholder must survive later cleanups'
+! grep -Eq 'issues/120([^0-9]|$)' "$FAKE_GH_LOG" || fail 'placeholders must not cost an API call every poll'
+diff -u "$TEST_ROOT/expected-cleanup.log" "$CLEANUP_LOG" || fail 'placeholders must not release processes again'
+git -C "$REPO" remote set-url origin "$remote"
 
 # AC-01 / TC-01: --once takes one of two items in both single-slot settings.
 for slots in unset 1; do

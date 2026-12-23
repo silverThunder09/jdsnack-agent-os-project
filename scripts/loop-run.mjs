@@ -107,6 +107,33 @@ function git(args, options = {}) {
   return run('git', args, options);
 }
 
+// The Codex desktop app puts a session under a project when the session's folder still exists
+// and its origin URL is the same string as the project's. The project folder uses the GitHub
+// URL without ".git", so the worker clone and its work copies use that form too (ADR-056).
+export function appOrigin(url) {
+  return url.trim().replace(/^(https:\/\/github\.com\/[^/]+\/[^/]+?)\.git$/i, '$1');
+}
+
+const PLACEHOLDER_FILE = path.join('.git', 'jdsnack-placeholder');
+
+export function isPlaceholder(dir) {
+  return fs.existsSync(path.join(dir, PLACEHOLDER_FILE));
+}
+
+// Removes a finished work copy. Under ".codex/worktrees" an empty repository with the same
+// origin stays at its path; without it the app moves the session out of the project.
+export function removeWorkCopy(dir) {
+  const origin = /(^|\/)\.codex\/worktrees\//.test(dir)
+    ? appOrigin(git(['-C', dir, 'config', '--local', '--get', 'remote.origin.url']).stdout) : '';
+  fs.rmSync(dir, { recursive: true, force: true });
+  if (!origin) return;
+  fs.mkdirSync(dir);
+  if (git(['init', '-q', '--template=', dir]).status === 0
+    && git(['-C', dir, 'config', '--local', 'remote.origin.url', origin]).status === 0) {
+    fs.writeFileSync(path.join(dir, PLACEHOLDER_FILE), '');
+  } else fs.rmSync(dir, { recursive: true, force: true });
+}
+
 function readText(file) {
   try {
     return fs.readFileSync(file, 'utf8');
@@ -481,7 +508,7 @@ export class Runner {
       return fs.readdirSync(dir)
         .filter((name) => name.startsWith(prefix))
         .map((name) => path.join(dir, name))
-        .filter((clone) => fs.lstatSync(clone).isDirectory());
+        .filter((clone) => fs.lstatSync(clone).isDirectory() && !isPlaceholder(clone));
     } catch {
       return [];
     }
@@ -499,8 +526,8 @@ export class Runner {
       if (!fs.existsSync(path.join(clone, '.git'))) continue;
       const g = (args) => git(['-C', clone, ...args]);
       if (g(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim() !== branch) continue;
-      if (g(['remote', 'get-url', 'origin']).stdout.trim() !== origin) continue;
-      if (g(['remote', 'get-url', '--push', 'origin']).stdout.trim() !== pushOrigin) continue;
+      if (appOrigin(g(['remote', 'get-url', 'origin']).stdout) !== origin) continue;
+      if (appOrigin(g(['remote', 'get-url', '--push', 'origin']).stdout) !== pushOrigin) continue;
       const status = g(['status', '--porcelain', '--untracked-files=normal']);
       if (status.status !== 0 || status.stdout.trim()) continue;
       if (g(['rev-parse', '--verify', '-q', 'MERGE_HEAD']).status === 0) continue;
@@ -519,7 +546,7 @@ export class Runner {
     const origin = git(['-C', this.cfg.repo, 'remote', 'get-url', 'origin']);
     const pushOrigin = git(['-C', this.cfg.repo, 'remote', 'get-url', '--push', 'origin']);
     if (origin.status !== 0 || pushOrigin.status !== 0) return '';
-    const args = [kind, branch, origin.stdout.trim(), pushOrigin.stdout.trim()];
+    const args = [kind, branch, appOrigin(origin.stdout), appOrigin(pushOrigin.stdout)];
     const own = this.retainedCloneIn(this.itemDir(number), ...args);
     if (own || kind !== 'ticket') return own;
     let newest = '';
@@ -546,20 +573,28 @@ export class Runner {
       script.stdout.trim(), '-Worktree', windowsPath.stdout.trim()], { stdio: ['ignore', 'ignore', 'ignore'] });
   }
 
-  // Remove copies of finished items (closed or loop:done). Failed and blocked
+  // Remove copies of finished items (closed or loop:done), leaving placeholders
+  // for the Codex app. Items with only placeholders need no lookup. Failed and blocked
   // items keep their copies for recovery until the issue is closed.
   cleanupItemClones() {
     for (const name of fs.readdirSync(this.cfg.worktreeRoot)) {
       const number = Number(/^item-([0-9]+)$/.exec(name)?.[1]);
       const dir = path.join(this.cfg.worktreeRoot, name);
       if (!number || this.active.has(number) || this.reserved.has(number) || fs.lstatSync(dir).isSymbolicLink()) continue;
+      const entries = fs.readdirSync(dir);
+      if (entries.length && entries.every((entry) => isPlaceholder(path.join(dir, entry)))) continue;
       const issue = this.tryApi(`issues/${number}`);
       if (!issue) continue;
       const labels = (issue.labels ?? []).map((label) => label.name);
       if (issue.state !== 'closed' && !labels.includes(LABEL.done)) continue;
-      for (const clone of this.clonesIn(dir)) this.releaseCloneProcesses(clone);
+      const clones = this.clonesIn(dir);
+      for (const clone of clones) this.releaseCloneProcesses(clone);
       try {
-        fs.rmSync(dir, { recursive: true, force: true });
+        for (const clone of clones) removeWorkCopy(clone);
+        for (const entry of fs.readdirSync(dir)) {
+          if (!isPlaceholder(path.join(dir, entry))) fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+        }
+        if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
         log(`removed work copies of finished item #${number}`);
       } catch {
         log(`could not remove work copies of #${number} yet; retrying next cycle`);
@@ -1088,6 +1123,12 @@ export class Runner {
     await this.runningTasks();
   }
 
+  // New work copies take their origin from the worker clone.
+  alignOrigin() {
+    const origin = git(['-C', this.cfg.repo, 'config', '--local', '--get', 'remote.origin.url']).stdout.trim();
+    if (appOrigin(origin) !== origin) git(['-C', this.cfg.repo, 'config', '--local', 'remote.origin.url', appOrigin(origin)]);
+  }
+
   refreshClone() {
     const token = process.env.GH_TOKEN ?? '';
     const credential = Buffer.from(`x-access-token:${token}`).toString('base64');
@@ -1211,6 +1252,7 @@ async function main(argv) {
   process.on('SIGHUP', () => log('ignoring SIGHUP'));
   if (cfg.mode === 'loop') return loopForever(cfg);
   const runner = new Runner(cfg);
+  runner.alignOrigin();
   process.on('SIGTERM', () => runner.stop());
   process.on('SIGINT', () => runner.stop());
   if (cfg.mode === 'serve') return runner.serve();

@@ -355,3 +355,9 @@
 - 결정: 루프 작업 사본을 `<설치 폴더>/.codex/worktrees/item-<번호>/`에 만들어 Codex 데스크톱 앱이 루프 세션을 저장소 프로젝트 밑에 묶게 합니다.
 - 상태: `accepted` (2026-12-23)
 - 상세: [adr-055-loop-worktrees-under-codex-path](../adr/adr-055-loop-worktrees-under-codex-path.md)
+
+## ADR-056 끝난 작업 사본 자리에 빈 저장소를 남기고 원격 주소 형식을 맞추기
+
+- 결정: 끝난 루프 작업 사본은 내용을 지우고 원격 주소만 가진 빈 저장소를 남기며, 루프 클론의 주소는 `.git` 없는 형식으로 맞춥니다. Codex 앱이 세션을 프로젝트 밑에 묶는 데 두 조건이 모두 필요한 것으로 보입니다.
+- 상태: `accepted` (2026-12-23)
+- 상세: [adr-056-codex-app-placeholder-work-copies](../adr/adr-056-codex-app-placeholder-work-copies.md)
