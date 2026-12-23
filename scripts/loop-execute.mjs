@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { removeWorkCopy } from './loop-run.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(scripts);
@@ -459,7 +460,7 @@ export class Executor {
     const parent = fs.realpathSync(this.worktreeRoot);
     const target = fs.realpathSync(this.worktree);
     if (path.dirname(target) !== parent || !path.basename(target).startsWith('jdsnack-')) throw new Error(`refusing to remove worktree outside its temporary root: ${target}`);
-    fs.rmSync(target, { recursive: true, force: true });
+    removeWorkCopy(target);
     this.worktree = '';
   }
 
