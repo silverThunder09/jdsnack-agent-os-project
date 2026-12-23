@@ -4,7 +4,6 @@ import {
   analyzeResume,
   fetchJdFromUrl,
   previewInterview,
-  previewAts,
 } from './api'
 
 const analysisInput = {
@@ -36,10 +35,6 @@ describe('보호 API 서비스 계층', () => {
 
   it('모든 보호 API 요청에 세션 쿠키 credentials를 포함한다', async () => {
     const requestCases = [
-      {
-        path: '/api/ats/preview',
-        invoke: () => previewAts({ resumeSource: { type: 'TEXT', value: 'resume' }, jdText: 'jd' }),
-      },
       {
         path: '/api/jd/fetch',
         invoke: () => fetchJdFromUrl('https://example.com/jobs/backend'),

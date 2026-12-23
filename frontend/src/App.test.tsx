@@ -153,14 +153,13 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('main')).not.toHaveTextContent(/RESUME ANALYSIS|\p{Extended_Pictographic}/u)
   })
 
-  it('개발용 품질 프로토타입은 명시적인 쿼리에서만 앱 대신 렌더링된다', () => {
-    window.history.replaceState({}, '', '/?prototype=analysis-quality&variant=B')
+  it('#669 TC-01 이전 품질 시안 주소에서도 새 분석 화면을 표시한다', async () => {
+    window.history.replaceState({}, '', '/?prototype=analysis-quality')
 
     render(<App />)
 
-    expect(screen.getByLabelText('품질 점수 프로토타입 변형 선택')).toBeInTheDocument()
-    expect(screen.getByText('일부 확인 필요')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '새 분석' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '새 분석' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '분석 단계' })).toBeInTheDocument()
   })
 
   it('AC-03 비로그인 사용자는 공개 홈과 예시를 보고, 한도 값이 없으면 무료 문구를 숨긴다', async () => {

@@ -35,15 +35,6 @@ export type ApiErrorCode =
   | 'AGENT_POSTING_NOT_FOUND'
   | 'INTERNAL_ERROR'
 
-export interface MatchPreviewRequest {
-  resumeSource: {
-    type: 'TEXT' | 'FILE'
-    value: string
-  }
-  jdText: string
-  jdUrl?: string
-}
-
 export interface JdSections {
   responsibilities: string
   qualifications: string
@@ -114,23 +105,6 @@ export interface MatchJdSections {
     deadline: string | null
   }
   source: 'HEADING' | 'AI' | 'MIXED'
-}
-
-export interface AtsFormatCheck {
-  label: string
-  passed: boolean
-  message: string
-}
-
-export interface AtsPreviewResult {
-  atsScore: number
-  summary: string
-  strengths: string[]
-  risks: string[]
-  suggestions: string[]
-  matchedKeywords: string[]
-  missingKeywords: string[]
-  formatChecks: AtsFormatCheck[]
 }
 
 export interface SentenceEdit {
@@ -239,17 +213,6 @@ export interface ApiResponse<T> {
   timestamp: string
 }
 
-export type AtsPreviewOutcome =
-  | {
-      kind: 'success'
-      result: AtsPreviewResult
-    }
-  | {
-      kind: 'validation-error' | 'error'
-      code: ApiErrorCode
-      message: string
-    }
-
 export type InterviewPreviewOutcome =
   | {
       kind: 'success'
@@ -278,7 +241,6 @@ export interface ResultState {
   message: string
   code?: ApiErrorCode
   matchPreview?: MatchPreviewResult
-  atsPreview?: AtsPreviewResult
   sentencePreview?: SentencePreviewResult
   interviewPreview?: InterviewPreviewResult
 }
