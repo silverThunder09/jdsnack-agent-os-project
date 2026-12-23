@@ -2,7 +2,7 @@
 
 - 구현 상태: `completed`
 
-마지막 수정일은 2026-12-15입니다. 검증 결과는 [추적성](traceability.md)에 기록합니다. 구현과 검증에는 [완료 정의](../../standards/definition-of-done.md)를 적용합니다.
+마지막 수정일은 2026-12-15입니다. 검증 결과는 [추적성](traceability.md)에 기록합니다. 구현과 검증에는 [완료 정의](../../../standards/definition-of-done.md)를 적용합니다.
 
 ### T1. 에이전트 인입·추천함·가져오기 흐름 구현
 

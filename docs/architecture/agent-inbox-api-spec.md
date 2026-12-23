@@ -1,6 +1,6 @@
 # AI 에이전트 추천함 API 계약
 
-로그인 사용자는 `/api/agent-inbox` 아래에서 AI 에이전트가 보낸 채용 공고를 확인합니다. 목록·상세·가져오기·삭제·여러 건 처리·연결 키 관리는 세션 쿠키 인증을 쓰고, 공고 인입만 사용자별 연결 키(`X-Agent-Key`)로 인증합니다. 모든 응답은 기존 `ApiResponse` 봉투를 따릅니다. 세부 필드·오류 코드·길이 제한은 [추천함 API 상세](../../.agent-os/specs/2026-12-16-issue-510-511/api-spec.md)와 [#504 추천함 API](../../.agent-os/specs/2026-12-15-issue-504/api-spec.md)를 따릅니다.
+로그인 사용자는 `/api/agent-inbox` 아래에서 AI 에이전트가 보낸 채용 공고를 확인합니다. 목록·상세·가져오기·삭제·여러 건 처리·연결 키 관리는 세션 쿠키 인증을 쓰고, 공고 인입만 사용자별 연결 키(`X-Agent-Key`)로 인증합니다. 모든 응답은 기존 `ApiResponse` 봉투를 따릅니다. 세부 필드·오류 코드·길이 제한은 [추천함 API 상세](../../.agent-os/archive/specs/2026-12-16-issue-510-511/api-spec.md)와 [#504 추천함 API](../../.agent-os/archive/specs/2026-12-15-issue-504/api-spec.md)를 따릅니다.
 
 ## 엔드포인트
 
