@@ -78,6 +78,8 @@ flowchart LR
   DispatchGuard -->|"머지 후 계획서 갱신 확인"| MergeEvidence["원본 티켓 PR·수용 기준"]
   MergeEvidence -->|확인 완료| Item
   MergeEvidence -->|검증 대기| Human
+  DispatchGuard -->|Spec 승격 후보| PromotionGuard["열린 Spec 작업과 PR 확인\n고아 Spec 브랜치 기록·정리"]
+  PromotionGuard -->|승격 가능| Item
   Item --> Worker["PC loop worker\nloop-run.mjs (Task Scheduler → WSL Node)"]
   Worker --> Admission["신규 배정 차단 확인\n공통 실행 잠금·프로세스 내 항목 소유권과 라벨 확인"]
   Admission --> Slot["실행 슬롯 1 또는 2\n슬롯별 상태·Gradle 홈·Playwright 포트"]

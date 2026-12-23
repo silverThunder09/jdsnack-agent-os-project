@@ -287,6 +287,49 @@ set_state "$(jq '(.issues[] | select(.number == 1000)).labels = ["loop:failed"]'
 [ "$(dispatch --apply)" = 0 ] || fail 'new promotion after closed failure exit code'
 grep -Fq '"status":"enqueued"' "$TEST_ROOT/out" || fail 'closed failure must allow a new promotion'
 
+# A closed PR can leave a branch with the very same slug as the next promotion.
+orphan_fixture='{
+  "issues":[{"number":304,"title":"[Feature] export","labels":["codex-auto"]}],
+  "branches":["automation/spec-issue-304-20261201000000","automation/spec-no-pr-20261201000000",
+    "automation/spec-recent-20261202000000","automation/spec-merged-20261201000000",
+    "automation/spec-updated-20261201000000","codex/current-T1"],
+  "branch_shas":{"automation/spec-updated-20261201000000":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  "pulls":[
+    {"number":313,"head":"automation/spec-issue-304-20261201000000","state":"closed","closed_at":"2026-12-02T12:00:00Z","merged_at":null},
+    {"number":314,"head":"automation/spec-recent-20261202000000","state":"closed","closed_at":"2026-12-02T12:00:01Z","merged_at":null},
+    {"number":315,"head":"automation/spec-merged-20261201000000","state":"closed","closed_at":"2026-12-01T12:00:00Z","merged_at":"2026-12-01T12:00:00Z"},
+    {"number":316,"head":"automation/spec-updated-20261201000000","state":"closed","closed_at":"2026-12-01T12:00:00Z","merged_at":null},
+    {"number":317,"head":"codex/current-T1","state":"closed","closed_at":"2026-12-01T12:00:00Z","merged_at":null},
+    {"number":318,"head":{"ref":"automation/spec-no-pr-20261201000000","repo":{"full_name":"fork/repo"}},"state":"closed","closed_at":"2026-12-01T12:00:00Z","merged_at":null}
+  ]}'
+set_state "$orphan_fixture"
+[ "$(dispatch)" = 0 ] || fail 'orphaned promotion dry-run exit code'
+jq -e '.key == "spec:issue-304" and any(.orphaned_spec_branches[]; .pull == 313 and .cleanup == "eligible")' \
+  "$TEST_ROOT/out" >/dev/null || fail 'dry run must report the eligible same-slug branch and plan the promotion'
+jq -e --argjson initial "$orphan_fixture" '.branches == $initial.branches and .issues == $initial.issues' \
+  "$FAKE_GH_STATE" >/dev/null || fail 'dry run must preserve branches and issues'
+
+[ "$(dispatch --apply)" = 0 ] || fail 'orphaned promotion apply exit code'
+jq -e '.key == "spec:issue-304" and .status == "enqueued"
+  and any(.orphaned_spec_branches[]; .branch == "automation/spec-issue-304-20261201000000" and .pull == 313 and .cleanup == "deleted")
+  and any(.orphaned_spec_branches[]; .branch == "automation/spec-no-pr-20261201000000" and .pull == null and .cleanup == "retained")
+  and ([.orphaned_spec_branches[] | select(.cleanup == "deleted") | .pull] == [313])' \
+  "$TEST_ROOT/out" >/dev/null || fail 'promotion result must report the orphan branches and their cleanup outcomes'
+jq -e --argjson initial "$orphan_fixture" '.branches == ($initial.branches - ["automation/spec-issue-304-20261201000000"])
+  and any(.issues[]; .number != 304 and (.labels | index("loop:queued")))' "$FAKE_GH_STATE" >/dev/null \
+  || fail 'apply must delete only the eligible Spec branch and enqueue the same slug'
+
+set_state "$(jq '.ref_delete_failure = true' <<<"$orphan_fixture")"
+[ "$(dispatch --apply)" = 0 ] || fail 'cleanup failure must not stop promotion'
+jq -e '.key == "spec:issue-304" and any(.orphaned_spec_branches[]; .pull == 313 and .cleanup == "delete_failed")' \
+  "$TEST_ROOT/out" >/dev/null || fail 'cleanup failure must be recorded with the promotion'
+
+set_state "$(jq '.ref_lookup_shas = {"automation/spec-issue-304-20261201000000":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}' <<<"$orphan_fixture")"
+[ "$(dispatch --apply)" = 0 ] || fail 'branch update after inspection must not stop promotion'
+jq -e '.key == "spec:issue-304" and any(.orphaned_spec_branches[]; .pull == 313 and .cleanup == "retained")' \
+  "$TEST_ROOT/out" >/dev/null || fail 'branch update after inspection must keep the branch'
+if grep -Fq 'DELETE repos/fixture/repo/git/refs/' "$FAKE_GH_LOG"; then fail 'updated branch was submitted for deletion'; fi
+
 # 6. A running item whose status comment is stale gets one needs-human label.
 make_repo active
 set_state '{"issues":[{"number":40,"title":"[Loop] x","body":"","labels":["loop:running"],"state":"open","author":"github-actions[bot]"}],
@@ -546,9 +589,12 @@ sed -i 's@scripts/loop/state.json@.agent-os/product/spec-queue.json@' "$first_pl
 jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion must prevent another promotion'
 
 make_repo none
-set_state '{"issues":[{"number":22,"title":"[Feature] other","labels":["codex-auto"]}],"pulls":[{"number":11,"head":"automation/spec-issue-21-20261215000000","state":"open"}]}'
-[ "$(dispatch --apply)" = 0 ] || fail 'pending promotion PR reservation'
-jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail 'open promotion PR must reserve the slot without an open work item'
+for base in main next; do
+  set_state "$(jq -cn --arg base "$base" '{issues:[{number:22,title:"[Feature] other",labels:["codex-auto"]}],
+    pulls:[{number:11,head:"automation/spec-issue-21-20261215000000",state:"open",base:$base}]}')"
+  [ "$(dispatch --apply)" = 0 ] || fail "pending promotion PR reservation ($base)"
+  jq -e '.reason == "spec_promotion_in_progress"' "$TEST_ROOT/out" >/dev/null || fail "open promotion PR must reserve the slot without an open work item ($base)"
+done
 
 # ADR-050: on the owner PC loop-queue writes items as the repository owner.
 #   The owner's items count like the former Actions dispatcher's; others do not.

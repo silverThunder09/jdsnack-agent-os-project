@@ -8,7 +8,7 @@ import json
 import os
 import subprocess
 import sys
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 STATE_PATH = os.environ["FAKE_GH_STATE"]
 LOG_PATH = os.environ.get("FAKE_GH_LOG")
@@ -40,6 +40,10 @@ def issue_view(issue):
         "association", "OWNER" if view["user"]["login"] == "silverThunder09" else "NONE"
     )
     return view
+
+
+def branch_view(state, branch):
+    return {"ref": f"refs/heads/{branch}", "object": {"sha": state.get("branch_shas", {}).get(branch, "a" * 40)}}
 
 
 def queue_issue(state, issue):
@@ -202,10 +206,23 @@ def main(argv):
         elif rest[:3] == ["git", "matching-refs", "heads"]:
             prefix = "/".join(rest[3:])
             result = [
-                {"ref": f"refs/heads/{branch}"}
+                branch_view(state, branch)
                 for branch in state.get("branches", [])
                 if branch.startswith(prefix)
             ]
+        elif rest[:3] == ["git", "ref", "heads"] and method == "GET":
+            branch = unquote("/".join(rest[3:]))
+            if branch in state.get("branches", []):
+                result = branch_view(state, branch)
+                result["object"]["sha"] = state.get("ref_lookup_shas", {}).get(branch, result["object"]["sha"])
+            else:
+                status = 1
+        elif rest[:3] == ["git", "refs", "heads"] and method == "DELETE":
+            branch = unquote("/".join(rest[3:]))
+            if state.get("ref_delete_failure") or branch not in state.get("branches", []):
+                status = 1
+            else:
+                state["branches"].remove(branch)
         elif rest == ["pulls"] and method == "GET":
             head = query.get("head", [""])[0]
             branch = head.split(":", 1)[-1]
@@ -218,6 +235,12 @@ def main(argv):
                 and (not base or (pull["base"]["ref"] if isinstance(pull.get("base"), dict)
                                   else pull.get("base", "main")) == base)
             ]
+            if wanted_state == "all" and head:
+                result = [
+                    dict(pull, head={"ref": pull["head"], "repo": {"full_name": "/".join(parts[1:3])}, "sha": "a" * 40})
+                    if isinstance(pull["head"], str) else pull
+                    for pull in result
+                ]
         elif len(rest) == 2 and rest[0] == "pulls" and rest[1].isdigit() and method == "GET":
             pull = next((item for item in state.get("pulls", []) if item["number"] == int(rest[1])), None)
             if pull is None:
