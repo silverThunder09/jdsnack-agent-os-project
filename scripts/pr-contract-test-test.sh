@@ -28,6 +28,9 @@ gh() {
     *"--json headRefName --template"*)
       printf '%s\n' "$GH_FIXTURE_BRANCH"
       ;;
+    *"repos/{owner}/{repo}/pulls/999/files --paginate --slurp")
+      printf '%s\n' "$GH_FIXTURE_FILE_DETAILS"
+      ;;
     *"repos/{owner}/{repo}/pulls/"*"/commits --paginate --jq"*)
       case "$*" in
         *"select((.parents | length) < 2)"*)
@@ -347,5 +350,60 @@ GH_FIXTURE_MODE=metadata_error local_contract | grep -Fx 'PR contract passed'
 git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'bad fixture title' --allow-empty
 if local_output="$(local_contract 2>&1)"; then fail 'invalid local commit title passed'; fi
 grep -Fq '커밋 제목이 Conventional Commits 형식이 아닙니다: bad fixture title' <<< "$local_output" || fail "$local_output"
+
+# Use a real archive move and a divergent main so the local check must read the merge-base blob.
+set_common_fixture
+declare_scope_exception 'Spec 승격과 보관 링크 갱신을 함께 검증합니다.'
+promotion_branch='automation/spec-next-20261216120000'
+source_plan='.agent-os/specs/completed/plan.md'
+archived_plan='.agent-os/archive/specs/completed/plan.md'
+old_link="[완료한 Spec]($source_plan)"
+new_link="[완료한 Spec]($archived_plan)"
+git -C "$repo" switch -q main
+mkdir -p "$repo/$(dirname "$source_plan")" "$repo/.agent-os/standards" "$repo/.agent-os/product"
+printf '# 완료한 Spec\n' > "$repo/$source_plan"
+printf '%s\n' "$old_link" > "$repo/README.md"
+git -C "$repo" add -- "$source_plan" README.md
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm 'fixture before archive'
+git -C "$repo" switch -qc "$promotion_branch"
+mkdir -p "$repo/$(dirname "$archived_plan")" "$repo/.agent-os/specs/next"
+git -C "$repo" mv -- "$source_plan" "$archived_plan"
+touch "$repo/.agent-os/specs/next/plan.md" "$repo/.agent-os/standards/index.yml" "$repo/.agent-os/product/spec-queue.json"
+printf '%s\n' "$new_link" > "$repo/README.md"
+git -C "$repo" add -- .agent-os README.md
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm "$GH_FIXTURE_COMMITS"
+git -C "$repo" switch -q main
+printf '\nmain에서만 바꾼 설명입니다.\n' >> "$repo/README.md"
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qam 'fixture main advanced'
+git -C "$repo" switch -q "$promotion_branch"
+printf '%s\n' "$GH_FIXTURE_BODY" > "$repo/body.md"
+GH_FIXTURE_MODE=metadata_error local_contract | grep -Fx 'PR contract passed'
+
+printf '\n링크와 무관한 본문 변경입니다.\n' >> "$repo/README.md"
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qam 'test(harness): 보관 링크 외 본문 변경'
+local_code=0
+local_output="$(GH_FIXTURE_MODE=metadata_error local_contract 2>&1)" || local_code=$?
+archive_error='승격 범위 밖의 Markdown 변경은 보관 링크 경로 갱신만 허용합니다.'
+[ "$local_code" -eq 1 ] && grep -Fq -- "$archive_error" <<< "$local_output" || fail "$local_output"
+
+# GitHub can report an archive move as two separate file records.
+export GH_FIXTURE_BRANCH="$promotion_branch"
+export GH_FIXTURE_FILES="$source_plan"$'\n'"$archived_plan"$'\n.agent-os/specs/next/plan.md\n.agent-os/standards/index.yml\n.agent-os/product/spec-queue.json\nREADME.md'
+GH_FIXTURE_FILE_DETAILS="$(cat <<JSON
+[[
+  {"filename":"$source_plan","status":"removed"},
+  {"filename":"$archived_plan","status":"added"},
+  {"filename":"README.md","status":"modified","additions":1,"deletions":1,
+   "patch":"@@ -1 +1 @@\n-$old_link\n+$new_link"}
+]]
+JSON
+)"
+export GH_FIXTURE_FILE_DETAILS
+bash "$CONTRACT_SCRIPT" 999 | grep -Fx 'PR contract passed'
+
+GH_FIXTURE_FILE_DETAILS="${GH_FIXTURE_FILE_DETAILS/\"removed\"/\"modified\"}"
+remote_code=0
+remote_output="$(bash "$CONTRACT_SCRIPT" 999 2>&1)" || remote_code=$?
+[ "$remote_code" -eq 1 ] && grep -Fq -- "$archive_error" <<< "$remote_output" || fail "$remote_output"
 
 echo "PR contract execution tests passed"
