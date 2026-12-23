@@ -349,3 +349,9 @@
 - 결정: approval job은 리뷰한 head SHA를 지정해 바로 Squash 머지합니다. `main`이 앞서면 브랜치를 갱신하고, 새 head가 CI와 리뷰를 다시 통과해야 머지합니다.
 - 상태: `accepted` (2026-12-23)
 - 상세: [adr-054-merge-reviewed-head-only](../adr/adr-054-merge-reviewed-head-only.md)
+
+## ADR-055 루프 작업 사본을 `.codex/worktrees` 아래에 두기
+
+- 결정: 루프 작업 사본을 `<설치 폴더>/.codex/worktrees/item-<번호>/`에 만들어 Codex 데스크톱 앱이 루프 세션을 저장소 프로젝트 밑에 묶게 합니다.
+- 상태: `accepted` (2026-12-23)
+- 상세: [adr-055-loop-worktrees-under-codex-path](../adr/adr-055-loop-worktrees-under-codex-path.md)
