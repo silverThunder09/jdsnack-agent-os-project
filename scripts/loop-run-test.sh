@@ -368,7 +368,7 @@ git init -q -b main "$seed"
 git -C "$seed" -c user.name=t -c user.email=t@example.com commit -qm base --allow-empty
 git -C "$seed" push -q "$remote" main
 git -C "$REPO" remote add origin "$remote"
-clone="$JDSNACK_LOOP_HOME/worktrees/item-107/jdsnack-ticket.abc"
+clone="$JDSNACK_LOOP_HOME/.codex/worktrees/item-107/jdsnack-ticket.abc"
 git clone -q -b main "$remote" "$clone"
 git -C "$clone" switch -qc codex/current-T1
 git -C "$clone" -c user.name=t -c user.email=t@example.com commit -qm 'feat(current): 중단된 티켓 복구' --allow-empty
@@ -381,7 +381,7 @@ status_of 107 | grep -q '복구' || fail 'recovery must be reported'
 
 # A resumed publish must also stop when the open PR differs from preflight.
 resume_payload="${ticket_payload//current/pr-recovery}"
-resume_clone="$JDSNACK_LOOP_HOME/worktrees/item-117/jdsnack-ticket.retained"
+resume_clone="$JDSNACK_LOOP_HOME/.codex/worktrees/item-117/jdsnack-ticket.retained"
 git clone -q -b main "$remote" "$resume_clone"
 git -C "$resume_clone" switch -qc codex/pr-recovery-T1
 resume_title='feat(pr-recovery): 중단된 티켓의 PR 확인'
@@ -400,7 +400,7 @@ status_of 117 | grep -Fq '기존 PR의 제목 또는 본문이 로컬 검증 결
 # 7b. Reassignment under a different item number reuses the same ticket's
 #     commits, revalidates the merged main, and never calls the executor.
 retry_payload="${ticket_payload//current/retry}"
-retry_clone="$JDSNACK_LOOP_HOME/worktrees/item-130/jdsnack-ticket.retained"
+retry_clone="$JDSNACK_LOOP_HOME/.codex/worktrees/item-130/jdsnack-ticket.retained"
 git clone -q -b main "$remote" "$retry_clone"
 git -C "$retry_clone" switch -qc codex/retry-T1
 mkdir -p "$retry_clone/backend"
@@ -435,7 +435,7 @@ status_of 131 | grep -Fq '보존된 작업 사본의 커밋을 게시했습니�
 # 7c. An interrupted run with a conflicting main update must preserve its
 #     original commit and show the conflict in the status headline.
 conflict_payload="${ticket_payload//current/conflict}"
-conflict_clone="$JDSNACK_LOOP_HOME/worktrees/item-132/jdsnack-ticket.retained"
+conflict_clone="$JDSNACK_LOOP_HOME/.codex/worktrees/item-132/jdsnack-ticket.retained"
 git clone -q -b main "$remote" "$conflict_clone"
 git -C "$conflict_clone" switch -qc codex/conflict-T1
 printf 'ticket edit\n' > "$conflict_clone/main.txt"
@@ -497,7 +497,7 @@ git -C "$REPO" remote set-url origin "$remote"
 closed_item="$(ticket_issue 120 '["loop:done"]' | jq -c '.state = "closed"')"
 set_state "{\"issues\":[$closed_item,$(ticket_issue 121 '["loop:failed","needs-human"]'),$(ticket_issue 122 '["loop:done"]'),$(ticket_issue 1200 '["loop:running"]'),$(ticket_issue 123 '["loop:blocked"]')]}"
 for item in 120 121 122 1200; do
-  mkdir -p "$JDSNACK_LOOP_HOME/worktrees/item-$item/jdsnack-ticket.TEST/backend"
+  mkdir -p "$JDSNACK_LOOP_HOME/.codex/worktrees/item-$item/jdsnack-ticket.TEST/backend"
 done
 mkdir "$TEST_ROOT/windows-cleanup"
 export CLEANUP_LOG="$TEST_ROOT/cleanup.log"
@@ -513,12 +513,12 @@ printf '%s\n' "$8" >> "$CLEANUP_LOG"
 SH
 chmod +x "$TEST_ROOT/windows-cleanup/"*
 PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
-[ ! -e "$JDSNACK_LOOP_HOME/worktrees/item-120" ] || fail 'closed item copy must be removed'
-[ ! -e "$JDSNACK_LOOP_HOME/worktrees/item-122" ] || fail 'done item copy must be removed'
-[ -d "$JDSNACK_LOOP_HOME/worktrees/item-121/jdsnack-ticket.TEST" ] || fail 'failed item copy must be kept'
-[ -d "$JDSNACK_LOOP_HOME/worktrees/item-1200/jdsnack-ticket.TEST" ] || fail 'similarly named running copy must be kept'
+[ ! -e "$JDSNACK_LOOP_HOME/.codex/worktrees/item-120" ] || fail 'closed item copy must be removed'
+[ ! -e "$JDSNACK_LOOP_HOME/.codex/worktrees/item-122" ] || fail 'done item copy must be removed'
+[ -d "$JDSNACK_LOOP_HOME/.codex/worktrees/item-121/jdsnack-ticket.TEST" ] || fail 'failed item copy must be kept'
+[ -d "$JDSNACK_LOOP_HOME/.codex/worktrees/item-1200/jdsnack-ticket.TEST" ] || fail 'similarly named running copy must be kept'
 [ "$(labels_of 1200)" = '["loop:running"]' ] || fail 'running item must retain its label'
-printf '%s\n' "$JDSNACK_LOOP_HOME/worktrees/item-"{120,122}/jdsnack-ticket.TEST > "$TEST_ROOT/expected-cleanup.log"
+printf '%s\n' "$JDSNACK_LOOP_HOME/.codex/worktrees/item-"{120,122}/jdsnack-ticket.TEST > "$TEST_ROOT/expected-cleanup.log"
 diff -u "$TEST_ROOT/expected-cleanup.log" "$CLEANUP_LOG" || fail 'only completed copies may release processes'
 
 # AC-01 / TC-01: --once takes one of two items in both single-slot settings.
@@ -553,7 +553,7 @@ assert_slot_start() {
   local -a meta=()
   mapfile -t meta < "$BARRIER/$number.started"
   [ "${#meta[@]}" = 5 ] || fail "#$number must enter the executor exactly once"
-  [ "${meta[0]}" = "$JDSNACK_LOOP_HOME/worktrees/item-$number" ] || fail 'copy must be isolated by issue'
+  [ "${meta[0]}" = "$JDSNACK_LOOP_HOME/.codex/worktrees/item-$number" ] || fail 'copy must be isolated by issue'
   [ "${meta[1]}" = "$JDSNACK_LOOP_HOME/state/executor-$slot" ] || fail 'executor state must be isolated by slot'
   [ "${meta[2]}" = "$JDSNACK_LOOP_HOME/gradle/slot-$slot" ] || fail 'Gradle home must be isolated by slot'
   [ "${meta[3]}" = "$((4173 + slot))" ] || fail 'Playwright must use the slot port'

@@ -90,7 +90,9 @@ function config(argv) {
   cfg.executor = process.env.JDSNACK_LOOP_EXECUTOR_SCRIPT || path.join(cfg.repo, 'scripts/loop-execute.mjs');
   cfg.stateDir = path.join(loopHome, 'state');
   cfg.logDir = path.join(loopHome, 'logs');
-  cfg.worktreeRoot = path.join(loopHome, 'worktrees');
+  // The Codex desktop app groups a session by its working folder and treats any path under
+  // ".codex/worktrees/" as a Codex worktree of the repository's project (ADR-055).
+  cfg.worktreeRoot = path.join(loopHome, '.codex', 'worktrees');
   return cfg;
 }
 
