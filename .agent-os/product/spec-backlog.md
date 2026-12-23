@@ -4,11 +4,12 @@
 
 ## 현재 active Feature Spec
 
-- [GitHub-hosted 러너 과금 분 절감](../specs/issue-582/requirements.md)
-- [JD 수집 결과 기록과 관리자용 사이트별 성공률 조회](../specs/issue-584/requirements.md)
+현재 구현 중인 Spec은 없습니다.
 
 ## 최근 완료 Feature Spec
 
+- 완료된 **JD 수집 결과 기록과 관리자용 사이트별 성공률 조회**는 [Spec](../archive/specs/issue-584/requirements.md)에 보관합니다(Issue #584).
+- 완료된 **GitHub-hosted 러너 과금 분 절감**은 [Spec](../archive/specs/issue-582/requirements.md)에 보관합니다(Issue #582).
 - 완료된 **에이전트 추천함 목록·상세와 여러 건 처리**는 [Spec](../archive/specs/2026-12-16-issue-510-511/requirements.md)에 보관합니다(Issue #510·#511).
 - 완료된 **에이전트 추천함과 공고 인입**은 [Spec](../archive/specs/2026-12-15-issue-504/requirements.md)에 보관합니다(Issue #504).
 - 완료된 **분석 기록 메뉴와 API 제거**는 [Spec](../archive/specs/issue-583/requirements.md)에 보관합니다(Issue #583).
