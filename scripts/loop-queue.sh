@@ -21,6 +21,7 @@ SLOTS="$LOOP_SLOTS"
 CODEX_WEEKLY_THRESHOLD="${JDSNACK_LOOP_CODEX_WEEKLY_THRESHOLD:-80}"
 NOW_EPOCH="${JDSNACK_LOOP_NOW_EPOCH:-$(date -u +%s)}"
 APPLY=false
+orphaned_spec_branches='[]'
 WORK_ITEM_LABELS=("$LOOP_LABEL_QUEUED" "$LOOP_LABEL_RUNNING" "$LOOP_LABEL_BLOCKED" "$LOOP_LABEL_DONE" "$LOOP_LABEL_FAILED")
 
 usage() {
@@ -44,7 +45,11 @@ while [ "$#" -gt 0 ]; do
 done
 
 result() {
-  printf '%s\n' "$1"
+  if [ "$orphaned_spec_branches" = '[]' ]; then
+    printf '%s\n' "$1"
+  else
+    loop_jq -c --argjson orphans "$orphaned_spec_branches" '. + {orphaned_spec_branches:$orphans}' <<<"$1"
+  fi
 }
 
 summary() {
@@ -101,14 +106,60 @@ iso_to_epoch() {
 }
 
 branch_exists() {
-  # $1: exact branch name or prefix ending with '-'
+  # $1: exact branch name
   local found
   found="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/$1" --jq '.[].ref' 2>/dev/null)" || return 1
-  if [[ "$1" == *- ]]; then
-    [ -n "$found" ]
-  else
-    grep -Fxq -- "refs/heads/$1" <<<"$found"
+  grep -Fxq -- "refs/heads/$1" <<<"$found"
+}
+
+collect_orphaned_spec_branches() {
+  local repo refs ref branch sha pulls history pull closed_epoch cleanup ref_path current_sha
+  repo="$(loop_repo)"
+  if ! refs="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$repo/git/matching-refs/heads/automation/spec-" \
+    --jq '.[] | select(.ref | startswith("refs/heads/automation/spec-")) | [.ref, .object.sha] | @tsv')"; then
+    printf '%s\n' 'Spec branch cleanup: could not list promotion branches' >&2
+    return 0
   fi
+  while IFS=$'\t' read -r ref sha; do
+    [ -n "$ref" ] || continue
+    branch="${ref#refs/heads/}"
+    if ! pulls="$(loop_gh api --method GET -H 'Cache-Control: no-cache' "repos/$repo/pulls" --paginate \
+      -f state=all -f "head=${repo%%/*}:$branch" -f per_page=100)" ||
+      ! history="$(loop_jq -cs --arg repo "$repo" --arg branch "$branch" --arg sha "$sha" '
+        [ .[][] | select(.head.ref == $branch and ((.head.repo.full_name // "") | ascii_downcase) == ($repo | ascii_downcase)) ]
+        | {open: any(.[]; .state == "open"),
+           closed: (map(select(.state == "closed")) | max_by([.closed_at, .number])
+             | {pull: .number, eligible_since: (if has("merged_at") and .merged_at == null and .head.sha == $sha
+                   then (try (.closed_at | fromdateiso8601) catch null) else null end)})}' <<<"$pulls")"; then
+      pull=null
+      cleanup=lookup_failed
+    else
+      # A PR may have appeared after the global open PR lookup.
+      [ "$(loop_jq -r '.open' <<<"$history")" = false ] || return 1
+      pull="$(loop_jq -c '.closed.pull' <<<"$history")"
+      closed_epoch="$(loop_jq -r '.closed.eligible_since // empty' <<<"$history")"
+      cleanup=retained
+      if [[ "$sha" =~ ^[0-9a-f]{40}$ && "$pull" =~ ^[1-9][0-9]*$ && "$closed_epoch" =~ ^[0-9]+$ ]] &&
+        [ "$((NOW_EPOCH - closed_epoch))" -ge 86400 ]; then
+        cleanup=eligible
+        if [ "$APPLY" = true ]; then
+          ref_path="$(loop_jq -nr --arg branch "$branch" '$branch | split("/") | map(@uri) | join("/")')"
+          cleanup=delete_failed
+          # Check again before deleting: a branch that advanced since closing
+          # can contain work that was never part of the closed pull request.
+          if current_sha="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$repo/git/ref/heads/$ref_path" --jq '.object.sha')"; then
+            if [ "$current_sha" != "$sha" ]; then
+              cleanup=retained
+            elif loop_gh api -X DELETE "repos/$repo/git/refs/heads/$ref_path" >/dev/null; then
+              cleanup=deleted
+            fi
+          fi
+        fi
+      fi
+    fi
+    orphaned_spec_branches="$(loop_jq -c --arg branch "$branch" --argjson pull "$pull" --arg cleanup "$cleanup" \
+      '. + [{branch:$branch, pull:$pull, cleanup:$cleanup}]' <<<"$orphaned_spec_branches")"
+  done <<<"$refs"
 }
 
 # 1. Watch running items. A worker that stopped updating its status comment
@@ -486,7 +537,7 @@ reconcile_merged_ticket() {
 }
 
 dispatch_feature() {
-  local decision status reason slug ticket merged_pull existing_items candidate_id key promotion_items promotion_refs promotion_pulls
+  local decision status reason slug ticket merged_pull existing_items candidate_id key promotion_items promotion_pulls
   local reconciliation
   local excluded=()
   while :; do
@@ -552,10 +603,6 @@ dispatch_feature() {
         slug="$(printf '%s' "$decision" | loop_jq -r '.candidate.slug')"
         candidate_id="$(printf '%s' "$decision" | loop_jq -r '.candidate.id')"
         key="spec:$candidate_id"
-        if branch_exists "automation/spec-${slug}-"; then
-          result "{\"status\":\"no_action\",\"reason\":\"spec_branch_already_published\",\"slug\":\"$slug\"}"
-          return 0
-        fi
         existing_items="$(work_item_numbers "$key")" || needs_human spec_work_item_lookup_failed
         if [ -n "$existing_items" ]; then
           result "{\"status\":\"no_action\",\"reason\":\"spec_work_item_already_exists\",\"issue\":${existing_items%%$'\n'*}}"
@@ -564,12 +611,10 @@ dispatch_feature() {
         promotion_items="$(trusted_work_items |
           loop_jq -r 'select(.state == "open" and ((.body // "" | split("\n") | index("- 종류: `spec`")) != null)) | .number')" \
           || needs_human spec_work_item_lookup_failed
-        promotion_refs="$(loop_gh api "repos/$(loop_repo)/git/matching-refs/heads/automation/spec-" --jq '.[].ref')" \
-          || needs_human spec_promotion_ref_lookup_failed
-        promotion_pulls="$(loop_gh api "repos/$(loop_repo)/pulls?state=open&base=main&per_page=100" --paginate \
+        promotion_pulls="$(loop_gh api -H 'Cache-Control: no-cache' "repos/$(loop_repo)/pulls?state=open&per_page=100" --paginate \
           --jq '.[] | select((.head | if type == "object" then .ref else . end) | strings | startswith("automation/spec-")) | .number')" \
           || needs_human spec_promotion_pull_lookup_failed
-        if [ -n "$promotion_items$promotion_refs$promotion_pulls" ]; then
+        if [ -n "$promotion_items$promotion_pulls" ] || ! collect_orphaned_spec_branches; then
           no_action '{"status":"no_action","reason":"spec_promotion_in_progress"}'
           return 0
         fi
@@ -589,6 +634,7 @@ confirmed_active=""
 confirmed_blocked=""
 for ((assignment = 0; assignment < SLOTS; assignment++)); do
   enqueued=false
+  orphaned_spec_branches='[]'
   apply_weekly_slot_limit
   read_occupied_items || break
   [ "$assignment" -lt "$SLOTS" ] || break
