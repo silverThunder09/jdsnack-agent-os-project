@@ -18,7 +18,7 @@
 
 - 기존 디스패처 237회 추정 중 성공 203회, 실패 1회, 취소 33회가 GitHub run 조회에서 확인됐습니다. 성공 run 세 표본의 실제 job 실행은 12·17·7초로 각 1분입니다. 취소 run의 실행 여부와 전체 실행 초는 미집계입니다.
 - Issue의 디스패처 절감 가설인 약 236분을 적용하면 T1 후 주 약 1,094분(1,330−236), 목표보다 약 294분 높습니다. T2의 100~200분과 T3의 160분은 후속 가설입니다. 이 수치까지 적용한 전체 예상은 734~834분이고 800분 목표 대비 −66~+34분입니다. 실제 청구액과 변경 후 실측은 미확인입니다.
-- 러너가 피드백 감지·리뷰·실제 URL E2E와 공유되므로 대기 증가 가능성이 있습니다. run 생성→job 시작, job 시작→종료 및 원 이벤트 시각을 [운영 절차](../operations/loop-worker.md#windows-디스패처-운영-검증)에 따라 기록합니다. 실제 큐 등록과 경쟁 지연은 trusted main 반영 후 [추적성](../specs/issue-582/traceability.md)에 보완합니다.
+- 러너가 피드백 감지·리뷰·실제 URL E2E와 공유되므로 대기 증가 가능성이 있습니다. run 생성→job 시작, job 시작→종료 및 원 이벤트 시각을 [운영 절차](../operations/loop-worker.md#windows-디스패처-운영-검증)에 따라 기록합니다. 실제 큐 등록과 경쟁 지연은 trusted main 반영 후 [추적성](../archive/specs/issue-582/traceability.md)에 보완합니다.
 - T1 반영 후 [run 50558356278](https://github.com/silverThunder09/jdsnack-agent-os-project/actions/runs/50558356278)은 `jdsnack-windows-jeg`에서 성공했습니다. 2026-12-20 00:16:33Z 생성, 00:16:41Z 시작, 00:17:33Z 종료(대기 8초, 실행 52초) 후속 [T2 작업 이슈 #596](https://github.com/silverThunder09/jdsnack-agent-os-project/issues/596)의 큐 라벨은 00:17:12Z에 기록됐습니다. 경쟁 상태의 대기는 미측정입니다.
 - T2 변경 전 [Router run 50557342600](https://github.com/silverThunder09/jdsnack-agent-os-project/actions/runs/50557342600)의 경로 감지 6초, 계약 검사 5초는 각각 1분으로 총 2분입니다. 통합 job이 60초 이하라는 가정에서 1분으로 줄어 표본 기준 주 99회 × 1분 = 99분을 절감합니다. 기존 두 job 합계가 198분에서 99분으로 감소하고, T1 절감 가설을 포함하면 주 약 995분(목표 +195분)입니다. T3의 가설 160분까지 적용하면 약 835분(목표 +35분)입니다. 실제 통합 job 시간·주간 분포 및 T3 결과는 미측정이며 Issue의 100~200분 가설은 이 표본으로 확정할 수 없습니다.
 - T2 구현 시 main 보호 API에서 `strict=true`, 필수 check 네 개 및 필수 승인 수 0을 확인했습니다. 워크플로우 이름과 check 이름의 보존은 T2 계약 테스트에서 검증하며 실제 통합 PR 실행은 게시 후 관찰합니다.
