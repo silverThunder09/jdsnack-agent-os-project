@@ -205,6 +205,8 @@ def main(argv):
                 status = 1
         elif rest[:3] == ["git", "matching-refs", "heads"]:
             prefix = "/".join(rest[3:])
+            if prefix == "automation/spec-" and state.get("promotion_branch_list_failure"):
+                status = 1
             result = [
                 branch_view(state, branch)
                 for branch in state.get("branches", [])
@@ -236,11 +238,16 @@ def main(argv):
                                   else pull.get("base", "main")) == base)
             ]
             if wanted_state == "all" and head:
+                if branch in state.get("pull_lookup_failures", []):
+                    status = 1
                 result = [
                     dict(pull, head={"ref": pull["head"], "repo": {"full_name": "/".join(parts[1:3])}, "sha": "a" * 40})
                     if isinstance(pull["head"], str) else pull
                     for pull in result
                 ]
+            if wanted_state == "open" and not head and "pulls_after_global_open_lookup" in state:
+                # Model a PR opening after the global response was built.
+                state.setdefault("pulls", []).extend(state.pop("pulls_after_global_open_lookup"))
         elif len(rest) == 2 and rest[0] == "pulls" and rest[1].isdigit() and method == "GET":
             pull = next((item for item in state.get("pulls", []) if item["number"] == int(rest[1])), None)
             if pull is None:

@@ -330,6 +330,39 @@ jq -e '.key == "spec:issue-304" and any(.orphaned_spec_branches[]; .pull == 313 
   "$TEST_ROOT/out" >/dev/null || fail 'branch update after inspection must keep the branch'
 if grep -Fq 'DELETE repos/fixture/repo/git/refs/' "$FAKE_GH_LOG"; then fail 'updated branch was submitted for deletion'; fi
 
+assert_orphan_branches_preserved() {
+  jq -e --argjson initial "$orphan_fixture" '.branches == $initial.branches' "$FAKE_GH_STATE" >/dev/null \
+    || fail 'cleanup must preserve every branch'
+  if grep -Fq 'DELETE repos/fixture/repo/git/refs/' "$FAKE_GH_LOG"; then
+    fail 'cleanup must not attempt a branch deletion'
+  fi
+}
+
+orphan_branch='automation/spec-issue-304-20261201000000'
+set_state "$(jq --arg branch "$orphan_branch" '.pull_lookup_failures = [$branch]' <<<"$orphan_fixture")"
+[ "$(dispatch --apply)" = 0 ] || fail 'branch PR lookup failure must not stop promotion'
+jq -e --arg branch "$orphan_branch" '.status == "enqueued" and .key == "spec:issue-304"
+  and any(.orphaned_spec_branches[]; .branch == $branch and .pull == null and .cleanup == "lookup_failed")' \
+  "$TEST_ROOT/out" >/dev/null || fail 'promotion must report the failed branch PR lookup'
+assert_orphan_branches_preserved
+
+set_state "$(jq '.promotion_branch_list_failure = true' <<<"$orphan_fixture")"
+[ "$(dispatch --apply)" = 0 ] || fail 'branch list failure must not stop promotion'
+jq -e '.status == "enqueued" and .key == "spec:issue-304" and (has("orphaned_spec_branches") | not)' \
+  "$TEST_ROOT/out" >/dev/null || fail 'promotion must continue without branch cleanup results when listing fails'
+grep -Fxq 'Spec branch cleanup: could not list promotion branches' "$TEST_ROOT/err" \
+  || fail 'branch list failure must be reported'
+assert_orphan_branches_preserved
+
+set_state "$(jq --arg branch "$orphan_branch" \
+  '.pulls_after_global_open_lookup = [{number:319, head:$branch, state:"open"}]' <<<"$orphan_fixture")"
+[ "$(dispatch --apply)" = 0 ] || fail 'promotion PR discovered during cleanup exit code'
+jq -e '.status == "no_action" and .reason == "spec_promotion_in_progress"' \
+  "$TEST_ROOT/out" >/dev/null || fail 'promotion must stop when branch lookup finds a newly opened PR'
+jq -e --argjson initial "$orphan_fixture" '.issues == $initial.issues and any(.pulls[]; .number == 319 and .state == "open")' \
+  "$FAKE_GH_STATE" >/dev/null || fail 'the newly opened PR must reserve the promotion slot without enqueueing an issue'
+assert_orphan_branches_preserved
+
 # 6. A running item whose status comment is stale gets one needs-human label.
 make_repo active
 set_state '{"issues":[{"number":40,"title":"[Loop] x","body":"","labels":["loop:running"],"state":"open","author":"github-actions[bot]"}],
