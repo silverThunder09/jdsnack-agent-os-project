@@ -10,7 +10,7 @@ README에서 옮긴 개발·운영 세부 정보입니다. 처음 보는 사람�
 - 미리보기: `POST /api/ats/preview` · 모의 면접: `POST /api/interview/preview`, `/api/interview/feedback`
 - 관리자(`ADMIN` 역할 전용): `GET /api/admin/ai-usage/summary`, `/daily`, `/calls`, `/users`, `/users/{userRef}`
 
-요청·응답 계약은 [분석 API 계약](architecture/analysis-api-spec.md), [면접 API 계약](architecture/interview-api-spec.md)과 활성 spec의 `api-spec.md`를 따릅니다.
+요청·응답 계약은 [인증 API 계약](architecture/auth-api-spec.md), [분석 API 계약](architecture/analysis-api-spec.md), [면접 API 계약](architecture/interview-api-spec.md)과 활성 spec의 `api-spec.md`를 따릅니다.
 
 폐기된 `/api/analysis-histories` 경로는 인증된 요청에 `404 NOT_FOUND`를 반환합니다.
 
