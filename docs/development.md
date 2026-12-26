@@ -1,28 +1,21 @@
 # 개발 가이드
 
-README에서 옮긴 개발·운영 세부 정보입니다. 처음 보는 사람용 소개는 [README](../README.md)를 보세요.
+개발할 때 찾아보는 API, 환경 변수, 배포, 자동화 세부 정보입니다. 소개, 로컬 실행, 기본 테스트, 저장소 구조는 [README](../README.md)를 보세요.
 
 ## 주요 API
 
 - 상태: `GET /api/health` · 인증: `GET /api/auth/google/start`, `/api/auth/google/callback`, `/api/auth/session`, `POST /api/auth/logout`
-- 통합 분석: `POST /api/analysis` (JSON 또는 multipart) · 이력서 파일 확인: `POST /api/analysis/resume-file-check` · 자기소개서: `POST /api/analysis/cover-letter`
+- 통합 분석: `POST /api/analysis` (JSON 또는 multipart) · 문장 첨삭: `POST /api/analysis/sentence` · 이력서 파일 확인: `POST /api/analysis/resume-file-check` · 자기소개서: `POST /api/analysis/cover-letter`
 - JD 수집: `POST /api/jd/fetch`
 - 미리보기: `POST /api/ats/preview` · 모의 면접: `POST /api/interview/preview`, `/api/interview/feedback`
-- 관리자(`ADMIN` 역할 전용): `GET /api/admin/ai-usage/summary`, `/daily`, `/calls`, `/users`, `/users/{userRef}`
+- 관리자(`ADMIN` 역할 전용): `GET /api/admin/ai-usage/summary`, `/daily`, `/calls`, `/users`, `/users/{userRef}`, `GET /api/admin/jd-fetch/summary`
+- 에이전트 추천함: 공고 인입 `POST /api/agent-inbox/postings`(연결 키 인증), 목록·가져오기·삭제·키 관리는 [추천함 API 계약](architecture/agent-inbox-api-spec.md)
 
 요청·응답 계약은 [인증 API 계약](architecture/auth-api-spec.md), [분석 API 계약](architecture/analysis-api-spec.md), [면접 API 계약](architecture/interview-api-spec.md)과 활성 spec의 `api-spec.md`를 따릅니다.
 
 폐기된 `/api/analysis-histories` 경로는 인증된 요청에 `404 NOT_FOUND`를 반환합니다.
 
-## 로컬 실행
-
-루트 디렉토리에서 프론트와 백엔드를 함께 실행합니다. 로컬 개발/검증은 소스에서 이미지를 빌드하는 `compose.local.yaml`을 사용합니다.
-
-```bash
-docker compose -f compose.local.yaml up --build
-```
-
-- 프론트 `http://localhost:5173` · 백엔드 `http://localhost:8080` · 헬스 `http://localhost:8080/api/health`
+## 환경 변수
 
 `ai-local` 모드에서 실제 Gemini 호출을 확인하려면 루트 `.env`에 `GEMINI_API_KEY`가 필요합니다. `.env`는 로컬 전용이며 커밋하지 않습니다.
 
@@ -40,18 +33,30 @@ docker compose -f compose.local.yaml up --build
 
 > 주의: `docker compose config` 결과와 `.env` 내용은 secret이 포함될 수 있어 공유하지 않습니다.
 
-## 테스트
+## 추가 검증
+
+기본 테스트 명령은 [README](../README.md#테스트)에 있습니다. JD 수집을 바꾸면 실제 공고 URL e2e도 실행합니다.
 
 ```bash
-cd backend && ./gradlew test            # 백엔드 테스트
-cd frontend && npm run lint && npm test # 프론트 lint + 테스트
-cd frontend && npm run test:e2e         # Playwright
-scripts/real-url-e2e.sh                 # 실제 공고 URL e2e (JD 수집 변경 시)
+scripts/real-url-e2e.sh
 ```
 
-## 배포 실행 기준
+## 배포
 
-배포/운영은 registry 이미지를 사용하는 `compose.prod.yaml`을 사용하며 `build:`를 두지 않습니다.
+`main`에 머지하면 Vercel과 Railway의 GitHub 연동이 각각 배포합니다.
+
+| 대상 | 플랫폼 | 배포 조건 |
+|---|---|---|
+| 프론트 | Vercel | `main` 커밋마다 운영 배포, PR은 미리보기 배포 |
+| 백엔드 | Railway | 백엔드가 바뀐 `main` 커밋만 배포. 감시 경로가 바뀌지 않으면 건너뜁니다. |
+
+- 브라우저의 `/api` 요청은 [Vercel rewrite](../frontend/vercel.json)가 Railway 백엔드로 넘깁니다. 응답 대기 한도와 배포 순서는 [분석 API 계약](architecture/analysis-api-spec.md)을 따릅니다.
+- 운영 DB는 `postgres` 프로파일과 `JDSNACK_DB_URL`, `JDSNACK_DB_USERNAME`, `JDSNACK_DB_PASSWORD`를 사용합니다. 비밀값은 플랫폼 환경 변수에만 둡니다.
+- 배포 상태는 GitHub 커밋의 Vercel·JDSNACK 상태에서 확인합니다.
+
+### 이미지로 직접 실행
+
+백엔드나 프론트가 바뀐 `main` 커밋은 GHCR에 이미지로도 게시합니다. 이 이미지를 직접 띄울 때는 `compose.prod.yaml`을 씁니다.
 
 ```bash
 docker compose -f compose.prod.yaml pull
@@ -59,19 +64,6 @@ docker compose -f compose.prod.yaml up -d
 ```
 
 기본 태그는 `latest`이며 특정 커밋은 `JDSNACK_IMAGE_TAG=<git-sha>`로 지정합니다. `docker compose config` 출력에는 secret이 섞일 수 있으므로 구조만 볼 때 `--no-env-resolution`을 사용합니다.
-
-## 저장소 구조
-
-```text
-jdsnack-agent-os-project/
-├── AGENTS.md · CLAUDE.md · CONTEXT.md · README.md
-├── backends.json                    # 역할별 모델·effort 정본
-├── .agent-os/{product,specs,archive,standards,operations,adr}/
-├── .claude/{agents,skills}/ · .codex/agents/ · .agents/skills/
-├── docs/architecture/ · docs/decisions/
-├── evals/
-└── backend/ · frontend/ · scripts/
-```
 
 ## 핵심 문서
 

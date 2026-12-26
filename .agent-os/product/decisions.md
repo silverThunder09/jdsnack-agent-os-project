@@ -227,7 +227,7 @@
 ## ADR-034 README는 포트폴리오형
 
 - 결정: README는 처음 보는 사람 기준으로 기능·아키텍처·에이전트 개발 방식을 보여 주고, API·환경 변수·자동화 세부는 `docs/development.md`로 옮깁니다.
-- 상태: `accepted` (개발자 결정, 2026-12-10 Issue #454)
+- 상태: `superseded` (개발자 결정, 2026-12-10 Issue #454, 2026-12-26 [ADR-057](../adr/adr-057-readme-run-first.md)으로 대체)
 - 상세: [adr-034-portfolio-readme](../adr/adr-034-portfolio-readme.md)
 
 ## ADR-035 면접 화면은 조용한 목록·한 질문 집중
@@ -361,3 +361,9 @@
 - 결정: 끝난 루프 작업 사본은 내용을 지우고 원격 주소만 가진 빈 저장소를 남기며, 루프 클론의 주소는 `.git` 없는 형식으로 맞춥니다. Codex 앱이 세션을 프로젝트 밑에 묶는 데 두 조건이 모두 필요한 것으로 보입니다.
 - 상태: `accepted` (2026-12-23)
 - 상세: [adr-056-codex-app-placeholder-work-copies](../adr/adr-056-codex-app-placeholder-work-copies.md)
+
+## ADR-057 README는 소개와 실행 방법 먼저
+
+- 결정: README에는 짧은 소개·실행·테스트·기술 스택·저장소 구조를 두고, 에이전트 개발 방식은 `docs/agent-workflow.md`로 옮깁니다. `docs/development.md`는 개발 중 찾아보는 세부 정보를 맡습니다.
+- 상태: `accepted` (개발자 결정, 2026-12-26 Issue #675)
+- 상세: [adr-057-readme-run-first](../adr/adr-057-readme-run-first.md)
