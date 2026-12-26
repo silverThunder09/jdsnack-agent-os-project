@@ -214,7 +214,7 @@ PR 본문은 [`.github/pull_request_template.md`](../../.github/pull_request_tem
 - 모든 위험도에서 configured reviewer의 PASS 4점 이상과 [리뷰 실행 규칙](review-backend-fallback.md)의 필수 게이트를 통과해야 자동 병합한다.
 - `Light`는 작성자 확인과 관련 CI를 수행한다.
 - `Standard`는 관련 테스트와 CI 검증이 완료되어야 한다.
-- `High-risk`는 `scripts/pr-review-gate.sh <PR_NUMBER>` 실행 계획이 있다.
+- `High-risk`는 PR 자동 리뷰 결과를 확인할 계획이 있다.
 - Gemini API 또는 외부 API 사용 시 보안 영향이 확인되어 있다.
 - 문서와 구현이 불일치하는 상태로 PR을 생성하지 않는다.
 

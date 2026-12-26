@@ -33,24 +33,22 @@ KNOWN_JOBS = set(JOB_FILTERS) | {
 SUITES = {
     name: f'bash scripts/{name}.sh' for name in (
         'loop-queue-test', 'loop-run-test', 'loop-feedback-file-test', 'loop-feedback-scan-test',
-        'pr-contract-test-test', 'pr-review-gate-test', 'pre-push-git-invocation-test',
-        'install-git-hooks-test', 'pre-push-empty-diff-test', 'pre-push-ai-review-test',
-        'backends-contract-test', 'real-url-e2e-test',
+        'pr-contract-test-test', 'backends-contract-test', 'real-url-e2e-test',
     )
 }
 SUITES.update({
     name: f'pwsh -NoProfile -File scripts/{name}.ps1' + (
         ' -Workspace .' if name not in ('install-loop-worker-test', 'review-risk-test') else ''
     ) for name in (
-        'install-loop-worker-test', 'review-risk-test', 'secure-review-temp-acl-contract-test',
-        'codex-review-outcome-parser-test', 'verify-trusted-hook-bundle-acl-test',
-        'verify-codex-auth-permissions-test', 'loop-review-review-test',
+        'install-loop-worker-test', 'review-risk-test',
+        'codex-review-outcome-parser-test', 'loop-review-review-test',
         'loop-review-approve-test',
     )
 })
 SUITES.update({name: f'./scripts/{name}.sh' for name in (
     'pr-ci-router-test', 'codex-branch-review-workflow-test',
 )})
+SUITES['autonomous_spec_loop_test'] = 'python3 scripts/autonomous_spec_loop_test.py'
 SUITES['ci-test-evidence-test'] = 'python3 scripts/ci-test-evidence-test.py'
 WORKFLOW_COMMAND = 'bash scripts/workflow-ci-test.sh --contracts-only'
 PRODUCT_STEPS = {
@@ -145,8 +143,7 @@ LEGACY_RECORDER_BLOB = '599876f6a71b96f68632469c30e862d344835cdb'
 LEGACY_DETECT_JOB = 'Detect changed CI areas'
 DETECT_JOB = 'Validate PR contract'
 CONTRACT_STEP = 'Validate PR title, commits, body, and scope'
-SUITE_JOBS = {f'Workflow CI suite ({suite})': suite for suite in SUITES
-              if suite != 'verify-codex-auth-permissions-test'}
+SUITE_JOBS = {f'Workflow CI suite ({suite})': suite for suite in SUITES}
 KNOWN_JOBS.update(SUITE_JOBS)
 JOB_FILTERS.update({name: 'workflow' for name in SUITE_JOBS})
 STATUSES = {'queued', 'in_progress', 'completed', 'waiting', 'requested', 'pending'}

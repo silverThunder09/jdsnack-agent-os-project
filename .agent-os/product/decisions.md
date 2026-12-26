@@ -361,3 +361,9 @@
 - 결정: 끝난 루프 작업 사본은 내용을 지우고 원격 주소만 가진 빈 저장소를 남기며, 루프 클론의 주소는 `.git` 없는 형식으로 맞춥니다. Codex 앱이 세션을 프로젝트 밑에 묶는 데 두 조건이 모두 필요한 것으로 보입니다.
 - 상태: `accepted` (2026-12-23)
 - 상세: [adr-056-codex-app-placeholder-work-copies](../adr/adr-056-codex-app-placeholder-work-copies.md)
+
+## ADR-057 pre-push AI 리뷰 훅 묶음과 수동 리뷰 게이트 스크립트를 지우기
+
+- 결정: PR 자동 리뷰와 겹치는 pre-push Codex 리뷰 훅 묶음과 어디서도 부르지 않던 `pr-review-gate.sh`를 지우고, CI에서 돌지 않던 `autonomous_spec_loop_test.py`를 Workflow CI suite에 넣습니다. pre-commit 훅은 `git config core.hooksPath .githooks`로 켭니다.
+- 상태: `accepted` (2026-12-26)
+- 상세: [adr-057-remove-pre-push-review-hooks](../adr/adr-057-remove-pre-push-review-hooks.md)
