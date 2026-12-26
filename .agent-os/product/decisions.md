@@ -368,6 +368,12 @@
 - 상태: `accepted` (2026-12-26)
 - 상세: [adr-057-remove-pre-push-review-hooks](../adr/adr-057-remove-pre-push-review-hooks.md)
 
+## ADR-058 루프와 Codex 앱이 app-server 하나를 같이 쓰고, PR이 닫힐 때까지 코드를 남기기
+
+- 결정: 루프의 Codex 턴을 앱과 같이 쓰는 로컬 서버에서 돌려 도는 세션에 앱에서 말을 걸 수 있게 하고, 게시한 작업 사본은 PR이 머지되거나 닫힐 때까지 남깁니다. 서버를 못 쓰면 기존 방식으로 실행합니다.
+- 상태: `accepted` (2026-12-26)
+- 상세: [adr-058-shared-codex-app-server](../adr/adr-058-shared-codex-app-server.md)
+
 ## ADR-059 README는 소개와 실행 방법 먼저
 
 - 결정: README에는 짧은 소개·실행·테스트·기술 스택·저장소 구조를 두고, 에이전트 개발 방식은 `docs/agent-workflow.md`로 옮깁니다. `docs/development.md`는 개발 중 찾아보는 세부 정보를 맡습니다.

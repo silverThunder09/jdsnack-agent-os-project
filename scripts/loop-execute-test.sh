@@ -961,7 +961,7 @@ recovery_decision="$TEST_ROOT/recovery.json"
 recovery() {
   jq -cn --arg sha "$1" '{status:"reconcile_ticket", spec_slug:"current", ticket_id:"T1", pull:400, merge_sha:$sha}' > "$recovery_decision"
   GH_BIN=true CODEX_BIN=missing-codex CLAUDE_BIN=missing-claude \
-  JDSNACK_PR_BODY_FILE="$TEST_ROOT/recovery-body.md" JDSNACK_WORKTREE_TMPDIR="$TEST_ROOT/recovery-worktrees" \
+  JDSNACK_PR_BODY_FILE="$TEST_ROOT/recovery-body.md" JDSNACK_WORKTREE_TMPDIR="$TEST_ROOT/.codex/worktrees/item-400" \
     "${EXECUTOR[@]}" --repo "$recovery_repo" \
       --decision-file "$recovery_decision" --event-key "recovery:$1" --apply > "$TEST_ROOT/recovery-output" 2>&1
 }
@@ -977,6 +977,9 @@ test "$(git --git-dir="$recovery_remote" diff --name-only main...codex/plan-sync
 git --git-dir="$recovery_remote" show codex/plan-sync-400:.agent-os/specs/current/plan.md |
   grep -qx -- '- 구현 상태: `completed`'
 diff -u <(grep '^## ' "$ROOT_DIR/.github/pull_request_template.md") <(grep '^## ' "$TEST_ROOT/recovery-body.md")
+# ADR-058: under .codex/worktrees the published copy keeps its code for its Codex session.
+test -n "$(find "$TEST_ROOT/.codex/worktrees/item-400" -path '*/.git/jdsnack-published' -print -quit)"
+test "$(find "$TEST_ROOT/.codex/worktrees/item-400" -path '*/current/plan.md' | wc -l)" -eq 1
 
 # Codex app-server transport (#615): the client runs against a fake server,
 # and run_codex falls back to exec only when the app server cannot start.
@@ -1025,6 +1028,12 @@ FIXTURE
     'JDSNACK_CODEX_WINDOWS_SANDBOX=mxc" --x' > "$TEST_ROOT/transport-out" 2>&1 || transport_exit=$?
   test "$transport_exit" -ne 0
   grep -q 'codex_windows_sandbox_invalid' "$TEST_ROOT/transport-out"
+  # ADR-058: codex.exe turns go to the server the desktop app shares; 0 turns that off.
+  for port in 47631 0; do
+    transport_run PATH="$TEST_ROOT/winbin:$PATH" CODEX_BIN="$TEST_ROOT/winbin/codex.exe" JDSNACK_CODEX_SHARED_PORT="$port" \
+      JDSNACK_NODE_BIN="$TEST_ROOT/winbin/codex.exe" > "$TEST_ROOT/transport-out" 2>&1
+    test "$(grep -c -- '--shared-port 47631 -- exec' "$TEST_ROOT/transport-out")" -eq "$((port > 0))"
+  done
   transport_run CODEX_BIN="$TEST_ROOT/bin/exec-codex" JDSNACK_CODEX_TRANSPORT=app-server \
     JDSNACK_NODE_BIN="$TEST_ROOT/bin/node-fixture" NODE_FIXTURE_EXIT=75 > "$TEST_ROOT/transport-out" 2>&1
   grep -q 'codex app-server unavailable; running this turn with codex exec' "$TEST_ROOT/transport-out"
