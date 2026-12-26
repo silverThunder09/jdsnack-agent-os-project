@@ -3,7 +3,7 @@
 ```yaml
 id: adr-034-portfolio-readme
 status: superseded
-superseded_by: adr-057-readme-run-first
+superseded_by: adr-059-readme-run-first
 risk: Light
 author: Claude
 approved_by: 개발자 (2026-12-10 결정)

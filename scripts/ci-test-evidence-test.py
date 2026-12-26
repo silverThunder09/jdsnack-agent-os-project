@@ -509,7 +509,7 @@ class EvidenceTests(unittest.TestCase):
         harness = (ci.ROOT / 'scripts/workflow-ci-test.sh').read_text(encoding='utf-8')
         local_suites = set(re.findall(r'^\s*run_suite .*scripts/([\w-]+)\.(?:sh|ps1|py)', harness, re.MULTILINE))
         self.assertEqual(set(ci.SUITES), local_suites)
-        self.assertEqual({'verify-codex-auth-permissions-test'}, local_suites - set(expected))
+        self.assertEqual(set(), local_suites - set(expected))
 
     def test_tc05_untrusted_fields_and_size(self):
         api = ci.GitHub(REPO)

@@ -227,7 +227,7 @@
 ## ADR-034 README는 포트폴리오형
 
 - 결정: README는 처음 보는 사람 기준으로 기능·아키텍처·에이전트 개발 방식을 보여 주고, API·환경 변수·자동화 세부는 `docs/development.md`로 옮깁니다.
-- 상태: `superseded` (개발자 결정, 2026-12-10 Issue #454, 2026-12-26 [ADR-057](../adr/adr-057-readme-run-first.md)으로 대체)
+- 상태: `superseded` (개발자 결정, 2026-12-10 Issue #454, 2026-12-26 [ADR-059](../adr/adr-059-readme-run-first.md)으로 대체)
 - 상세: [adr-034-portfolio-readme](../adr/adr-034-portfolio-readme.md)
 
 ## ADR-035 면접 화면은 조용한 목록·한 질문 집중
@@ -362,8 +362,14 @@
 - 상태: `accepted` (2026-12-23)
 - 상세: [adr-056-codex-app-placeholder-work-copies](../adr/adr-056-codex-app-placeholder-work-copies.md)
 
-## ADR-057 README는 소개와 실행 방법 먼저
+## ADR-057 pre-push AI 리뷰 훅 묶음과 수동 리뷰 게이트 스크립트를 지우기
+
+- 결정: PR 자동 리뷰와 겹치는 pre-push Codex 리뷰 훅 묶음과 어디서도 부르지 않던 `pr-review-gate.sh`를 지우고, CI에서 돌지 않던 `autonomous_spec_loop_test.py`를 Workflow CI suite에 넣습니다. pre-commit 훅은 `git config core.hooksPath .githooks`로 켭니다.
+- 상태: `accepted` (2026-12-26)
+- 상세: [adr-057-remove-pre-push-review-hooks](../adr/adr-057-remove-pre-push-review-hooks.md)
+
+## ADR-059 README는 소개와 실행 방법 먼저
 
 - 결정: README에는 짧은 소개·실행·테스트·기술 스택·저장소 구조를 두고, 에이전트 개발 방식은 `docs/agent-workflow.md`로 옮깁니다. `docs/development.md`는 개발 중 찾아보는 세부 정보를 맡습니다.
 - 상태: `accepted` (개발자 결정, 2026-12-26 Issue #675)
-- 상세: [adr-057-readme-run-first](../adr/adr-057-readme-run-first.md)
+- 상세: [adr-059-readme-run-first](../adr/adr-059-readme-run-first.md)

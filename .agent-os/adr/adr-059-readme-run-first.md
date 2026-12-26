@@ -1,7 +1,7 @@
 # README는 짧은 소개와 실행 방법을 먼저 보여 준다
 
 ```yaml
-id: adr-057-readme-run-first
+id: adr-059-readme-run-first
 status: accepted
 risk: Light
 author: Claude

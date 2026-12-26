@@ -37,9 +37,9 @@ Worker의 역할·권한·작업 경계와 모델 배정을 분리합니다.
 
 ## 리뷰 산식과 병합 조건
 
-- 고정 산식과 경로 규칙은 [review-routing.md](review-routing.md)와 `scripts/review-policy.json`에 둡니다. fallback 프롬프트와 로컬 `pre-push` hook은 같은 규칙을 사용합니다.
+- 고정 산식과 경로 규칙은 [review-routing.md](review-routing.md)와 `scripts/review-policy.json`에 둡니다. Claude와 Codex fallback 프롬프트는 같은 규칙을 사용합니다.
 - 현재 기본값은 Claude 리뷰입니다([ADR-040](../adr/adr-040-claude-primary-review.md)). Claude subscription unavailable은 Codex read-only reviewer로 넘기는 한 가지 fallback 사유입니다.
-- Claude unavailable 시 Codex 리뷰 fallback은 `backends.json`의 `model`과 `effort`를 그대로 사용합니다. 현재 설정은 `gpt-6.2-sol` 모델과 `high` 추론 강도이며, pre-push와 PR fallback 실행 경로 모두 같은 값을 전달합니다.
+- Claude unavailable 시 Codex 리뷰 fallback은 `backends.json`의 `model`과 `effort`를 그대로 사용합니다. 현재 설정은 `gpt-6.2-sol` 모델과 `high` 추론 강도이며, PR fallback 실행 경로가 이 값을 전달합니다.
 - `dryRun=false`입니다. 위험도별 사람 승인 수는 0이며, GitHub branch protection에 실제 필수 승인 수가 설정된 경우에만 그 규칙을 따릅니다.
 
 ## 폴백 전환 조건 (outage 판정)
