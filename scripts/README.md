@@ -31,6 +31,8 @@
 - `loop-run.mjs`: 개발자 PC WSL의 Linux Node.js로 도는 루프 실행기(ADR-048). loop-queue로 작업을 고르고, 슬롯마다 따로 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 `install-loop-node.sh`로 Node.js를 받은 뒤 작업 스케줄러에 등록합니다. 테스트는 `loop-run-test.sh`.
 - `loop-common.sh`: `loop-queue.sh`와 `loop-feedback.sh`가 공유하는 라벨·표식 함수입니다.
 - `loop-execute.mjs`: Node 워커가 `--decision-file` 또는 `--resume-worktree`로 호출하는 실행기입니다. Codex의 Spec 계획과 구현, 수리, 커밋, 로컬 PR 검사, 최신 main 반영, 게시와 원격 SHA 확인을 한 프로세스에서 처리합니다. 모델 폴백과 작업 사본 복구 계약은 기존과 같습니다. 검사 실패는 21, 차단은 20으로 전달합니다. `--publish`는 같은 게시 검증만 따로 실행합니다. 테스트는 `loop-execute-test.sh`·`loop-execute-publish-test.sh`(둘 다 `loop-run-test.sh`와 문서 하네스가 실행).
+- `codex-app-server-run.mjs`: 실행기가 Codex 턴 하나를 app-server로 돌리는 클라이언트입니다. 앱과 같이 쓰는 서버에 붙고, 안 되면 자기 서버를 띄웁니다(ADR-042, ADR-058). 테스트는 `codex-app-server-run-test.mjs`.
+- `codex-shared-server.ps1`: 앱과 루프가 같이 쓰는 Codex 서버를 띄웁니다. `-OpenApp`은 앱을 그 서버에 붙여 열고, `-InstallShortcut`은 바탕 화면 바로가기를 만듭니다.
 - `create-codex-worktree.sh`: 최신 `origin/main`에서 Codex worktree를 생성합니다. Windows `codex.exe` 실행 경로에서는 WSL Git worktree 메타데이터 대신 `.git` 디렉터리를 가진 standalone clone을 사용합니다.
 - `sync-main-checkout.sh`: 머지 후 변경 없는 primary `main` checkout만 `origin/main`으로 fast-forward합니다.
 - `sync-main-checkout-test.sh`: primary `main` 동기화의 clean/dirty/ahead/feature branch 계약을 검증합니다.

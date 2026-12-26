@@ -361,3 +361,9 @@
 - 결정: 끝난 루프 작업 사본은 내용을 지우고 원격 주소만 가진 빈 저장소를 남기며, 루프 클론의 주소는 `.git` 없는 형식으로 맞춥니다. Codex 앱이 세션을 프로젝트 밑에 묶는 데 두 조건이 모두 필요한 것으로 보입니다.
 - 상태: `accepted` (2026-12-23)
 - 상세: [adr-056-codex-app-placeholder-work-copies](../adr/adr-056-codex-app-placeholder-work-copies.md)
+
+## ADR-058 루프와 Codex 앱이 app-server 하나를 같이 쓰고, PR이 닫힐 때까지 코드를 남기기
+
+- 결정: 루프의 Codex 턴을 앱과 같이 쓰는 로컬 서버에서 돌려 도는 세션에 앱에서 말을 걸 수 있게 하고, 게시한 작업 사본은 PR이 머지되거나 닫힐 때까지 남깁니다. 서버를 못 쓰면 기존 방식으로 실행합니다.
+- 상태: `accepted` (2026-12-26)
+- 상세: [adr-058-shared-codex-app-server](../adr/adr-058-shared-codex-app-server.md)

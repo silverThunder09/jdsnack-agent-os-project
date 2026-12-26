@@ -120,6 +120,16 @@ export function isPlaceholder(dir) {
   return fs.existsSync(path.join(dir, PLACEHOLDER_FILE));
 }
 
+// A published copy keeps its code until its PR is merged or closed, so the developer can go
+// on in its Codex session (ADR-058). The mark keeps it out of the search for unpublished work.
+const PUBLISHED_FILE = path.join('.git', 'jdsnack-published');
+
+export function keepPublishedCopy(dir) {
+  if (!/(^|\/)\.codex\/worktrees\//.test(dir)) return false;
+  fs.writeFileSync(path.join(dir, PUBLISHED_FILE), '');
+  return true;
+}
+
 // Removes a finished work copy. Under ".codex/worktrees" an empty repository with the same
 // origin stays at its path; without it the app moves the session out of the project.
 export function removeWorkCopy(dir) {
@@ -523,7 +533,7 @@ export class Runner {
   retainedCloneIn(dir, kind, branch, origin, pushOrigin) {
     let newest = '';
     for (const clone of this.clonesIn(dir, `jdsnack-${kind}.`)) {
-      if (!fs.existsSync(path.join(clone, '.git'))) continue;
+      if (!fs.existsSync(path.join(clone, '.git')) || fs.existsSync(path.join(clone, PUBLISHED_FILE))) continue;
       const g = (args) => git(['-C', clone, ...args]);
       if (g(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim() !== branch) continue;
       if (appOrigin(g(['remote', 'get-url', 'origin']).stdout) !== origin) continue;
@@ -573,7 +583,23 @@ export class Runner {
       script.stdout.trim(), '-Worktree', windowsPath.stdout.trim()], { stdio: ['ignore', 'ignore', 'ignore'] });
   }
 
-  // Remove copies of finished items (closed or loop:done), leaving placeholders
+  // True while a published copy's PR is open. Its build processes are stopped once.
+  publishedCopyInUse(clone) {
+    const mark = path.join(clone, PUBLISHED_FILE);
+    if (!fs.existsSync(mark)) return false;
+    const branch = git(['-C', clone, 'symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim();
+    if (!branch) return false;
+    const pulls = this.tryApi(`pulls?state=open&head=${this.cfg.repository.split('/')[0]}:${branch}&per_page=1`);
+    if (pulls && !pulls.length) return false;
+    if (!readText(mark)) {
+      this.releaseCloneProcesses(clone);
+      fs.writeFileSync(mark, 'released\n');
+    }
+    return true;
+  }
+
+  // Remove copies of finished items (closed or loop:done) unless their published
+  // PR is still open, leaving placeholders
   // for the Codex app. Items with only placeholders need no lookup. Failed and blocked
   // items keep their copies for recovery until the issue is closed.
   cleanupItemClones() {
@@ -588,6 +614,7 @@ export class Runner {
       const labels = (issue.labels ?? []).map((label) => label.name);
       if (issue.state !== 'closed' && !labels.includes(LABEL.done)) continue;
       const clones = this.clonesIn(dir);
+      if (clones.some((clone) => this.publishedCopyInUse(clone))) continue;
       for (const clone of clones) this.releaseCloneProcesses(clone);
       try {
         for (const clone of clones) removeWorkCopy(clone);

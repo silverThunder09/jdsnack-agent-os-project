@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { removeWorkCopy } from './loop-run.mjs';
+import { keepPublishedCopy, removeWorkCopy } from './loop-run.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(scripts);
@@ -451,8 +451,12 @@ export class Executor {
     this.base = this.head;
   }
 
-  finishWorktree(code) {
+  finishWorktree(code, { discard = false } = {}) {
     if (!this.worktree) return;
+    // A published copy keeps its code, so the developer can go on in its Codex
+    // session until the PR is merged or closed (ADR-058).
+    if (!code && !discard && (this.resume || git(this.worktree, ['rev-parse', 'HEAD']).stdout.trim() !== this.base)
+      && keepPublishedCopy(this.worktree)) return;
     if (this.resume || (code && this.base && (git(this.worktree, ['rev-parse', 'HEAD']).stdout.trim() !== this.base || !clean(this.worktree)))) {
       if (code) warn(`Retained failed Codex worktree: ${this.worktree} (HEAD ${git(this.worktree, ['rev-parse', 'HEAD']).stdout.trim() || 'unknown'})\n`);
       return;
@@ -528,7 +532,11 @@ export class Executor {
         client = c.code || b.code ? '' : c.stdout.trim();
         codexBinary = b.stdout.trim();
       }
-      result = client && exists(node) ? await modelRun(node, [client, '--codex', codexBinary, '--name', name, '--', 'exec', ...args], { cwd: this.worktree, file }) : { code: 75, tail: '' };
+      // Windows only: the server the desktop app shares with the loop (ADR-058). 0 turns it off.
+      const port = env.JDSNACK_CODEX_SHARED_PORT ?? '47631';
+      if (!/^[0-9]{1,5}$/.test(port)) stop('codex_shared_port_invalid');
+      const shared = /\.exe$/i.test(codex) && Number(port) ? ['--shared-port', port] : [];
+      result = client && exists(node) ? await modelRun(node, [client, '--codex', codexBinary, '--name', name, ...shared, '--', 'exec', ...args], { cwd: this.worktree, file }) : { code: 75, tail: '' };
       if (result.code === 75) output('codex app-server unavailable; running this turn with codex exec\n');
     }
     if (!result || result.code === 75) {
@@ -1024,7 +1032,7 @@ ${spec} Spec의 plan.md.
         return;
       } catch (error) {
         if (attempt === 3 || ancestor(this.worktree, 'refs/remotes/origin/main', 'HEAD')) stop('ticket_plan_publish_failed');
-        this.finishWorktree(0);
+        this.finishWorktree(0, { discard: true });
       }
     }
   }
