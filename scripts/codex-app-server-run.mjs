@@ -1,31 +1,39 @@
 #!/usr/bin/env node
-// Runs one Codex turn through `codex app-server` (stdio) instead of `codex exec`.
+// Runs one Codex turn through `codex app-server` instead of `codex exec`.
 // A thread started this way is saved like a Codex Desktop chat, so loop work
-// shows in the desktop app's history (#615). It takes the same arguments the
+// shows in the desktop app's history (#615). With --shared-port the turn runs on
+// the app server the desktop app also uses, so the developer can write in the
+// session while it runs (ADR-058). When that server cannot be used, this process
+// starts its own over stdio. It takes the same arguments the
 // loop passes to `codex exec`, prints progress to stdout, and exits:
 //   0  the turn completed
 //   1  the turn failed or was interrupted (the error text is the last output)
 //   75 the app server could not be started; the caller may retry with exec
 import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const TRANSPORT_UNAVAILABLE = 75;
+// After the developer stops a turn in the app, wait this long for their next message.
+const INTERRUPT_WAIT_MS = 10 * 60 * 1000;
 
 function usage(message) {
   if (message) process.stderr.write(`codex-app-server-run: ${message}\n`);
-  process.stderr.write('Usage: codex-app-server-run.mjs --codex BIN [--name NAME] -- exec --cd DIR '
+  process.stderr.write('Usage: codex-app-server-run.mjs --codex BIN [--name NAME] [--shared-port PORT] -- exec --cd DIR '
     + '[--sandbox MODE] [--model MODEL] [--config KEY=VALUE]... [--add-dir DIR]... PROMPT\n');
   process.exit(2);
 }
 
 export function parseArgs(argv) {
-  const options = { codex: '', name: '', cwd: '', sandbox: '', model: '', configs: [], addDirs: [], prompt: '' };
+  const options = { codex: '', name: '', sharedPort: 0, cwd: '', sandbox: '', model: '', configs: [], addDirs: [], prompt: '' };
   let i = 0;
   for (; i < argv.length && argv[i] !== '--'; i += 1) {
     if (argv[i] === '--codex') options.codex = argv[++i] ?? '';
     else if (argv[i] === '--name') options.name = argv[++i] ?? '';
-    else throw new Error(`unknown option ${argv[i]}`);
+    else if (argv[i] === '--shared-port') {
+      options.sharedPort = Number(argv[++i]);
+      if (!Number.isInteger(options.sharedPort) || options.sharedPort < 1 || options.sharedPort > 65535) throw new Error('--shared-port needs a port');
+    } else throw new Error(`unknown option ${argv[i]}`);
   }
   const exec = argv.slice(i + 1);
   if (exec[0] !== 'exec') throw new Error('expected exec arguments after --');
@@ -64,6 +72,79 @@ export function appServerArgs(options) {
   return args;
 }
 
+// One shared server serves every slot, so what the stdio server gets as process
+// arguments and environment goes into the thread's own configuration.
+export function threadConfig(options, env = process.env) {
+  const config = {};
+  for (const entry of options.configs) {
+    const split = entry.indexOf('=');
+    const value = entry.slice(split + 1);
+    try { config[entry.slice(0, split)] = JSON.parse(value); } catch { config[entry.slice(0, split)] = value; }
+  }
+  if (options.addDirs.length > 0) config['sandbox_workspace_write.writable_roots'] = options.addDirs;
+  for (const name of ['GRADLE_USER_HOME', 'PLAYWRIGHT_PORT']) {
+    if (env[name]) config[`shell_environment_policy.set.${name}`] = env[name];
+  }
+  return config;
+}
+
+// Starts the shared server when it is not running yet. The script returns once
+// the server answers, and the server outlives this process.
+function startSharedServer(port) {
+  const script = fileURLToPath(new URL('codex-shared-server.ps1', import.meta.url));
+  return new Promise((resolve) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Port', String(port)],
+      { stdio: 'ignore', windowsHide: true, timeout: 60000 });
+    child.on('error', () => resolve(false));
+    child.on('exit', (code) => resolve(code === 0));
+  });
+}
+
+function openSocket(port) {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+    const timer = setTimeout(() => { socket.close(); resolve(null); }, 10000);
+    socket.onopen = () => { clearTimeout(timer); resolve(socket); };
+    socket.onerror = () => { clearTimeout(timer); resolve(null); };
+  });
+}
+
+// Both transports: send one JSON message, receive messages, learn why it ended, close.
+function socketTransport(socket) {
+  let closed;
+  const transport = {
+    shared: true,
+    exited: new Promise((resolve) => { closed = resolve; }),
+    send: (message) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message)); },
+    listen: (onLine) => { socket.onmessage = (event) => onLine(String(event.data)); },
+    close: () => socket.close(),
+  };
+  socket.onclose = () => closed('shared server connection closed');
+  return transport;
+}
+
+function childTransport(child) {
+  let buffer = '';
+  return {
+    shared: false,
+    exited: new Promise((resolve) => {
+      child.on('error', (error) => resolve(error.message));
+      child.on('exit', (code, signal) => resolve(code ?? signal));
+    }),
+    send: (message) => { if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(message)}\n`); },
+    listen: (onLine) => {
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        buffer += chunk;
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) if (line.trim()) onLine(line.trim());
+      });
+    },
+    close: () => { child.stdin.end(); if (!child.killed) child.kill(); },
+  };
+}
+
 function describeItem(item) {
   switch (item?.type) {
     case 'agentMessage':
@@ -91,8 +172,20 @@ function errorText(error) {
     .filter(Boolean).join(' ');
 }
 
-export async function run(options, { spawnImpl = spawn, out = process.stdout, err = process.stderr } = {}) {
+export async function run(options, {
+  spawnImpl = spawn, connect = openSocket, startShared = startSharedServer, interruptWaitMs = INTERRUPT_WAIT_MS,
+  out = process.stdout, err = process.stderr,
+} = {}) {
   const print = (text) => { if (text) out.write(`${text}\n`); };
+  if (options.sharedPort) {
+    const socket = await connect(options.sharedPort)
+      ?? (await startShared(options.sharedPort) ? await connect(options.sharedPort) : null);
+    if (socket) {
+      const code = await runTurn(options, socketTransport(socket), { print, err, interruptWaitMs });
+      if (code !== TRANSPORT_UNAVAILABLE) return code;
+    }
+    print('shared Codex server unavailable; this session stays locked in the app until the turn ends');
+  }
   let child;
   try {
     child = spawnImpl(options.codex, appServerArgs(options), { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -100,22 +193,23 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout, er
     print(`codex app-server unavailable: ${error.message}`);
     return TRANSPORT_UNAVAILABLE;
   }
+  return runTurn(options, childTransport(child), { print, err, interruptWaitMs });
+}
 
-  let buffer = '';
+async function runTurn(options, transport, { print, err, interruptWaitMs }) {
   let nextId = 0;
   let threadId = '';
+  let turnId = '';
   let settle;
+  let interruptTimer;
   const finished = new Promise((resolve) => { settle = resolve; });
   const pending = new Map();
   let lastError = '';
 
-  const write = (message) => {
-    if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(message)}\n`);
-  };
   const request = (method, params) => new Promise((resolve) => {
     nextId += 1;
     pending.set(nextId, resolve);
-    write({ method, id: nextId, params });
+    transport.send({ method, id: nextId, params });
   });
 
   const onMessage = (message) => {
@@ -125,16 +219,21 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout, er
       if (resolve) resolve(message);
       return;
     }
+    const params = message.params ?? {};
     if (message.method && message.id !== undefined) {
+      // On the shared server, requests of other threads belong to the app.
+      if (transport.shared && params.threadId !== threadId) return;
       // approvalPolicy is "never", so a request here is unexpected: decline it
       // instead of waiting for a person who is not there.
       print(`declined app-server request ${message.method}`);
-      write({ id: message.id, result: { decision: 'decline' } });
+      transport.send({ id: message.id, result: { decision: 'decline' } });
       return;
     }
-    const params = message.params ?? {};
-    if (threadId && params.threadId && params.threadId !== threadId) return;
-    if (message.method === 'item/completed') print(describeItem(params.item));
+    if (transport.shared ? params.threadId !== threadId : threadId && params.threadId && params.threadId !== threadId) return;
+    if (message.method === 'turn/started') {
+      clearTimeout(interruptTimer);
+      turnId = params.turn?.id ?? turnId;
+    } else if (message.method === 'item/completed') print(describeItem(params.item));
     else if (message.method === 'error') {
       lastError = errorText(params.error) || lastError;
       print(`error: ${lastError}${params.willRetry ? ' (retrying)' : ''}`);
@@ -142,45 +241,52 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout, er
       const status = params.turn?.status ?? 'unknown';
       const turnError = errorText(params.turn?.error);
       if (turnError) lastError = turnError;
-      settle({ status, error: lastError });
+      if (transport.shared && status === 'interrupted') {
+        // Stopped in the app: the developer usually writes what to do instead.
+        print('codex turn stopped in the app; waiting for the next message');
+        clearTimeout(interruptTimer);
+        interruptTimer = setTimeout(() => settle({ status, error: lastError }), interruptWaitMs);
+      } else settle({ status, error: lastError });
     }
   };
 
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk) => {
-    buffer += chunk;
-    let newline = buffer.indexOf('\n');
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline).trim();
-      buffer = buffer.slice(newline + 1);
-      if (line) {
-        try { onMessage(JSON.parse(line)); } catch { print(line); }
-      }
-      newline = buffer.indexOf('\n');
-    }
+  transport.listen((line) => {
+    let message;
+    try { message = JSON.parse(line); } catch { print(line); return; }
+    onMessage(message);
   });
-  const exited = new Promise((resolve) => {
-    child.on('error', (error) => resolve({ spawnError: error }));
-    child.on('exit', (code, signal) => resolve({ code, signal }));
-  });
-  exited.then((result) => {
+  transport.exited.then((reason) => {
+    clearTimeout(interruptTimer);
     for (const resolve of pending.values()) resolve({ error: { message: 'app-server exited' } });
     pending.clear();
-    settle({ status: 'exited', error: lastError || `app-server exited (${result.spawnError?.message ?? result.code ?? result.signal})` });
+    settle({ status: 'exited', error: lastError || `app-server exited (${reason})` });
   });
-  const stop = () => { if (!child.killed) child.kill(); };
-  process.once('SIGTERM', () => { stop(); process.exit(143); });
-  process.once('SIGINT', () => { stop(); process.exit(130); });
+  // The shared server keeps running after this process, so stop the turn there first.
+  const abort = (code) => {
+    if (transport.shared && turnId) transport.send({ method: 'turn/interrupt', id: (nextId += 1), params: { threadId, turnId } });
+    transport.close();
+    setTimeout(() => process.exit(code), transport.shared ? 500 : 0);
+  };
+  const onTerm = () => abort(143);
+  const onInt = () => abort(130);
+  process.once('SIGTERM', onTerm);
+  process.once('SIGINT', onInt);
+  const end = (code) => {
+    process.off('SIGTERM', onTerm);
+    process.off('SIGINT', onInt);
+    transport.close();
+    return code;
+  };
 
   const init = await request('initialize', {
     clientInfo: { name: 'jdsnack_loop', title: 'JDSnack loop worker', version: '1.0.0' },
+    ...(transport.shared ? { capabilities: { experimentalApi: true } } : {}),
   });
   if (init.error) {
     print(`codex app-server unavailable: ${errorText(init.error)}`);
-    stop();
-    return TRANSPORT_UNAVAILABLE;
+    return end(TRANSPORT_UNAVAILABLE);
   }
-  write({ method: 'initialized', params: {} });
+  transport.send({ method: 'initialized', params: {} });
 
   const started = await request('thread/start', {
     cwd: options.cwd,
@@ -188,14 +294,14 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout, er
     sandbox: options.sandbox || null,
     approvalPolicy: 'never',
     ephemeral: false,
+    ...(transport.shared ? { config: threadConfig(options) } : {}),
   });
   threadId = started.result?.thread?.id ?? '';
   if (!threadId) {
     print(`codex app-server unavailable: ${errorText(started.error) || 'thread/start returned no thread'}`);
-    stop();
-    return TRANSPORT_UNAVAILABLE;
+    return end(TRANSPORT_UNAVAILABLE);
   }
-  print(`codex thread ${threadId}`);
+  print(`codex thread ${threadId}${transport.shared ? ' (shared with the app)' : ''}`);
   if (process.env.JDSNACK_CODEX_THREAD_LOG) {
     try {
       appendFileSync(process.env.JDSNACK_CODEX_THREAD_LOG, `${threadId}\t${options.name}\n`);
@@ -212,12 +318,11 @@ export async function run(options, { spawnImpl = spawn, out = process.stdout, er
   if (turn.error) {
     print(`error: ${errorText(turn.error)}`);
     err.write(`codex service error: ${errorText(turn.error)}\n`);
-    stop();
-    return 1;
+    return end(1);
   }
+  turnId ||= turn.result?.turn?.id ?? '';
   const result = await finished;
-  child.stdin.end();
-  stop();
+  end();
   if (result.status === 'completed') return 0;
   if (result.error) err.write(`codex service error: ${result.error}\n`);
   print(`codex turn ${result.status}${result.error ? `: ${result.error}` : ''}`);

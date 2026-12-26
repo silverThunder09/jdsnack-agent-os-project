@@ -533,6 +533,25 @@ PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
 [ -e "$app_copy/.git/jdsnack-placeholder" ] || fail 'the placeholder must survive later cleanups'
 ! grep -Eq 'issues/120([^0-9]|$)' "$FAKE_GH_LOG" || fail 'placeholders must not cost an API call every poll'
 diff -u "$TEST_ROOT/expected-cleanup.log" "$CLEANUP_LOG" || fail 'placeholders must not release processes again'
+
+# ADR-058: a published copy keeps its code while its PR is open, stops its build
+# processes once, is not published again, and becomes a placeholder after the merge.
+kept_copy="$JDSNACK_LOOP_HOME/.codex/worktrees/item-124/jdsnack-ticket.TEST"
+git clone -q "$remote" "$kept_copy"
+git -C "$kept_copy" remote set-url origin https://github.com/fixture/repo
+git -C "$kept_copy" checkout -q -b codex/current-T1
+git -C "$kept_copy" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m 'feat(current): T1 구현'
+: > "$kept_copy/.git/jdsnack-published"
+kept_pull='{"number":7,"head":"codex/current-T1","state":"open","html_url":"https://github.com/fixture/repo/pull/7"}'
+set_state "{\"issues\":[$(ticket_issue 124 '["loop:done"]' | jq -c '.state = "closed"')],\"pulls\":[$kept_pull]}"
+: > "$CLEANUP_LOG"
+PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
+PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
+[ ! -e "$kept_copy/.git/jdsnack-placeholder" ] && git -C "$kept_copy" rev-parse -q --verify codex/current-T1 > /dev/null || fail 'a published copy must keep its code while the PR is open'
+[ "$(cat "$CLEANUP_LOG")" = "$kept_copy" ] || fail 'a kept copy must release its processes exactly once'
+set_state "{\"issues\":[$(ticket_issue 124 '["loop:done"]' | jq -c '.state = "closed"')],\"pulls\":[$(jq -c '.state = "closed"' <<< "$kept_pull")]}"
+PATH="$TEST_ROOT/windows-cleanup:$PATH" run_worker
+[ -e "$kept_copy/.git/jdsnack-placeholder" ] || fail 'a merged copy must become a placeholder'
 git -C "$REPO" remote set-url origin "$remote"
 
 # AC-01 / TC-01: --once takes one of two items in both single-slot settings.
