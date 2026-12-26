@@ -22,7 +22,6 @@ PR Review Gate는 PR을 바로 머지하지 않고, 변경 범위와 위험도�
 
 ```sh
 bash scripts/pr-contract-test.sh <PR_NUMBER>
-./scripts/pr-review-gate.sh <PR_NUMBER>
 ```
 
 ## 리뷰 결정
@@ -89,14 +88,7 @@ gh pr review <PR_NUMBER> --comment --body-file <review-report.md>
 
 ## 스크립트 책임
 
-`scripts/pr-review-gate.sh`는 아래를 수행합니다.
-
-- PR 변경 파일 조회
-- PR 제목·커밋 summary·본문·기능/운영 범위·API/UI 계약 문서 동반 여부 결정론 검증
-- 필수 확인 범위 출력
-- PR 본문 필수 섹션 누락 확인
-- PR 범위 위반 후보 탐지
-- CI 상태 요약
+결정론 검사는 `scripts/pr-contract-test.sh`(PR 제목·커밋·본문·범위·계약 문서 동반)와 PR CI가 맡고, 의미 기반 리뷰는 PR 자동 리뷰(`scripts/loop-review.ps1`)가 맡습니다. 예전의 수동 게이트 스크립트 `pr-review-gate.sh`는 2026-12-26에 지웠습니다([ADR-057](../adr/adr-057-remove-pre-push-review-hooks.md)).
 
 스크립트는 의미 기반 코드 리뷰를 대신하지 않습니다. 의미 기반 판단은 현재 기획 스레드에서 수행합니다.
 
@@ -118,6 +110,6 @@ CI/운영/자동화와 기능 코드를 섞는 경우에는 PR 본문의 명시�
 
 머지 전 게이트 고유 조건은 아래 셋입니다. 그 외 공통 머지 조건(CI·실패 Issue 등)의 정본은 [merge-rules.md](merge-rules.md)입니다.
 
-- `scripts/pr-review-gate.sh <PR_NUMBER>` 실행 완료
+- `scripts/pr-contract-test.sh <PR_NUMBER>`와 PR CI 통과
 - 자체 리뷰 결과 `PASS` 또는 허용 가능한 `COMMENT`
 - `REQUEST_CHANGES` 없음

@@ -103,7 +103,6 @@
 
 ## 자체 리뷰 결과
 
-- Review Gate 명령: `./scripts/pr-review-gate.sh <PR_NUMBER>`
 - 결정: PASS / COMMENT / REQUEST_CHANGES
 - 리뷰 리포트:
 
