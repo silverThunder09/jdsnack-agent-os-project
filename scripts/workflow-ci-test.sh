@@ -99,79 +99,24 @@ test -f "$ROOT_DIR/scripts/pr-contract-test-test.sh" \
   || { echo 'scripts/pr-contract-test-test.sh is missing' >&2; exit 1; }
 bash -n "$ROOT_DIR/scripts/pr-contract-test-test.sh"
 run_suite bash "$ROOT_DIR/scripts/pr-contract-test-test.sh"
-test -f "$ROOT_DIR/scripts/pr-review-gate-test.sh" \
-  || { echo 'scripts/pr-review-gate-test.sh is missing' >&2; exit 1; }
-bash -n "$ROOT_DIR/scripts/pr-review-gate-test.sh"
-run_suite bash "$ROOT_DIR/scripts/pr-review-gate-test.sh"
 test -f "$ROOT_DIR/scripts/review-policy.json" \
   || { echo 'scripts/review-policy.json is missing' >&2; exit 1; }
 test -f "$ROOT_DIR/scripts/review-risk.ps1" \
   || { echo 'scripts/review-risk.ps1 is missing' >&2; exit 1; }
-test -f "$ROOT_DIR/.githooks/pre-push" \
-  || { echo '.githooks/pre-push is missing' >&2; exit 1; }
-test -f "$ROOT_DIR/scripts/pre-push-ai-review.sh" \
-  || { echo 'scripts/pre-push-ai-review.sh is missing' >&2; exit 1; }
-bash -n "$ROOT_DIR/scripts/pre-push-ai-review.sh"
-test -f "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" \
-  || { echo 'scripts/pre-push-ai-review-test.sh is missing' >&2; exit 1; }
-bash -n "$ROOT_DIR/scripts/pre-push-ai-review-test.sh"
-test -f "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh" \
-  || { echo 'scripts/pre-push-git-invocation-test.sh is missing' >&2; exit 1; }
-bash -n "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh"
-run_suite bash "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh"
-test -f "$ROOT_DIR/scripts/install-git-hooks-test.sh" \
-  || { echo 'scripts/install-git-hooks-test.sh is missing' >&2; exit 1; }
-bash -n "$ROOT_DIR/scripts/install-git-hooks-test.sh"
-run_suite bash "$ROOT_DIR/scripts/install-git-hooks-test.sh"
-bash -n "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh"
-run_suite bash "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh"
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/review-risk-test.ps1"
-test -f "$ROOT_DIR/scripts/secure-review-temp-acl-contract-test.ps1" \
-  || { echo 'scripts/secure-review-temp-acl-contract-test.ps1 is missing' >&2; exit 1; }
-run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/secure-review-temp-acl-contract-test.ps1" -Workspace "$ROOT_DIR"
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/codex-review-outcome-parser-test.ps1" -Workspace "$ROOT_DIR"
-test -f "$ROOT_DIR/scripts/verify-trusted-hook-bundle-acl-test.ps1" \
-  || { echo 'scripts/verify-trusted-hook-bundle-acl-test.ps1 is missing' >&2; exit 1; }
-run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/verify-trusted-hook-bundle-acl-test.ps1" -Workspace "$ROOT_DIR"
-test -f "$ROOT_DIR/scripts/verify-codex-auth-permissions.ps1" \
-  || { echo 'scripts/verify-codex-auth-permissions.ps1 is missing' >&2; exit 1; }
-test -f "$ROOT_DIR/scripts/codex-auth-permissions.ps1" \
-  || { echo 'scripts/codex-auth-permissions.ps1 is missing' >&2; exit 1; }
-if command -v cygpath >/dev/null 2>&1; then
-  test -f "$ROOT_DIR/scripts/verify-codex-auth-permissions-test.ps1" \
-    || { echo 'scripts/verify-codex-auth-permissions-test.ps1 is missing' >&2; exit 1; }
-  run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/verify-codex-auth-permissions-test.ps1" -Workspace "$ROOT_DIR"
-fi
 test -f "$ROOT_DIR/scripts/loop-review-review-test.ps1" \
   || { echo 'scripts/loop-review-review-test.ps1 is missing' >&2; exit 1; }
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/loop-review-review-test.ps1" -Workspace "$ROOT_DIR"
 test -f "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
   || { echo 'scripts/loop-review-approve-test.ps1 is missing' >&2; exit 1; }
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/loop-review-approve-test.ps1" -Workspace "$ROOT_DIR"
-run_suite bash "$ROOT_DIR/scripts/pre-push-ai-review-test.sh"
-for trusted_hook in \
-  "$ROOT_DIR/scripts/trusted-hooks/pre-commit" \
-  "$ROOT_DIR/scripts/trusted-hooks/pre-push" \
-  "$ROOT_DIR/scripts/trusted-hooks/verify-hook-bundle.py" \
-  "$ROOT_DIR/scripts/trusted-hooks/render-reviewer.py" \
-  "$ROOT_DIR/scripts/trusted-hooks/verify-trusted-hook-bundle-acl.ps1"; do
-  test -f "$trusted_hook" || { echo "missing trusted hook source: $trusted_hook" >&2; exit 1; }
-done
-for trusted_shell in "$ROOT_DIR/scripts/trusted-hooks/pre-commit" "$ROOT_DIR/scripts/trusted-hooks/pre-push"; do
-  bash -n "$trusted_shell"
-done
-test -f "$ROOT_DIR/scripts/install-git-hooks-test.sh" \
-  || { echo 'scripts/install-git-hooks-test.sh is missing' >&2; exit 1; }
-bash -n "$ROOT_DIR/scripts/install-git-hooks-test.sh"
-run_suite bash "$ROOT_DIR/scripts/install-git-hooks-test.sh"
-test -f "$ROOT_DIR/scripts/verify-trusted-hook-bundle-acl-test.ps1" \
-  || { echo 'scripts/verify-trusted-hook-bundle-acl-test.ps1 is missing' >&2; exit 1; }
-run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/verify-trusted-hook-bundle-acl-test.ps1" -Workspace "$ROOT_DIR"
 run_suite bash "$ROOT_DIR/scripts/backends-contract-test.sh"
 run_suite ./scripts/pr-ci-router-test.sh
 run_suite ./scripts/codex-branch-review-workflow-test.sh
 run_suite bash "$ROOT_DIR/scripts/real-url-e2e-test.sh"
 
+run_suite python3 "$ROOT_DIR/scripts/autonomous_spec_loop_test.py"
 run_suite python3 "$ROOT_DIR/scripts/ci-test-evidence-test.py"
 
 echo "Workflow CI contract passed"

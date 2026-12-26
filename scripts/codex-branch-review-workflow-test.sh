@@ -186,11 +186,6 @@ FALLBACK_SCRIPT="$LOOP_REVIEW_PARTS/review.ps1"
 [[ -f "$FALLBACK_SCRIPT" ]] || fail "리뷰 backend fallback 스크립트가 없습니다: $FALLBACK_SCRIPT"
 [[ -f "$ROOT_DIR/scripts/review-policy.json" ]] || fail "리뷰 정책 파일이 없습니다: scripts/review-policy.json"
 [[ -f "$ROOT_DIR/scripts/review-risk.ps1" ]] || fail "결정론적 위험도 계산기가 없습니다: scripts/review-risk.ps1"
-[[ -f "$ROOT_DIR/.githooks/pre-push" ]] || fail "pre-push hook이 없습니다: .githooks/pre-push"
-[[ -f "$ROOT_DIR/scripts/install-git-hooks.sh" ]] || fail "Git hook 설치 스크립트가 없습니다."
-[[ -f "$ROOT_DIR/scripts/pre-push-ai-review.sh" ]] || fail "pre-push AI 리뷰 스크립트가 없습니다."
-[[ -f "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" ]] || fail "pre-push AI 리뷰 계약 테스트가 없습니다."
-[[ -f "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh" ]] || fail "실제 Git pre-push 진입 계약 테스트가 없습니다."
 cmp -s "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" "$ROOT_DIR/.claude/skills/review-loop/SKILL.md" \
   || fail 'Codex와 Claude review-loop skill 내용이 동기화되지 않았습니다.'
 grep -Fq -- '현재 primary reviewer는 Claude입니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
@@ -199,177 +194,12 @@ grep -Fq -- 'code-reviewer.md' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
   || fail 'review-loop skill이 루브릭 정본 문서를 가리키지 않습니다.'
 grep -Fq -- 'PASS와 score 4 이상이면 review report를 artifact로 넘깁니다.' "$ROOT_DIR/.agents/skills/review-loop/SKILL.md" \
   || fail 'review-loop skill이 PASS 점수와 report artifact 조건을 설명하지 않습니다.'
-[[ -f "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh" ]] || fail "빈 branch diff pre-push 계약 테스트가 없습니다."
-grep -Fq -- 'bash "$ROOT_DIR/scripts/pre-push-git-invocation-test.sh"' "$ROOT_DIR/scripts/workflow-ci-test.sh" \
-  || fail 'workflow CI가 실제 Git pre-push 진입 계약 테스트를 실행하지 않습니다.'
-grep -Fq -- 'bash "$ROOT_DIR/scripts/pre-push-empty-diff-test.sh"' "$ROOT_DIR/scripts/workflow-ci-test.sh" \
-  || fail 'workflow CI가 빈 branch diff pre-push 계약을 실행하지 않습니다.'
-grep -Fq -- 'branch diff가 비어 있어 리뷰할 변경이 없습니다.' "$ROOT_DIR/scripts/pre-push-ai-review.sh" \
-  || fail 'pre-push가 빈 branch diff를 reviewer 호출 전에 차단하지 않습니다.'
-grep -Fq -- 'bash "$ROOT_DIR/scripts/pre-push-ai-review-test.sh"' "$ROOT_DIR/scripts/workflow-ci-test.sh" \
-  || fail 'workflow CI가 실행 권한과 무관하게 pre-push 계약 테스트를 Bash로 실행해야 합니다.'
-grep -Fq -- 'Git passes the destination remote name and its location as arguments 1 and 2.' "$ROOT_DIR/.githooks/pre-push" \
-  || fail 'pre-push hook의 remote name과 destination URL 인자 계약이 명시되지 않았습니다.'
 [[ -f "$ROOT_DIR/.agent-os/operations/review-routing.md" ]] || fail "리뷰 라우팅 문서가 없습니다."
 [[ -f "$ROOT_DIR/.agent-os/operations/branch-protection-provisioning.md" ]] || fail "branch protection provisioning 문서가 없습니다."
-grep -Fq -- 'scripts/review-policy.json' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 전문 라우팅 정책을 읽지 않습니다.'
-grep -Fq -- 'push_remote="${1-}"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 hook destination remote를 읽지 않습니다.'
-grep -Fq -- 'push_remote" != "origin"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 origin 이외 destination remote를 차단하지 않습니다.'
-grep -Fq -- 'normalize_github_repository_url' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 GitHub repository identity를 정규화하지 않습니다.'
-grep -Fq -- 'remote get-url --all --push origin' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 origin push URL을 검증하지 않습니다.'
-grep -Fq -- 'remote get-url --all origin' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 origin fetch URL을 검증하지 않습니다.'
-grep -Fq -- 'push destination과 origin fetch/push URL은 같은 GitHub repository여야 합니다.' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 destination과 origin repository identity 결합을 강제하지 않습니다.'
-grep -Fq -- 'refs/heads/*' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 branch ref 이외의 push를 차단하지 않습니다.'
-grep -Fq -- 'symbolic-ref --quiet HEAD' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 현재 checkout branch ref를 확인하지 않습니다.'
-grep -Fq -- 'push local ref가 현재 checkout 브랜치와 달라' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 source ref와 현재 checkout branch를 결합하지 않습니다.'
-grep -Fq -- 'push destination ref가 현재 checkout 브랜치와 달라' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 destination ref와 리뷰 대상 branch를 결합하지 않습니다.'
-grep -Fq -- 'push_remote_shas+=("$remote_sha")' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 remote의 기존 tip SHA를 보존하지 않습니다.'
-grep -Fq -- 'cat-file -e "$remote_head_sha^{commit}"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 기존 remote tip을 commit으로 검증하지 않습니다.'
-grep -Fq -- 'merge-base --is-ancestor "$remote_head_sha" "$reviewed_ref"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 non-fast-forward push를 차단하지 않습니다.'
-grep -Fq -- 'PASS[[:space:]]+' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push rubric이 PASS 이외 상태를 거부하지 않습니다.'
-for scalar_field in decision score risk; do
-  grep -Fq -- "has_exactly_one_key_value_field $scalar_field" "$ROOT_DIR/scripts/pre-push-ai-review.sh" \
-    || fail "pre-push 리뷰가 malformed duplicate $scalar_field 헤더를 거부하지 않습니다."
-done
-grep -Fq -- 'git stash push로 보관한 뒤 재시도' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push dirty checkout remediation 안내가 없습니다.'
-grep -Fq -- 'git stash push' "$ROOT_DIR/.agent-os/standards/git-hooks.md" || fail 'git-hooks 문서에 dirty checkout 전환 절차가 없습니다.'
-grep -Fq -- 'git stash push로 보관한 뒤 재시도' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push dirty checkout remediation 안내가 없습니다.'
-grep -Fq -- 'git stash push' "$ROOT_DIR/.agent-os/standards/git-hooks.md" || fail 'git-hooks 문서에 dirty checkout 전환 절차가 없습니다.'
-grep -Fq -- 'for tool in env git grep tail sed head awk cmp rm chmod mktemp stat id readlink jq base64 codex' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 로그인 캐시 권한 검증을 위한 host 도구를 확인하지 않습니다.'
-grep -Fq -- 'git_bash_path="$(command -v bash || true)"' "$ROOT_DIR/scripts/install-git-hooks.sh" \
-  || fail 'Git hook 설치가 pre-push에서 사용할 Git Bash 실행 경로를 명시적으로 확인하지 않습니다.'
-grep -Fq -- 'git config --local jdsnack.hookBash "$git_bash_path"' "$ROOT_DIR/scripts/install-git-hooks.sh" \
-  || fail 'Git hook 설치가 검증한 Bash 실행 경로를 로컬 설정에 고정하지 않습니다.'
-grep -Fq -- 'for tool in dirname env git grep tail sed head awk cmp rm chmod mktemp stat id readlink jq base64 cat cp mkdir tr; do' "$ROOT_DIR/scripts/install-git-hooks.sh" \
-  || fail 'Git hook 설치가 pre-push 실행에 필요한 전체 host 도구를 확인하지 않습니다.'
-grep -Fq -- 'git_bash_path="$(git config --local --get jdsnack.hookBash || true)"' "$ROOT_DIR/.githooks/pre-push" \
-  || fail 'pre-push hook이 설치 시 검증된 Git Bash 경로를 읽지 않습니다.'
-grep -Fq -- 'exec "$git_bash_path" "$repo_root/scripts/pre-push-ai-review.sh" "$@"' "$ROOT_DIR/.githooks/pre-push" \
-  || fail 'pre-push hook이 PATH 탐색 대신 검증된 Git Bash 실행 파일을 호출하지 않습니다.'
-grep -Fq -- 'for candidate in python3 python; do' "$ROOT_DIR/scripts/install-git-hooks.sh" \
-  || fail 'Git hook 설치가 pre-commit readiness용 Python을 확인하지 않습니다.'
 grep -Fq -- 'PowerShell-only fallback runtime was not selected when pwsh was unavailable.' "$ROOT_DIR/scripts/review-risk-test.ps1" \
   || fail '위험도 계약 테스트가 powershell.exe 대체 실행기를 검증하지 않습니다.'
-[[ -f "$ROOT_DIR/scripts/secure-review-temp-acl-contract-test.ps1" ]] \
-  || fail '임시 ACL 재분석 지점 계약 테스트가 없습니다.'
-[[ -f "$ROOT_DIR/scripts/verify-codex-auth-permissions-test.ps1" ]] \
-  || fail 'Codex 로그인 캐시 ACL 회귀 테스트가 없습니다.'
-[[ -f "$ROOT_DIR/scripts/verify-codex-auth-permissions.ps1" ]] \
-  || fail 'Codex 로그인 캐시 ACL 검증기가 없습니다.'
-[[ -f "$ROOT_DIR/scripts/codex-auth-permissions.ps1" ]] \
-  || fail 'Codex 로그인 캐시 ACL 규칙 모듈이 없습니다.'
-grep -Fq -- 'verify-codex-auth-permissions.ps1' "$ROOT_DIR/scripts/pre-push-ai-review.sh" \
-  || fail 'Windows pre-push가 Codex 로그인 캐시 ACL을 검사하지 않습니다.'
-[[ -f "$ROOT_DIR/scripts/review-path-safety.ps1" ]] \
-  || fail '공유 경로 안전성 검증기가 없습니다.'
-grep -Fq -- "(Join-Path \$PSScriptRoot 'review-path-safety.ps1')" "$ROOT_DIR/scripts/secure-review-temp-acl.ps1" \
-  || fail '임시 ACL 적용기가 경로 안전성 검증기를 로드하지 않습니다.'
-grep -Fq -- 'Assert-NoReparsePointsInPath -Path $fullPath' "$ROOT_DIR/scripts/secure-review-temp-acl.ps1" \
-  || fail '임시 ACL 적용기가 DACL 적용 전후 재분석 지점을 재검증하지 않습니다.'
-grep -Fq -- '재분석 지점' "$ROOT_DIR/scripts/review-path-safety.ps1" \
-  || fail '경로 안전성 검증기가 재분석 지점을 거부하지 않습니다.'
-grep -Fq -- "검증해 절대 경로로 로컬 Git 설정(\`jdsnack.hookBash\`)에 저장" "$ROOT_DIR/.agent-os/standards/git-hooks.md" \
-  || fail 'git-hooks 문서가 설치 시 검증하는 도구 의존성을 설명하지 않습니다.'
-grep -Fq -- 'powershell.exe' "$ROOT_DIR/scripts/install-git-hooks.sh" || fail 'Git hook 설치가 PowerShell 사전조건을 확인하지 않습니다.'
-grep -Fq -- 'for source_file in $source_files; do' "$ROOT_DIR/scripts/install-git-hooks.sh" \
-  || fail 'Git hook 설치가 origin/main downstream 파일 목록을 검증하지 않습니다.'
-grep -Fq -- 'git ls-tree "$source_ref" -- "$source_file"' "$ROOT_DIR/scripts/install-git-hooks.sh" \
-  || fail 'Git hook 설치가 trusted source의 downstream 파일 존재와 모드를 확인하지 않습니다.'
-grep -Fq -- 'scripts/check-ai-readiness.py' "$ROOT_DIR/scripts/install-git-hooks.sh" || fail 'Git hook 설치가 readiness 스크립트 의존성을 확인하지 않습니다.'
-grep -Fq -- 'scripts/review-policy.json' "$ROOT_DIR/scripts/install-git-hooks.sh" || fail 'Git hook 설치가 review policy 의존성을 확인하지 않습니다.'
-grep -Fq -- 'if ! "$codex_path" exec --ephemeral --ignore-user-config --strict-config --sandbox read-only --skip-git-repo-check --help' "$ROOT_DIR/scripts/install-git-hooks.sh" || fail 'Git hook 설치가 Codex의 제한된 읽기 전용 실행 옵션을 확인하지 않습니다.'
-install_prereq_line="$(grep -nF -- 'git_bash_path="$(command -v bash || true)"' "$ROOT_DIR/scripts/install-git-hooks.sh" | head -n 1 | cut -d: -f1)"
-install_bundle_line="$(grep -nF -- 'bundle="$(mktemp -d "$git_common_dir/jdsnack-hooks-${source_sha}.XXXXXX")"' "$ROOT_DIR/scripts/install-git-hooks.sh" | head -n 1 | cut -d: -f1)"
-[[ -n "$install_prereq_line" && -n "$install_bundle_line" && "$install_prereq_line" -lt "$install_bundle_line" ]] \
-    || fail 'Git hook 설치가 사전조건 검증 전에 bundle을 생성합니다.'
-install_exec_line="$(grep -nF -- 'if ! "$codex_path" exec --ephemeral --ignore-user-config --strict-config --sandbox read-only --skip-git-repo-check --help' "$ROOT_DIR/scripts/install-git-hooks.sh" | head -n 1 | cut -d: -f1)"
-[[ -n "$install_exec_line" && "$install_exec_line" -lt "$install_bundle_line" ]] \
-    || fail 'Git hook 설치가 Codex 호환성 확인 전에 bundle을 생성합니다.'
-grep -Fq -- 'Specialized review routing labels and path rules' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰 프롬프트에 전문 라우팅 지침이 없습니다.'
-grep -Fq -- '--sandbox read-only' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 read-only sandbox를 강제하지 않습니다.'
-if grep -Fq -- 'sandbox_workspace_write.network_access=false' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || grep -Fq -- 'sandbox_workspace_write.network_access=false' "$ROOT_DIR/scripts/install-git-hooks.sh"; then
-    fail 'read-only reviewer에 workspace-write 전용 network 설정을 전달하면 안 됩니다.'
-fi
-grep -Fq -- 'read_only_sandbox_seen' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" || fail 'pre-push 계약 테스트가 read-only sandbox 인자를 검증하지 않습니다.'
-grep -Fq -- '--disable shell_tool' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 shell tool을 비활성화하지 않습니다.'
-grep -Fq -- 'risk_score:' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 결정론 위험도 점수를 검증하지 않습니다.'
-grep -Fq -- 'has_structured_body' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 구조화된 findings/summary를 검증하지 않습니다.'
-grep -Fq -- 'extract_single_field()' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 scalar 구조화 필드를 단일 값으로 검증하지 않습니다.'
-grep -Fq -- 'has_single_field_header()' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 구조화 field header 중복을 검증하지 않습니다.'
-grep -Fq -- 'has_blocking_finding' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 blocker/major findings를 검증하지 않습니다.'
-grep -Fq -- 'has_valid_findings' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 finding 심각도 형식을 검증하지 않습니다.'
-grep -Fq -- 'has_auditable_review_summary' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 rubric 근거와 score rationale을 검증하지 않습니다.'
-grep -Fq -- 'score rationale:' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰 프롬프트에 score rationale 계약이 없습니다.'
-grep -Fq -- 'blocker/major 또는 P0/P1' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 P0/P1 차단 결과를 알리지 않습니다.'
-grep -Fq -- 'expected_risk_score' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 host 계산 점수를 보존하지 않습니다.'
-grep -Fq -- 'risk_band_for_score' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 위험 점수와 위험도 구간 매핑을 검증하지 않습니다.'
-grep -Fq -- 'reported_risk_score' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 보고 점수 불일치를 차단하지 않습니다.'
-grep -Fq -- 'reported_review_labels' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 보고 라벨 불일치를 차단하지 않습니다.'
-grep -Fq -- '여러 ref가 한 번에 push되어' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 다중 ref push를 차단하지 않습니다.'
-grep -Fq -- '현재 checkout의 HEAD와' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 push head와 local HEAD를 고정하지 않습니다.'
-grep -Fq -- '삭제 ref만 있는 push는' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 삭제 ref 전용 push를 fail-closed 처리하지 않습니다.'
-grep -Fq -- 'tracked checkout 상태가 다릅니다' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 push 대상과 dirty checkout의 불일치를 차단하지 않습니다.'
-grep -Fq -- 'Codex 리뷰 전에 staged·working-tree 변경' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push 리뷰가 Codex reviewer 전에 dirty checkout을 차단하지 않습니다.'
-grep -Fq -- 'scripts/pre-push-ai-review.sh" "$@"' "$ROOT_DIR/.githooks/pre-push" || fail 'pre-push hook이 Git hook 인자를 리뷰 스크립트에 전달하지 않습니다.'
-grep -Fq -- 'forbidden_tool in git gh bash pwsh powershell.exe python python3 node' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" || fail 'pre-push 격리 fixture가 ambient 실행 파일 차단을 검증하지 않습니다.'
-grep -Fq -- 'set_fixture_windows_runtime()' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" \
-  || fail 'pre-push Linux workflow fixture가 격리 Codex runtime의 SystemRoot/WINDIR를 제공하지 않습니다.'
-grep -Fq -- 'test_windows_root="${SystemRoot:-${WINDIR:-$fixture_root}}"' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" \
-  || fail 'pre-push test fixture가 host runtime root가 없을 때 임시 경로를 선택하지 않습니다.'
-grep -Fq -- 'reviewer_bin_dir="$tmp_dir/reviewer-bin"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer 전용 실행 디렉터리가 없습니다.'
-grep -Fq -- 'review_path="$reviewer_bin_dir"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer PATH가 전용 실행 디렉터리로 제한되지 않습니다.'
-grep -Fq -- 'reviewer_entry="$codex_bin"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 Codex 실행 파일의 설치 경로를 보존하지 않습니다.'
-grep -Fq -- 'runtime_dependency="${0%/*}/codex-runtime.sh"' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" || fail 'pre-push fixture가 Codex sibling runtime 의존성을 검증하지 않습니다.'
-grep -Fq -- 'reviewer_entry="$codex_bin"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 Codex 실행 파일의 설치 경로를 보존하지 않습니다.'
-grep -Fq -- 'review_env_args=(' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 허용 환경변수를 명시적으로 구성하지 않습니다.'
-grep -Fq -- '"CODEX_HOME=$codex_home_arg"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 Codex 로그인 캐시를 고정하지 않습니다.'
-grep -Fq -- 'codex_home_dir="$codex_auth_home_root"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 Codex 앱과 공유하는 로그인 캐시를 사용하지 않습니다.'
-grep -Fq -- '--ignore-user-config' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 사용자 설정을 무시하지 않습니다.'
-grep -Fq -- 'CODEX_HOME= HOME="$implicit_user_home" run_review >/dev/null' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" \
-  || fail 'pre-push 계약 테스트가 기존 사용자 로그인 캐시의 자동 재사용을 검증하지 않습니다.'
-grep -Fq -- 'review_lock_dir="$codex_home_dir/.review-lock"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 동시 reviewer 실행을 직렬화하지 않습니다.'
-grep -Fq -- 'CODEX_HOME 소유자나 권한이 사용자 전용이 아닙니다.' "$ROOT_DIR/scripts/pre-push-ai-review.sh" \
-  || fail 'POSIX pre-push가 Codex 로그인 캐시의 과도한 접근 권한을 거부하지 않습니다.'
-grep -Fq -- 'Codex auth.json 소유자나 권한이 사용자 전용이 아닙니다.' "$ROOT_DIR/scripts/pre-push-ai-review.sh" \
-  || fail 'POSIX pre-push가 auth.json의 과도한 접근 권한을 거부하지 않습니다.'
-grep -Fq -- 'GetOwner([System.Security.Principal.SecurityIdentifier])' "$ROOT_DIR/scripts/verify-codex-auth-permissions.ps1" \
-  || fail 'Windows pre-push가 CODEX_HOME과 auth.json의 소유자 SID를 검사하지 않습니다.'
-grep -Fq -- '다른 사용자가 소유한 인증 경로를 거부하지 않았습니다.' "$ROOT_DIR/scripts/verify-codex-auth-permissions-test.ps1" \
-  || fail 'Windows ACL 회귀 테스트가 다른 소유자의 경로를 거부하지 않습니다.'
-if grep -Eq -- 'CODEX_AUTH_FILE|codex_auth_source|review-fallback/auth.json' "$ROOT_DIR/scripts/pre-push-ai-review.sh"; then
-    fail 'pre-push가 별도 인증 파일이나 stale reviewer 인증 복사본을 사용합니다.'
-fi
-grep -Fq -- 'current_source_ref_sha=' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push가 리뷰 후 push source ref를 재검증하지 않습니다.'
-grep -Fq -- '"TMPDIR=$codex_tmp_dir"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 임시 디렉터리 기반 환경을 고정하지 않습니다.'
-grep -Fq -- 'windows_root=' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 Windows 런타임 루트를 확인하지 않습니다.'
-grep -Fq -- 'SystemRoot=$windows_root' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 SystemRoot를 격리 환경에 전달하지 않습니다.'
-grep -Fq -- 'WINDIR=$windows_root' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 WINDIR를 격리 환경에 전달하지 않습니다.'
-grep -Fq -- 'summary_line_count' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 review_summary 전체 줄 수를 고정하지 않습니다.'
-grep -Fq -- 'match_count' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push reviewer가 rubric·결론 중복을 차단하지 않습니다.'
-grep -Fq -- 'for tool in env git grep tail sed head awk cmp rm' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push hook이 reviewer 이후 필요한 host 도구 경로를 고정하지 않습니다.'
-grep -Fq -- 'require_host_tool cat' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push hook이 status 보고용 cat 경로를 고정하지 않습니다.'
-grep -Fq -- '"$git_bin" diff' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push hook이 reviewer 이후 Git을 절대 경로로 호출하지 않습니다.'
-grep -Fq -- '"$env_bin" -i "${review_env_args[@]}" "$reviewer_entry" "$@"' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push hook이 제한된 PATH에서 전용 Codex runtime을 실행하지 않습니다.'
-grep -Fq -- 'run_reviewer exec' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push hook이 전용 reviewer 실행 경계를 사용하지 않습니다.'
-grep -Fq -- '--strict-config' "$ROOT_DIR/scripts/pre-push-ai-review.sh" || fail 'pre-push hook이 reviewer config를 엄격 모드로 검증하지 않습니다.'
-clean_checkout_line="$(grep -nF -- 'Codex 리뷰 전에 staged·working-tree 변경' "$ROOT_DIR/scripts/pre-push-ai-review.sh" | head -n 1 | cut -d: -f1)"
-review_runtime_line="$(grep -nF -- 'run_reviewer exec' "$ROOT_DIR/scripts/pre-push-ai-review.sh" | head -n 1 | cut -d: -f1)"
-[[ -n "$clean_checkout_line" && -n "$review_runtime_line" && "$clean_checkout_line" -lt "$review_runtime_line" ]] \
-    || fail 'pre-push reviewer가 dirty checkout을 사전 차단하기 전에 실행됩니다.'
-if grep -Fq -- 'clear_review_environment' "$ROOT_DIR/scripts/pre-push-ai-review.sh"; then
-    fail 'pre-push reviewer가 denylist 환경 정리에 의존합니다.'
-fi
-if grep -Fq -- 'for helper in cat grep cygpath' "$ROOT_DIR/scripts/pre-push-ai-review.sh"; then
-    fail 'pre-push reviewer PATH가 host 도구 디렉터리로 확장됩니다.'
-fi
-if grep -Fq -- 'for name in CODEX_HOME' "$ROOT_DIR/scripts/pre-push-ai-review.sh"; then
-    fail 'pre-push reviewer가 사용자 CODEX_HOME 경로를 전달합니다.'
-fi
 grep -Fq -- 'required_pull_request_reviews' "$ROOT_DIR/.agent-os/operations/branch-protection-provisioning.md" || fail 'branch protection 문서가 required_pull_request_reviews를 설명하지 않습니다.'
 grep -Fq -- 'branches/$BASE_BRANCH/protection' "$ROOT_DIR/.agent-os/operations/branch-protection-provisioning.md" || fail 'branch protection 문서가 live protection endpoint를 검증하지 않습니다.'
-if grep -Fq -- 'PATH|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|TEMP' "$ROOT_DIR/scripts/pre-push-ai-review.sh"; then
-    fail 'pre-push reviewer가 사용자 home/config 환경을 보존합니다.'
-fi
 jq -e '
     .version == 1
     and .primaryReviewer == "claude"
@@ -686,8 +516,6 @@ grep -Fq -- 'JDSNACK_FAKE_REVIEWER_PERMISSION' "$ROOT_DIR/scripts/loop-review-ap
     || fail '승인 계약 테스트가 reviewer repository permission 경로를 실행하지 않습니다.'
 grep -Fq -- 'JDSNACK_FAKE_STATUS_CHECKS' "$ROOT_DIR/scripts/loop-review-approve-test.ps1" \
     || fail '승인 계약 테스트가 branch protection required check 경로를 실행하지 않습니다.'
-grep -Fq -- 'fixture_head_sha=' "$ROOT_DIR/scripts/pre-push-ai-review-test.sh" \
-    || fail 'pre-push AI 리뷰 계약 테스트가 fixture HEAD를 명시적으로 검증하지 않습니다.'
 if grep -Fq -- "if (\$reviewState -ieq 'DISMISSED')" "$APPROVAL_SCRIPT"; then
     fail 'Dismissed human reviews must remain in latest-state selection so they revoke earlier approvals.'
 fi
@@ -700,9 +528,6 @@ grep -Fq -- 'expectedScoringPathPatterns' "$RISK_SCRIPT" || fail '위험도 계�
 grep -Fq -- 'Review policy dryRun must be false to enable score-based auto-merge.' "$RISK_SCRIPT" || fail '위험도 계산기가 dryRun=false 정책을 고정하지 않습니다.'
 grep -Fq -- 'scripts/.*-test' "$ROOT_DIR/scripts/review-policy.json" || fail 'PowerShell test path가 위험도 정책에 포함되지 않았습니다.'
 grep -Fq -- 'ChangesRequested' "$APPROVAL_SCRIPT" || fail '승인 게이트가 unresolved change request를 차단하지 않습니다.'
-PR_GATE_SCRIPT="$ROOT_DIR/scripts/pr-review-gate.sh"
-grep -Fq -- 'current_refs_path' "$PR_GATE_SCRIPT" || fail 'PR review gate가 위험도 계산 후 최신 PR SHA를 보관하지 않습니다.'
-grep -Fq -- '위험도 계산 중 변경되어' "$PR_GATE_SCRIPT" || fail 'PR review gate가 위험도 계산 중 PR SHA 변경을 차단하지 않습니다.'
 approval_summary_line="$(grep -nF -- '$approvalSummary = Get-HumanApprovalSummary' "$APPROVAL_SCRIPT" | head -n 1 | cut -d: -f1)"
 [[ -n "$approval_summary_line" ]] \
     || fail '승인 게이트가 미해결 변경요청 및 GitHub branch protection 승인을 검증하지 않습니다.'

@@ -153,7 +153,7 @@ resume_phase: test
 2. 체크포인트 기준으로 위험도, 범위와 테스트 계획을 먼저 고정합니다.
 3. 변경을 구현하고 로컬 테스트를 통과시킵니다.
 4. 테스트 통과 후 커밋합니다.
-5. `scripts/pr-review-gate.sh <PR_NUMBER>`로 자체 리뷰 게이트를 실행합니다.
+5. PR을 올리면 PR 자동 리뷰가 자체 리뷰 게이트를 실행합니다.
 6. 자체 리뷰 결과를 `PASS`, `COMMENT`, `REQUEST_CHANGES` 중 하나로 기록합니다.
 7. PR 검사 또는 리뷰가 실패하면 GitHub Issue를 생성합니다.
 8. Issue를 기준으로 같은 브랜치에서 수정합니다.
@@ -169,7 +169,7 @@ resume_phase: test
 
 PR 생성 전 검증 기준의 정본은 [pr-rules.md](pr-rules.md)의 "PR 전 필수 검증 기준"입니다.
 
-PR 생성 전 제목·커밋·본문·기능/운영 범위를 준비하고, PR 생성 후 `bash scripts/pr-contract-test.sh <PR_NUMBER>`로 원격 PR 계약을 검증합니다. High-risk PR은 이 계약 검증 뒤 `scripts/pr-review-gate.sh <PR_NUMBER>`를 실행합니다. reviewer는 구조화 결과를 반환하고, PASS는 별도 approval job에 전달합니다. 반려·중단 결과의 정식 제출은 [리뷰 실행 규칙](review-backend-fallback.md)을 따릅니다.
+PR 생성 전 제목·커밋·본문·기능/운영 범위를 준비하고, PR 생성 후 `bash scripts/pr-contract-test.sh <PR_NUMBER>`로 원격 PR 계약을 검증합니다. reviewer는 구조화 결과를 반환하고, PASS는 별도 approval job에 전달합니다. 반려·중단 결과의 정식 제출은 [리뷰 실행 규칙](review-backend-fallback.md)을 따릅니다.
 
 ## PR 실패 처리
 
