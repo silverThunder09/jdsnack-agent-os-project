@@ -18,6 +18,8 @@ import type {
 import type { CoverLetterRequest, CoverLetterResult } from '../types/coverLetter'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
+/** 서버의 면접 질문 `jobTitle` 상한. 자동 수집한 긴 공고 제목 때문에 요청이 거절되지 않게 맞춘다. */
+const INTERVIEW_JOB_TITLE_MAX_LENGTH = 300
 const NETWORK_ERROR_MESSAGE = '네트워크 연결을 확인해주세요.'
 const DEFAULT_SERVER_ERROR_MESSAGE = '서버 오류가 발생했습니다. 잠시 후 다시 시도해주세요.'
 
@@ -228,7 +230,10 @@ export async function previewInterview(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify(request),
+      body: JSON.stringify({
+        ...request,
+        jobTitle: request.jobTitle?.trim().slice(0, INTERVIEW_JOB_TITLE_MAX_LENGTH),
+      }),
     })
   } catch {
     throw new NetworkError()
