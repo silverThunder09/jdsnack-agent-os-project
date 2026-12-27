@@ -123,6 +123,8 @@ documents:
     - scripts/loop-queue.sh
     - scripts/loop-queue-test.sh
     - scripts/install-loop-worker.ps1
+    - scripts/loop-watchdog.ps1
+    - scripts/loop-watchdog-test.ps1
 active_specs:
 # 상세 pending Spec을 미리 만들지 않는다. 후보는 제품 백로그에만 둔다.
 pending_specs: []

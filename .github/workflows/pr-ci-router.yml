@@ -71,6 +71,7 @@ jobs:
               - 'scripts/loop-worker-drain.py'
               - 'scripts/install-loop-worker*.ps1'
               - 'scripts/install-loop-node.sh'
+              - 'scripts/loop-watchdog*.ps1'
               - 'scripts/test-fixtures/fake-gh/**'
 
       - name: Require valid path selection
@@ -410,6 +411,8 @@ jobs:
             command: bash scripts/real-url-e2e-test.sh
           - suite: install-loop-worker-test
             command: pwsh -NoProfile -File scripts/install-loop-worker-test.ps1
+          - suite: loop-watchdog-test
+            command: pwsh -NoProfile -File scripts/loop-watchdog-test.ps1
           - suite: review-risk-test
             command: pwsh -NoProfile -File scripts/review-risk-test.ps1
           - suite: codex-review-outcome-parser-test

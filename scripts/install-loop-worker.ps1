@@ -31,6 +31,7 @@ $TaskName = 'JDSnack Loop Worker'
 if ($Uninstall) {
   Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+  & (Join-Path $PSScriptRoot 'loop-watchdog.ps1') -LoopHome $LoopHome -Uninstall
   wsl.exe bash -lc "pkill -f 'loop-runner.sh --loop-internal'; pkill -f 'loop-run.mjs --loop'; true" | Out-Null
   Write-Host "Removed '$TaskName'. Logs and clone remain in $LoopHome."
   exit 0
@@ -174,6 +175,9 @@ $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
   -Principal $principal -Description "Picks and runs JDSnack loop work items with Codex (loop-run)." -Force | Out-Null
 Write-Host "Registered '$TaskName'. Worker log: $LoopHome\logs\worker.log"
+
+# Alerts from outside WSL when the worker stops (ADR-060).
+& (Join-Path $PSScriptRoot 'loop-watchdog.ps1') -LoopHome $LoopHome -Install
 
 if (-not $NoStart) {
   Start-ScheduledTask -TaskName $TaskName
