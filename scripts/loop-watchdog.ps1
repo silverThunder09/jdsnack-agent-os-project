@@ -10,7 +10,7 @@
   WSL or the loop.
   -Install: registers the "JDSnack Loop Watchdog" task that checks every 5 minutes.
   -Uninstall: removes that task.
-  -SetWebhook: asks for the Discord webhook URL and stores it encrypted for this
+  -SetWebhook: asks for the Slack webhook URL and stores it encrypted for this
   Windows user. Without it only the Windows notification is shown.
   -TestAlert: sends one test alert.
 #>
@@ -46,22 +46,22 @@ function Show-Toast([string] $title, [string] $body) {
   [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
 }
 
-function Send-Discord([string] $text) {
+function Send-Slack([string] $text) {
   $secure = ConvertTo-SecureString (Get-Content -LiteralPath $WebhookPath -Raw).Trim()
   $url = [System.Net.NetworkCredential]::new('', $secure).Password
-  $json = @{ content = $text; allowed_mentions = @{ parse = @() } } | ConvertTo-Json -Compress -Depth 3
+  $json = @{ text = $text } | ConvertTo-Json -Compress
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   Invoke-RestMethod -Uri $url -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 15 | Out-Null
 }
 
-# True when the alert was delivered. With a webhook, Discord must accept it;
+# True when the alert was delivered. With a webhook, Slack must accept it;
 # otherwise the next check tries again. The URL never goes to the log.
 function Send-Alert([string] $title, [string] $body) {
   $toast = $true
   try { Show-Toast $title $body } catch { $toast = $false; Write-Log "toast failed: $($_.Exception.GetType().Name)" }
   if (-not (Test-Path -LiteralPath $WebhookPath)) { return $toast }
-  try { Send-Discord "**$title**`n$body"; return $true }
-  catch { Write-Log "discord failed: $($_.Exception.GetType().Name)"; return $false }
+  try { Send-Slack "*$title*`n$body"; return $true }
+  catch { Write-Log "slack failed: $($_.Exception.GetType().Name)"; return $false }
 }
 
 function Test-Wsl {
@@ -128,9 +128,9 @@ if ($Uninstall) {
   Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
   Write-Host "Removed '$TaskName'."
 } elseif ($SetWebhook) {
-  $secure = Read-Host 'Discord webhook URL' -AsSecureString
-  if ([System.Net.NetworkCredential]::new('', $secure).Password -notmatch '^https://(discord|discordapp)\.com/api/webhooks/\d+/[\w-]+$') {
-    throw 'Discord webhook URL이 아닙니다. https://discord.com/api/webhooks/ 로 시작하는 주소를 넣어 주세요.'
+  $secure = Read-Host 'Slack webhook URL' -AsSecureString
+  if ([System.Net.NetworkCredential]::new('', $secure).Password -notmatch '^https://hooks\.slack\.com/services/\w+/\w+/\w+$') {
+    throw 'Slack webhook URL이 아닙니다. https://hooks.slack.com/services/ 로 시작하는 주소를 넣어 주세요.'
   }
   New-Item -ItemType Directory -Force -Path $LoopHome | Out-Null
   [IO.File]::WriteAllText($WebhookPath, (ConvertFrom-SecureString $secure))

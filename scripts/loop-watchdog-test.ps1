@@ -3,12 +3,12 @@ $watchdog = Join-Path $PSScriptRoot 'loop-watchdog.ps1'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('jdsnack-watchdog-' + [guid]::NewGuid())
 $statePath = Join-Path $fixture 'state/watchdog.json'
 $heartbeat = Join-Path $fixture 'state/queue-scan.last'
-$webhookUrl = 'https://discord.com/api/webhooks/123/secret-token'
+$webhookUrl = 'https://hooks.slack.com/services/T123/B123/secrettoken'
 $env:LOCALAPPDATA = $fixture
 $env:USERDOMAIN = 'test'
 $env:USERNAME = 'worker'
 $worker = @{ State = 'Running'; Settings = @{ Enabled = $true } }
-$fake = @{ Worker = $worker; WslHangs = $false; DiscordFails = $false; Webhook = $webhookUrl; Action = $null }
+$fake = @{ Worker = $worker; WslHangs = $false; SlackFails = $false; Webhook = $webhookUrl; Action = $null }
 $sent = [System.Collections.Generic.List[string]]::new()
 $tasks = [System.Collections.Generic.List[string]]::new()
 
@@ -31,8 +31,8 @@ function Start-Process {
 function Invoke-RestMethod {
     param($Uri, $Method, $ContentType, $Body, $TimeoutSec)
     if ($Uri -cne $webhookUrl) { throw 'Unexpected webhook URL' }
-    if ($fake.DiscordFails) { throw "cannot reach $Uri" }
-    $sent.Add(([Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json).content)
+    if ($fake.SlackFails) { throw "cannot reach $Uri" }
+    $sent.Add(([Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json).text)
 }
 
 function Assert([bool] $condition, [string] $message) { if (-not $condition) { throw $message } }
@@ -51,7 +51,7 @@ try {
     $fake.Webhook = 'https://example.com/hook'
     $rejected = $false
     try { & $watchdog -LoopHome $fixture -SetWebhook } catch { $rejected = $true }
-    Assert $rejected 'A URL that is not a Discord webhook must be rejected.'
+    Assert $rejected 'A URL that is not a Slack webhook must be rejected.'
     $fake.Webhook = $webhookUrl
     & $watchdog -LoopHome $fixture -SetWebhook
     & $watchdog -LoopHome $fixture -TestAlert
@@ -101,14 +101,14 @@ try {
 
     # A failed delivery is tried again, and the webhook URL stays out of the log.
     Reset-State
-    $fake.DiscordFails = $true
+    $fake.SlackFails = $true
     Set-Heartbeat 30
     Invoke-Watchdog; Invoke-Watchdog
-    $fake.DiscordFails = $false
+    $fake.SlackFails = $false
     Invoke-Watchdog
     Assert ($sent.Count -eq 1) 'A failed alert must be sent on the next check.'
     $log = Get-ChildItem -LiteralPath $fixture -Recurse -Filter '*watchdog.log' | Get-Content -Raw
-    Assert ($log -like '*discord failed*' -and $log -notlike '*secret-token*') 'The log must record the failure without the webhook URL.'
+    Assert ($log -like '*slack failed*' -and $log -notlike '*secrettoken*') 'The log must record the failure without the webhook URL.'
 
     # Stopped on purpose: disabled or removed worker task.
     foreach ($stopped in @(@{ State = 'Disabled'; Settings = @{ Enabled = $false } }, $null)) {

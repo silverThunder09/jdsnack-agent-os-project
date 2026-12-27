@@ -382,6 +382,6 @@
 
 ## ADR-060 루프가 멈추면 WSL 밖의 예약 작업이 알리기
 
-- 결정: Windows 예약 작업이 5분마다 루프의 마지막 기록 시각을 보고, 멈췄으면 Windows 알림과 Discord로 한 번 알립니다. WSL은 자동으로 다시 시작하지 않습니다.
+- 결정: Windows 예약 작업이 5분마다 루프의 마지막 기록 시각을 보고, 멈췄으면 Windows 알림과 Slack으로 한 번 알립니다. WSL은 자동으로 다시 시작하지 않습니다.
 - 상태: `accepted` (2026-12-27)
 - 상세: [adr-060-loop-stop-watchdog](../adr/adr-060-loop-stop-watchdog.md)

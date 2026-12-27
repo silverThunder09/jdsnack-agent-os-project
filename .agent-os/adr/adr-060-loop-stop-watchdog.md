@@ -19,7 +19,7 @@
 - [loop-watchdog.ps1](../../scripts/loop-watchdog.ps1)을 별도 예약 작업 `JDSnack Loop Watchdog`으로 5분마다 실행합니다.
 - 살아 있다는 근거는 loop-run이 약 2분마다 쓰는 `state/queue-scan.last`입니다. 실행기는 바꾸지 않습니다. 이 시각이 10분 넘게 지난 상태가 두 번 연속이면 알립니다.
 - 멈춤 한 번에 알림 한 번, 다시 돌면 한 번 더 알립니다. 전송에 실패하면 다음 확인 때 다시 보냅니다.
-- 알림은 Windows 알림과 Discord로 보냅니다. Discord webhook URL은 그 Windows 사용자만 풀 수 있게 암호화해 PC에만 둡니다.
+- 알림은 Windows 알림과 Slack으로 보냅니다. Slack webhook URL은 그 Windows 사용자만 풀 수 있게 암호화해 PC에만 둡니다.
 - WSL이나 루프를 자동으로 다시 시작하지 않습니다. `wsl --shutdown`은 WSL의 다른 작업과 Docker 컨테이너도 끄므로 개발자가 실행합니다.
 
 ## 결과

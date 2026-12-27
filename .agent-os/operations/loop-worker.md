@@ -116,7 +116,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-loop-worker.ps1 -Uninst
 ```powershell
 # 감시만 등록할 때 (워커 설치 스크립트도 함께 등록함)
 powershell -ExecutionPolicy Bypass -File <LoopHome>\repo\scripts\loop-watchdog.ps1 -LoopHome <LoopHome> -Install
-# Discord webhook 등록(입력한 주소는 화면에 보이지 않음)과 시험 알림
+# Slack webhook 등록(입력한 주소는 화면에 보이지 않음)과 시험 알림
 powershell -ExecutionPolicy Bypass -File <LoopHome>\repo\scripts\loop-watchdog.ps1 -LoopHome <LoopHome> -SetWebhook
 powershell -ExecutionPolicy Bypass -File <LoopHome>\repo\scripts\loop-watchdog.ps1 -LoopHome <LoopHome> -TestAlert
 ```
