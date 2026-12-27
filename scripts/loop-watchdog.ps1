@@ -6,8 +6,9 @@
   Runs on Windows, outside WSL, so it still works when WSL itself hangs. With no
   switch it makes one check: loop-run writes state\queue-scan.last about every
   two minutes, and when that time is too old on two checks in a row the script
-  sends one alert, then one more when the loop runs again. It never restarts
-  WSL or the loop.
+  sends one alert, then one more when the loop runs again. When WSL itself does
+  not answer it also restarts WSL, once per stop. That ends everything else
+  running in WSL, Docker containers included.
   -Install: registers the "JDSnack Loop Watchdog" task that checks every 5 minutes.
   -Uninstall: removes that task.
   -SetWebhook: asks for the Slack webhook URL and stores it encrypted for this
@@ -64,20 +65,28 @@ function Send-Alert([string] $title, [string] $body) {
   catch { Write-Log "slack failed: $($_.Exception.GetType().Name)"; return $false }
 }
 
-function Test-Wsl {
-  $probe = Start-Process wsl.exe -ArgumentList '--exec', 'true' -WindowStyle Hidden -PassThru
-  if ($probe.WaitForExit(30000)) { return $probe.ExitCode -eq 0 }
-  Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue
+# True when wsl.exe finished without an error. A hung WSL can also hang wsl.exe.
+function Invoke-Wsl([string[]] $arguments) {
+  $process = Start-Process wsl.exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
+  if ($process.WaitForExit(60000)) { return $process.ExitCode -eq 0 }
+  Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
   return $false
 }
 
+function Save-State($state) {
+  New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+  [IO.File]::WriteAllText($StatePath, ($state | ConvertTo-Json -Compress))
+}
+
 function Read-State {
-  $state = @{ lastCheck = 0; staleChecks = 0; alerted = $false }
+  $state = @{ lastCheck = 0; staleChecks = 0; alerted = $false; restarted = $false; gaveUp = $false }
   try {
     $saved = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
     $state.lastCheck = [long] $saved.lastCheck
     $state.staleChecks = [int] $saved.staleChecks
     $state.alerted = [bool] $saved.alerted
+    $state.restarted = [bool] $saved.restarted
+    $state.gaveUp = [bool] $saved.gaveUp
   } catch { } # first check, or a file cut off by a shutdown
   return $state
 }
@@ -101,6 +110,8 @@ function Invoke-Check {
   }
   if ($now - $last -le $StaleMinutes * 60) {
     $state.staleChecks = 0
+    $state.restarted = $false
+    $state.gaveUp = $false
     if ($state.alerted -and (Send-Alert 'JDSnack 루프가 다시 돌고 있어요' '멈췄던 루프가 다시 작업을 확인하기 시작했어요.')) {
       $state.alerted = $false
       Write-Log 'loop recovered'
@@ -109,19 +120,32 @@ function Invoke-Check {
     $state.staleChecks++
     if ($state.staleChecks -ge 2 -and -not $state.alerted) {
       $since = if ($last -gt 0) { [DateTimeOffset]::FromUnixTimeSeconds($last).ToLocalTime().ToString('MM-dd HH:mm') } else { '기록 없음' }
-      if (Test-Wsl) {
+      if ($state.restarted) {
+        $cause = 'alert-retry'
+        $body = "마지막 기록: $since`nWSL이 응답하지 않아 자동으로 다시 시작했어요."
+      } elseif (Invoke-Wsl '--exec', 'true') {
         $cause = 'wsl-ok'
         $body = "마지막 기록: $since`nWSL은 응답하지만 루프 기록이 멈췄어요. $LoopHome\logs\worker.log를 확인해 주세요."
       } else {
         $cause = 'wsl-not-responding'
-        $body = "마지막 기록: $since`nWSL이 응답하지 않아요. PowerShell에서 wsl --shutdown을 실행하면 5분 안에 루프가 다시 시작돼요. WSL의 다른 작업도 함께 꺼져요."
+        $body = "마지막 기록: $since`nWSL이 응답하지 않아 자동으로 다시 시작했어요. 루프가 다시 돌면 알려 드려요."
+        # Saved first, so one stop never shuts WSL down twice.
+        $state.restarted = $true
+        Save-State $state
+        $down = Invoke-Wsl '--shutdown'
+        # The old launcher exits with WSL; the worker task's own triggers cover a failed start.
+        Start-Sleep -Seconds 10
+        Start-ScheduledTask -TaskName $WorkerTaskName -TaskPath '\' -ErrorAction SilentlyContinue
+        Write-Log "wsl --shutdown finished=$down"
       }
       Write-Log "loop stopped: last=$last cause=$cause worker-task=$($worker.State)"
       $state.alerted = [bool] (Send-Alert 'JDSnack 루프가 멈췄어요' $body)
+    } elseif ($state.restarted -and -not $state.gaveUp -and $state.staleChecks -ge 5) {
+      Write-Log 'loop still stopped after the WSL restart'
+      $state.gaveUp = [bool] (Send-Alert 'JDSnack 루프가 아직 멈춰 있어요' "WSL을 다시 시작했지만 루프가 돌아오지 않았어요. PC를 다시 시작하거나 $LoopHome\logs\worker.log를 확인해 주세요.")
     }
   }
-  New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
-  [IO.File]::WriteAllText($StatePath, ($state | ConvertTo-Json -Compress))
+  Save-State $state
 }
 
 if ($Uninstall) {

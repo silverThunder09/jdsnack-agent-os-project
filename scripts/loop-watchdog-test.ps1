@@ -13,6 +13,8 @@ $sent = [System.Collections.Generic.List[string]]::new()
 $tasks = [System.Collections.Generic.List[string]]::new()
 
 function Get-ScheduledTask { param($TaskName, $TaskPath, $ErrorAction) $fake.Worker }
+function Start-ScheduledTask { param($TaskName, $TaskPath, $ErrorAction) $tasks.Add("start $TaskName") }
+function Start-Sleep { }
 function New-ScheduledTaskAction { param($Execute, $Argument) $fake.Action = "$Execute $Argument"; 'action' }
 function New-ScheduledTaskTrigger { 'trigger' }
 function New-ScheduledTaskSettingsSet { 'settings' }
@@ -23,7 +25,9 @@ function Stop-Process { param($Id, [switch] $Force, $ErrorAction) if ($Id -ne 42
 function Read-Host { param($Prompt, [switch] $AsSecureString) ConvertTo-SecureString $fake.Webhook -AsPlainText -Force }
 function Start-Process {
     param($FilePath, $ArgumentList, $WindowStyle, [switch] $PassThru)
-    if ($FilePath -cne 'wsl.exe' -or ($ArgumentList -join ' ') -cne '--exec true') { throw "Unexpected process: $FilePath $ArgumentList" }
+    $command = "$FilePath $($ArgumentList -join ' ')"
+    if ($command -cnotin 'wsl.exe --exec true', 'wsl.exe --shutdown') { throw "Unexpected process: $command" }
+    if ($command -clike '*--shutdown') { $tasks.Add('shutdown') }
     $probe = [pscustomobject] @{ Id = 4242; ExitCode = 0 }
     $probe | Add-Member ScriptMethod WaitForExit { param($ms) -not $fake.WslHangs }
     $probe
@@ -69,19 +73,35 @@ try {
     Invoke-Watchdog
     Assert ($sent.Count -eq 0) 'The first stale check must wait for a second one.'
     Invoke-Watchdog
-    Assert ($sent.Count -eq 1 -and $sent[0] -like '*멈췄어요*wsl --shutdown*') "WSL hang must alert: $sent"
+    Assert ($sent.Count -eq 1 -and $sent[0] -like '*멈췄어요*자동으로 다시 시작*') "WSL hang must alert: $sent"
+    Assert (($tasks -join ',') -ceq 'shutdown,start JDSnack Loop Worker') "WSL hang must restart WSL and the worker: $tasks"
     Invoke-Watchdog
     Assert ($sent.Count -eq 1) 'One stop must alert once.'
     Set-Heartbeat 1
     Invoke-Watchdog; Invoke-Watchdog
     Assert ($sent.Count -eq 2 -and $sent[1] -like '*다시 돌고*') "Recovery must be reported once: $sent"
+    Assert ($tasks.Count -eq 2) "One stop must restart WSL once: $tasks"
+
+    # The restart did not help: say so once, without another shutdown, even when
+    # the first alert could not be delivered.
+    Reset-State
+    $tasks.Clear()
+    $fake.SlackFails = $true
+    Set-Heartbeat 30
+    Invoke-Watchdog; Invoke-Watchdog
+    $fake.SlackFails = $false
+    1..6 | ForEach-Object { Invoke-Watchdog }
+    Assert ($sent.Count -eq 2 -and $sent[0] -like '*자동으로 다시 시작*' -and $sent[1] -like '*아직 멈춰*') "A failed restart must be reported once: $sent"
+    Assert ($tasks.Count -eq 2) "A failed alert must not restart WSL again: $tasks"
+    $tasks.Clear()
 
     # WSL answers but the runner is stuck.
     Reset-State
     $fake.WslHangs = $false
     Set-Heartbeat 30
     Invoke-Watchdog; Invoke-Watchdog
-    Assert ($sent.Count -eq 1 -and $sent[0] -like '*worker.log*' -and $sent[0] -notlike '*--shutdown*') "Stuck runner must point to the log: $sent"
+    Assert ($sent.Count -eq 1 -and $sent[0] -like '*worker.log*' -and $sent[0] -notlike '*다시 시작*') "Stuck runner must point to the log: $sent"
+    Assert ($tasks.Count -eq 0) "WSL must not restart while it answers: $tasks"
 
     # A missing heartbeat file counts as stopped.
     Reset-State

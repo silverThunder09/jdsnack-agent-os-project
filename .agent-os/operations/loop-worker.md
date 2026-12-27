@@ -122,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File <LoopHome>\repo\scripts\loop-watchdog.p
 ```
 
 - webhook을 등록하지 않으면 Windows 알림만 표시합니다. 주소는 `<LoopHome>\watchdog-webhook.txt`에 그 Windows 사용자만 풀 수 있게 암호화해 저장합니다.
-- 알림이 "WSL이 응답하지 않아요"이면 PowerShell에서 `wsl --shutdown`을 실행합니다. WSL의 다른 작업도 꺼집니다. 워커 예약 작업이 5분 안에 루프를 다시 시작합니다.
+- WSL이 응답하지 않으면 `wsl --shutdown` 뒤 워커 작업을 다시 시작합니다. WSL의 다른 작업과 Docker 컨테이너도 꺼집니다. 멈춤 한 번에 한 번만 시도하고, 약 15분 뒤에도 돌아오지 않으면 다시 알립니다. WSL이 응답하면 끄지 않고 `worker.log` 확인을 안내합니다.
 - 일부러 멈출 때는 `JDSnack Loop Worker` 예약 작업을 비활성화합니다. 그동안에는 알리지 않습니다. `JDSNACK_LOOP_QUEUE_SECONDS`를 0이나 600 이상으로 두면 기록이 늦어져 잘못 알리므로 감시도 `-Uninstall`로 끕니다.
 - 멈춤·복구와 전송 실패는 `logs\watchdog.log`에 남습니다. PC가 꺼져 있거나 절전 중이면 알리지 못합니다.
 
