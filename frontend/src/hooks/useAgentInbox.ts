@@ -64,6 +64,7 @@ export function useAgentInbox() {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
 
   const requestId = useRef(0)
+  const detailRequestId = useRef(0)
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const loadPage = useCallback(async (filter: AgentInboxStatusFilter, q: string) => {
@@ -134,15 +135,18 @@ export function useAgentInbox() {
   }, [isLoadingMore, nextCursor, search, statusFilter])
 
   const select = useCallback(async (posting: AgentPostingListItem) => {
+    const current = ++detailRequestId.current
     setSelectedId(posting.id)
     setDetail(null)
     setDetailError('')
     setDetailState('loading')
     try {
       const loaded = await getAgentPosting(posting.id)
+      if (current !== detailRequestId.current) return
       setDetail(loaded)
       setDetailState('ready')
     } catch (detailLoadError) {
+      if (current !== detailRequestId.current) return
       setDetailError(messageOf(detailLoadError, '공고를 불러오지 못했습니다.'))
       setDetailState('error')
     }
@@ -155,6 +159,7 @@ export function useAgentInbox() {
   }, [items, select, selectedId])
 
   const closeDetail = useCallback(() => {
+    detailRequestId.current += 1
     setSelectedId(null)
     setDetail(null)
     setDetailState('idle')
