@@ -6,10 +6,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
@@ -44,7 +46,23 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.failure(errorCode.toDetail()));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, HttpMediaTypeNotSupportedException.class})
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException exception, HttpServletRequest request) {
+        ErrorCode errorCode = ErrorCode.METHOD_NOT_ALLOWED;
+        log.warn("Method not allowed {} {}", request.getMethod(), request.getRequestURI());
+
+        return ResponseEntity
+                .status(errorCode.status())
+                .headers(exception.getHeaders())
+                .body(ApiResponse.failure(errorCode.toDetail()));
+    }
+
+    @ExceptionHandler({
+            HttpMessageNotReadableException.class,
+            HttpMediaTypeNotSupportedException.class,
+            MissingServletRequestPartException.class
+    })
     public ResponseEntity<ApiResponse<Void>> handleInvalidRequest(Exception exception, HttpServletRequest request) {
         ErrorCode errorCode = ErrorCode.INVALID_REQUEST;
         log.warn("Invalid request {} {}: {}", request.getMethod(), request.getRequestURI(), exception.getClass().getSimpleName());
