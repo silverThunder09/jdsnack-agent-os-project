@@ -277,7 +277,7 @@ test.describe('에이전트 추천함 화면', () => {
     await mockInbox(page)
     await page.goto(INBOX_PATH)
     await page.locator('.inbox-row__button').first().click()
-    await expect(page.getByRole('region', { name: '공고 상세' })).toBeVisible()
+    await expect(page.getByRole('region', { name: '공고 상세' }).getByRole('heading', { name: /백엔드 신입 개발자 \d+/ })).toBeVisible()
 
     const result = await page.evaluate(() => {
       function parse(color: string): [number, number, number] {
