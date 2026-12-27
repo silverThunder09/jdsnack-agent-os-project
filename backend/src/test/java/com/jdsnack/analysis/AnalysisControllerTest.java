@@ -248,6 +248,31 @@ class AnalysisControllerTest {
         assertUnusedAnalysis();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"resumeFile", "input"})
+    void analysisWithOnlyOneMultipartPartReturnsBadRequest(String presentPart) throws Exception {
+        var part = presentPart.equals("resumeFile")
+                ? resumeFile(true, RESUME_TEXT)
+                : new MockMultipartFile("input", "input.json", MediaType.APPLICATION_JSON_VALUE,
+                        "{\"jdText\":\"%s\"}".formatted(JD_TEXT).getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart(ANALYSIS_PATH).file(part).session(session))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+        assertUnusedAnalysis();
+    }
+
+    @Test
+    void unsupportedMethodReturnsMethodNotAllowedWithAllowHeader() throws Exception {
+        mockMvc.perform(get(SENTENCE_PATH).session(session))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", "POST"))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.code").value("METHOD_NOT_ALLOWED"));
+        assertUnusedAnalysis();
+    }
+
     @Test
     void fileCheckRequiresLogin() throws Exception {
         mockMvc.perform(multipart(FILE_CHECK_PATH).file(resumeFile(true, RESUME_TEXT)))

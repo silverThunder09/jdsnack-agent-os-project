@@ -135,6 +135,10 @@ public enum ErrorCode {
             HttpStatus.BAD_REQUEST,
             "요청 형식을 확인해주세요."
     ),
+    METHOD_NOT_ALLOWED(
+            HttpStatus.METHOD_NOT_ALLOWED,
+            "지원하지 않는 요청 방식입니다."
+    ),
     NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "요청한 경로를 찾을 수 없습니다."
