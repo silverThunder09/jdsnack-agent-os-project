@@ -45,7 +45,7 @@
 | 결제 연동 — 토스페이먼츠 빌링 확정 | 요금제 도입 뒤 |
 | 분석·수집 관측성과 장애 대응 | 운영 신호가 필요한 뒤 |
 | 요금제·사용량 제한 — 횟수 미터링 방식 확정 | 실사용자·비용 신호 확인 뒤 (기존 "AI 호출량·비용 제한" 후보와 통합 검토) |
-| 결정론적 AI 품질 평가 (quality-v1) — [ADR-021](../adr/adr-021-deterministic-ai-quality-assessment.md) | 설계는 승인 완료(2026-07-24). 품질 점수 계산·`analysis_history` 저장·백엔드 응답 계약 구현은 `product-signal:analysis-quality` 신호 확인 뒤 |
+| 결정론적 AI 품질 평가 (quality-v1) — [ADR-021](../adr/adr-021-deterministic-ai-quality-assessment.md) | 설계는 승인 완료(2026-07-24). 품질 점수 계산과 백엔드 응답 계약 구현은 `product-signal:analysis-quality` 신호 확인 뒤 시작합니다. [ADR-023](../adr/adr-023-no-server-resume-storage.md)에 따라 새 분석 결과는 서버 DB에 저장하지 않으므로, Spec 승격 시 이 기준에 맞춰 저장 범위를 다시 정합니다. |
 
 결정 근거: [2026-07-16 spec backlog grill decisions](../archive/research/2026-07-16-spec-backlog-grill-decisions.md)
 

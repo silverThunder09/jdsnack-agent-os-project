@@ -44,6 +44,6 @@
 ## 운영
 
 - `Review Gate`: PR이 범위, 문서, CI, 리뷰 기준을 통과했는지 확인하는 자체 검증 절차입니다.
-- `Needs-human Alert`: 무인 리뷰·머지 흐름이 사람 판단으로 중단됐음을 Discord에 한 번 알리는 보조 신호입니다. 승인·머지·코드 수정을 대신하지 않습니다.
+- `Needs-human Alert`: 무인 루프가 사람 판단을 기다릴 때 macOS Keychain을 사용하는 환경에서 보내는 Discord 보조 알림입니다. [발송 범위](../operations/needs-human-alerts.md#발송-범위)
 - `Planning Thread`: JDSnack의 단일 작업 스레드입니다. 계획, 변경, 검증 기록을 한 흐름에서 관리합니다.
 - `Session Switch`: 주제가 바뀔 때 새 세션을 시작해 컨텍스트 오염을 줄이는 운영 방식입니다.
