@@ -766,7 +766,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await expect(popup.getByRole('tabpanel', { name: '고친 이력서' })).toContainText(edits.at(-1)!.improved)
       await popup.getByRole('button', { name: '이력서 전체 복사' }).click()
       await expect(popup.getByRole('status')).toHaveText('이력서 전체를 복사했어요.')
-      expect(await popup.evaluate(() => navigator.clipboard.readText())).toBe(resumeText.replace(edits.at(-1)!.original, edits.at(-1)!.improved))
+      const copiedResume = await popup.evaluate(() => navigator.clipboard.readText())
+      // Windows 클립보드가 반환하는 CRLF를 테스트 입력의 LF와 맞춘다.
+      expect(copiedResume.replaceAll('\r\n', '\n'))
+        .toBe(resumeText.replace(edits.at(-1)!.original, edits.at(-1)!.improved))
 
       for (const windowPage of [page, popup]) {
         expect(await windowPage.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })))
