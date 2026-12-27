@@ -2,7 +2,7 @@
 
 ## 예상 질문 생성
 
-로그인한 사용자는 `POST /api/interview/preview`에 `resumeSource: { type, value }`와 선택적인 `jobTitle`, `jdText`를 보냅니다. `type`은 `TEXT` 또는 `FILE`이며 `value`는 직접 입력하거나 파일에서 추출한 이력서 본문입니다. 본문의 기존 길이 제한과 인증·오류 계약을 따릅니다.
+로그인한 사용자는 `POST /api/interview/preview`에 `resumeSource: { type, value }`와 선택적인 `jobTitle`, `jdText`를 보냅니다. `type`은 `TEXT` 또는 `FILE`이며 `value`는 직접 입력하거나 파일에서 추출한 이력서 본문입니다. 본문의 기존 길이 제한과 인증·오류 계약을 따릅니다. `jobTitle`은 300 UTF-16 코드 단위, `jdText`는 10,000 UTF-16 코드 단위 이내이며, 넘으면 각각 `400 INVALID_REQUEST`, `400 JD_TEXT_TOO_LONG`을 반환합니다. 길이는 앞뒤 공백을 빼고 세고, 질문 생성에도 공백을 뺀 값을 사용합니다.
 
 현재 분석의 JD 적합도 결과가 있으면 선택적인 `analysisContext: { gaps, missingKeywords }`를 함께 보냅니다. 두 목록은 JD 적합도 응답의 값을 사용합니다. 서버는 각 목록의 공백과 중복을 제거하고, 1,000자 이내의 항목을 목록당 최대 20개 사용합니다. 유효한 항목이 없으면 분석 근거 없이 질문을 생성합니다.
 

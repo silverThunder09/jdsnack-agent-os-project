@@ -114,6 +114,45 @@ class InterviewPreviewAiLocalModeControllerTest {
     }
 
     @Test
+    void oversizedJobContextIsRejectedBeforeReservingQuotaOrCallingGemini() throws Exception {
+        expectPreviewError("", "가".repeat(10_001), "JD_TEXT_TOO_LONG");
+        expectPreviewError("가".repeat(301), "", "INVALID_REQUEST");
+
+        verifyNoInteractions(geminiInterviewPreviewProvider);
+        assertThat(jdbc.queryForList("SELECT used_count FROM ai_usage_quota WHERE user_id = ?",
+                Integer.class, session.getAttribute(GoogleAuthService.SESSION_USER_ID))).isEmpty();
+    }
+
+    @Test
+    void jobContextAtTheLimitIsTrimmedAndPassedToGemini() throws Exception {
+        given(geminiInterviewPreviewProvider.preview(any()))
+                .willReturn(new InterviewPreviewResponse(List.of(), "답변 전략", "요약"));
+        String padding = " ".repeat(20_000);
+        String jobTitle = "가".repeat(300);
+        String jdText = "나".repeat(10_000);
+
+        mockMvc.perform(post(PREVIEW_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(previewRequest(RESUME + padding, jobTitle + padding, jdText + padding)))
+                .andExpect(status().isOk());
+
+        verify(geminiInterviewPreviewProvider).preview(new InterviewPreviewRequest(
+                new InterviewPreviewRequest.ResumeSource("TEXT", RESUME), jobTitle, jdText));
+    }
+
+    private void expectPreviewError(String jobTitle, String jdText, String code) throws Exception {
+        mockMvc.perform(post(PREVIEW_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(previewRequest(RESUME, jobTitle, jdText)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value(code));
+    }
+
+    private String previewRequest(String resume, String jobTitle, String jdText) {
+        return """
+                {"resumeSource":{"type":"TEXT","value":"%s"},"jobTitle":"%s","jdText":"%s"}
+                """.formatted(resume, jobTitle, jdText);
+    }
+
+    @Test
     void missingGeminiApiKeyReturnsServiceUnavailable() throws Exception {
         given(geminiInterviewPreviewProvider.preview(any()))
                 .willThrow(new GeminiApiException(ErrorCode.GEMINI_API_KEY_MISSING));
