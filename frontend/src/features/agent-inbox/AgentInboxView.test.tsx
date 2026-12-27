@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as service from '../../services/agentInbox'
@@ -258,6 +258,48 @@ describe('AgentInboxView', () => {
 
     await user.click(screen.getByText('← 목록'))
     expect(await screen.findByText('왼쪽에서 공고를 고르면 자세히 볼 수 있어요.')).toBeInTheDocument()
+  })
+
+  it('AC-09 / TC-15 먼저 고른 공고의 응답이 늦게 와도 마지막에 고른 공고를 보여 주고 분석한다', async () => {
+    const user = userEvent.setup()
+    const onUsePosting = vi.fn()
+    const pending = new Map<string, (value: AgentJobPosting) => void>()
+    mocked.fetchAgentPostings.mockResolvedValue(page({
+      items: [item({ id: 'a', title: '공고 하나' }), item({ id: 'b', title: '공고 둘' })],
+    }))
+    mocked.getAgentPosting.mockImplementation((id) => new Promise((resolve) => { pending.set(id, resolve) }))
+    renderView(onUsePosting)
+
+    await user.click(await screen.findByRole('button', { name: /공고 하나/ }))
+    await user.click(screen.getByRole('button', { name: /공고 둘/ }))
+    await act(async () => pending.get('b')?.(posting({ id: 'b', title: '공고 둘' })))
+    await act(async () => pending.get('a')?.(posting({ id: 'a', title: '공고 하나' })))
+
+    expect(screen.getByRole('heading', { name: '공고 둘' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '공고 하나' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '이 공고로 분석하기' }))
+    await waitFor(() => expect(onUsePosting).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' })))
+    expect(mocked.importAgentPosting).toHaveBeenCalledWith('b')
+  })
+
+  it('AC-09 / TC-15 먼저 고른 공고의 늦은 오류가 마지막에 고른 공고를 가리지 않는다', async () => {
+    const user = userEvent.setup()
+    let rejectFirst: (error: Error) => void = () => {}
+    mocked.fetchAgentPostings.mockResolvedValue(page({
+      items: [item({ id: 'a', title: '공고 하나' }), item({ id: 'b', title: '공고 둘' })],
+    }))
+    mocked.getAgentPosting.mockImplementation((id) => (id === 'a'
+      ? new Promise((_, reject) => { rejectFirst = reject })
+      : Promise.resolve(posting({ id: 'b', title: '공고 둘' }))))
+    renderView()
+
+    await user.click(await screen.findByRole('button', { name: /공고 하나/ }))
+    await user.click(screen.getByRole('button', { name: /공고 둘/ }))
+    await screen.findByRole('heading', { name: '공고 둘' })
+    await act(async () => rejectFirst(new Error('공고를 불러오지 못했습니다.')))
+
+    expect(screen.getByRole('heading', { name: '공고 둘' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('AC-09 / TC-15 구조화 필드가 없는 공고는 설명 원문을 보여 준다', async () => {

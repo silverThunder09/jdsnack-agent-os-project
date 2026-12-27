@@ -167,6 +167,33 @@ test.describe('에이전트 추천함 화면', () => {
     expect(layout.bodyScrolls).toBe(true)
   })
 
+  test('TC-15 공고를 빠르게 바꿔 눌러도 마지막에 고른 공고로 분석한다', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await mockInbox(page)
+    let releaseFirst: () => void = () => {}
+    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve })
+    await page.route('**/api/agent-inbox/postings/posting-1', async (route) => {
+      await firstHeld
+      await routeJson(route, detail('posting-1'))
+    })
+    await page.goto(INBOX_PATH)
+
+    await page.getByRole('button', { name: /백엔드 신입 개발자 1 / }).click()
+    await page.getByRole('button', { name: /백엔드 신입 개발자 2 / }).click()
+    const panel = page.getByRole('region', { name: '공고 상세' })
+    await expect(panel.getByRole('heading', { name: '백엔드 신입 개발자 2', exact: true })).toBeVisible()
+
+    const firstResponse = page.waitForResponse('**/api/agent-inbox/postings/posting-1')
+    releaseFirst()
+    await (await firstResponse).finished()
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await expect(panel.getByRole('heading', { name: '백엔드 신입 개발자 2', exact: true })).toBeVisible()
+
+    const importRequest = page.waitForRequest('**/api/agent-inbox/postings/*/import')
+    await panel.getByRole('button', { name: '이 공고로 분석하기' }).click()
+    expect((await importRequest).url()).toContain('/postings/posting-2/import')
+  })
+
   test('TC-13 탭·검색·정렬·더 보기가 목록 API로 동작한다', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await mockInbox(page)
