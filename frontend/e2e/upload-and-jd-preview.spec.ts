@@ -52,6 +52,17 @@ async function pasteJdAndUpload(page: Page, file = fixturePdf, text = jdText) {
   await page.locator('#resume-file').setInputFiles(file)
 }
 
+async function closeSentenceWindow(popup: Page) {
+  await Promise.all([
+    popup.waitForEvent('close'),
+    popup.getByRole('button', { name: '창 닫기' }).click({ noWaitAfter: true }).catch((error: unknown) => {
+      // 창 닫기가 클릭 응답보다 먼저 도착할 수 있습니다.
+      if (!popup.isClosed() || !(error instanceof Error)
+        || !error.message.includes('Target page, context or browser has been closed')) throw error
+    }),
+  ])
+}
+
 async function openSentenceWindow(page: Page) {
   const popupEvent = page.waitForEvent('popup')
   await page.getByRole('button', { name: '문장 첨삭 보기' }).click()
@@ -391,9 +402,7 @@ for (const missingKeywords of [['Kubernetes'], []]) {
     }
 
     const popup = await openSentenceWindow(page)
-    const popupClosed = popup.waitForEvent('close')
-    await popup.getByRole('button', { name: '창 닫기' }).click()
-    await popupClosed
+    await closeSentenceWindow(popup)
     const downloadEvent = page.waitForEvent('download')
     await result.getByRole('button', { name: '내보내기' }).click()
     const download = await downloadEvent
@@ -661,14 +670,7 @@ test('TC-06 적합도 부분 실패에서 문장 첨삭을 보고 Markdown과 �
   await expect(result.getByRole('heading', { name: '분석을 완료하지 못했습니다' })).toBeVisible()
   const popup = await openSentenceWindow(page)
   await expect(popup.getByText(/테스트 자동화로 안정성을 높였습니다/)).toBeVisible()
-  await Promise.all([
-    popup.waitForEvent('close'),
-    popup.getByRole('button', { name: '창 닫기' }).click({ noWaitAfter: true }).catch((error: unknown) => {
-      // 창 닫기가 클릭 응답보다 먼저 도착할 수 있습니다.
-      if (!popup.isClosed() || !(error instanceof Error)
-        || !error.message.includes('Target page, context or browser has been closed')) throw error
-    }),
-  ])
+  await closeSentenceWindow(popup)
   await expect(result.getByRole('alert')).toContainText('공고 분석 요청 시간이 초과됐어요.')
   const sentence = result.getByRole('region', { name: '문장 첨삭' })
   const downloadEvent = page.waitForEvent('download')
@@ -775,9 +777,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
         expect(await windowPage.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })))
           .toEqual({ local: {}, session: {} })
       }
-      const closed = popup.waitForEvent('close')
-      await popup.getByRole('button', { name: '창 닫기' }).click()
-      await closed
+      await closeSentenceWindow(popup)
     }
   })
 }

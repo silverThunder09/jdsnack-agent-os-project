@@ -58,6 +58,14 @@ describe('보호 API 서비스 계층', () => {
     }
   })
 
+  it('면접 질문 요청의 긴 공고 제목은 서버 상한인 300자로 줄인다', async () => {
+    await previewInterview({ resumeSource: { type: 'TEXT', value: 'resume' }, jobTitle: '가'.repeat(301), jdText: 'jd' })
+    const [, request] = vi.mocked(globalThis.fetch).mock.calls[0]
+    expect(JSON.parse(request?.body as string)).toEqual({
+      resumeSource: { type: 'TEXT', value: 'resume' }, jobTitle: '가'.repeat(300), jdText: 'jd',
+    })
+  })
+
   it('이력서 파일과 분석 옵션을 한 번의 멀티파트 요청으로 보낸다', async () => {
     const file = new File(['resume'], 'resume.pdf', { type: 'application/pdf' })
     await analyzeResume(analysisInput, file)
