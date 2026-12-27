@@ -379,3 +379,9 @@
 - 결정: README에는 짧은 소개·실행·테스트·기술 스택·저장소 구조를 두고, 에이전트 개발 방식은 `docs/agent-workflow.md`로 옮깁니다. `docs/development.md`는 개발 중 찾아보는 세부 정보를 맡습니다.
 - 상태: `accepted` (개발자 결정, 2026-12-26 Issue #675)
 - 상세: [adr-059-readme-run-first](../adr/adr-059-readme-run-first.md)
+
+## ADR-060 루프가 멈추면 WSL 밖의 예약 작업이 알리기
+
+- 결정: Windows 예약 작업이 5분마다 루프의 마지막 기록 시각을 보고, 멈췄으면 Windows 알림과 Discord로 한 번 알립니다. WSL은 자동으로 다시 시작하지 않습니다.
+- 상태: `accepted` (2026-12-27)
+- 상세: [adr-060-loop-stop-watchdog](../adr/adr-060-loop-stop-watchdog.md)

@@ -126,7 +126,7 @@ try {
     # AC-535-01 / TC-535-01: both fresh installs and moves look for WSL pollers.
     $fixtureDrainExitCode = 0
     & $installer -LoopHome $oldHome -CodexPath $codex -NoStart
-    Assert-Events 'node,drain,register'
+    Assert-Events 'node,drain,register,register'
     $oldLauncher = Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw
     # ADR-048/050: the only runner is loop-run.mjs on the Linux Node.js in WSL.
     if ($oldLauncher -notlike "*exec '/home/worker/.local/share/jdsnack-loop/node-v24.19.0/bin/node' '*/repo/scripts/loop-run.mjs' --loop*") {
@@ -138,7 +138,7 @@ try {
 
     $scheduledTask.State = 'Running'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'node,disable,drain,stop,register,start'
+    Assert-Events 'node,disable,drain,stop,register,register,start'
     if ((Get-Content -LiteralPath $oldCopy) -cne 'keep' -or
         (Get-Content -LiteralPath $oldLog) -cne 'old worker log' -or
         (Get-Content -LiteralPath (Join-Path $oldHome 'start-worker.ps1') -Raw) -cne $oldLauncher) {
@@ -147,19 +147,19 @@ try {
 
     $scheduledTask.State = 'Ready'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'node,disable,drain,register,start'
+    Assert-Events 'node,disable,drain,register,register,start'
 
     $scheduledTask.State = 'Running'
     $scheduledTask.StateAfterDrain = 'Disabled'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'node,disable,drain,register,start'
+    Assert-Events 'node,disable,drain,register,register,start'
     $scheduledTask.StateAfterDrain = $null
 
     # The launcher can also exit between the fresh lookup and the stop call.
     $scheduledTask.State = 'Running'
     $scheduledTask.StopErrorId = 'HRESULT 0x8004130B'
     & $installer -LoopHome $newHome -CodexPath $codex
-    Assert-Events 'node,disable,drain,stop,register,start'
+    Assert-Events 'node,disable,drain,stop,register,register,start'
 
     $scheduledTask.StopErrorId = 'HRESULT 0x80070005'
     $failed = $false
@@ -203,7 +203,7 @@ try {
 
     # AC-535-04 / TC-535-04: uninstall still uses the existing stop sequence.
     & $installer -LoopHome $newHome -Uninstall
-    Assert-Events 'stop,unregister,legacy-pkill'
+    Assert-Events 'stop,unregister,unregister,legacy-pkill'
     Write-Host 'Loop worker installer contract tests passed'
 }
 finally {

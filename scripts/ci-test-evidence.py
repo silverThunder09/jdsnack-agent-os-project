@@ -38,9 +38,9 @@ SUITES = {
 }
 SUITES.update({
     name: f'pwsh -NoProfile -File scripts/{name}.ps1' + (
-        ' -Workspace .' if name not in ('install-loop-worker-test', 'review-risk-test') else ''
+        ' -Workspace .' if name not in ('install-loop-worker-test', 'loop-watchdog-test', 'review-risk-test') else ''
     ) for name in (
-        'install-loop-worker-test', 'review-risk-test',
+        'install-loop-worker-test', 'loop-watchdog-test', 'review-risk-test',
         'codex-review-outcome-parser-test', 'loop-review-review-test',
         'loop-review-approve-test',
     )

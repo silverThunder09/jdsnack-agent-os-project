@@ -21,6 +21,7 @@
 - `autonomous_spec_loop.py`: Spec 완료·승격·티켓 디스패치 결정을 결정론적으로 계산합니다. 테스트는 `autonomous_spec_loop_test.py`(Workflow CI suite).
 - `loop-queue.sh`: 작업 고르기 연결부(ADR-050). 개발자 PC의 `loop-run.mjs`가 주기마다·항목이 끝난 직후 불러 현재 상태로 다음 작업을 정해 `loop:queued` 이슈로 표시하고 끝납니다. Codex를 호출하지 않습니다. [루프 워커](../.agent-os/operations/loop-worker.md) 참고. 테스트는 `loop-queue-test.sh`(`test-fixtures/fake-gh/gh`로 GitHub 상태를 흉내 냄).
 - `loop-run.mjs`: 개발자 PC WSL의 Linux Node.js로 도는 루프 실행기(ADR-048). loop-queue로 작업을 고르고, 슬롯마다 따로 `loop:queued` 항목을 가져가 시간 제한 없이 실행하고 진행 상황을 이슈 댓글 하나에 남깁니다. `install-loop-worker.ps1`이 `install-loop-node.sh`로 Node.js를 받은 뒤 작업 스케줄러에 등록합니다. 테스트는 `loop-run-test.sh`.
+- `loop-watchdog.ps1`: 루프가 멈추면 WSL 밖에서 알리는 Windows 예약 작업입니다(ADR-060). `install-loop-worker.ps1`이 함께 등록합니다. 테스트는 `loop-watchdog-test.ps1`.
 - `loop-common.sh`: `loop-queue.sh`와 `loop-feedback.sh`가 공유하는 라벨·표식 함수입니다.
 - `loop-execute.mjs`: Node 워커가 `--decision-file` 또는 `--resume-worktree`로 호출하는 실행기입니다. Codex의 Spec 계획과 구현, 수리, 커밋, 로컬 PR 검사, 최신 main 반영, 게시와 원격 SHA 확인을 한 프로세스에서 처리합니다. 모델 폴백과 작업 사본 복구 계약은 기존과 같습니다. 검사 실패는 21, 차단은 20으로 전달합니다. `--publish`는 같은 게시 검증만 따로 실행합니다. 테스트는 `loop-execute-test.sh`·`loop-execute-publish-test.sh`(둘 다 `loop-run-test.sh`와 문서 하네스가 실행).
 - `codex-app-server-run.mjs`: 실행기가 Codex 턴 하나를 app-server로 돌리는 클라이언트입니다. 앱과 같이 쓰는 서버에 붙고, 안 되면 자기 서버를 띄웁니다(ADR-042, ADR-058). 테스트는 `codex-app-server-run-test.mjs`.

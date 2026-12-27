@@ -71,6 +71,7 @@ grep -Fq -- "GIT_CONFIG_KEY_0: 'http.https://github.com/.extraheader'" "$LOOP_EX
 run_suite bash "$ROOT_DIR/scripts/loop-queue-test.sh"
 run_suite bash "$ROOT_DIR/scripts/loop-run-test.sh"
 run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/install-loop-worker-test.ps1"
+run_suite pwsh -NoProfile -File "$ROOT_DIR/scripts/loop-watchdog-test.ps1"
 run_suite bash "$ROOT_DIR/scripts/loop-feedback-file-test.sh"
 run_suite bash "$ROOT_DIR/scripts/loop-feedback-scan-test.sh"
 
