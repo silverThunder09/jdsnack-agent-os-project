@@ -6,7 +6,7 @@
 
 ## 백엔드 규칙
 
-- 패키지 기본 구조는 `controller`, `service`, `dto`, `exception`, `config`를 따른다.
+- `com.jdsnack` 아래에 `analysis`, `jd`, `match`, `sentence`, `interview`처럼 기능별로 패키지를 둔다. Controller, Service, Repository와 DTO는 각 기능의 경계에 맞춰 배치하고 여러 기능에서 쓰는 코드는 `common`에 둔다. [백엔드 소스](../../backend/src/main/java/com/jdsnack/)
 - Controller는 HTTP 입출력과 검증에 집중한다.
 - Service는 비즈니스 로직과 외부 API 연동을 담당한다.
 - DTO는 경계 데이터 전달용으로 사용한다.

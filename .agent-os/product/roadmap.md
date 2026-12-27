@@ -2,7 +2,7 @@
 
 ## 로드맵 읽기 규칙
 
-기존 Phase 1~2.5는 제품 검증 이력입니다. 관련 구현 스펙은 archive에 보관하며, 현재 구현 루프는 `active_specs`와 실행 큐(`spec-queue.json`)를 기준으로 움직입니다.
+기존 Phase 1~2.5는 제품 검증 이력입니다. 관련 구현 스펙은 archive에 보관하며, 현재 구현 루프는 `active_specs`와 [실행 큐](spec-queue.json)를 기준으로 움직입니다.
 
 ## 제품 검증 이력
 
@@ -16,9 +16,9 @@
 
 ## 서비스 MVP
 
-서비스 MVP는 기능 목록이 아니라 다음의 완전한 사용자 가치 흐름입니다.
+현재 지원 준비 흐름은 Google 로그인 → 이력서·JD 입력 → JD 적합도 확인이며, 필요에 따라 문장 첨삭, 자기소개서 초안, 모의 면접을 이어서 사용합니다. 에이전트 추천함의 공고에서도 분석을 시작할 수 있습니다.
 
-`OAuth 1개 공급자 로그인 → 이력서·JD 입력 → 기존 AI 진단·JD 매칭 → 결과 저장 → 이력 조회·재시도·삭제`
+당시 Service MVP에 포함됐던 분석 결과 저장과 이력 조회·재시도·삭제 기능은 폐기했습니다. 새 분석 결과는 요청에 대한 응답으로만 반환합니다. [ADR-023](../adr/adr-023-no-server-resume-storage.md)
 
 사람인 이미지 OCR, Service MVP, ATS 점수·포맷 진단, 분석 결과 리포트 내보내기, AI 품질 평가와 prompt/model version, AI 호출량·비용 제한, JobKorea JD adapter는 구현·검증을 마치고 archive로 이동했습니다. 현재 구현 대상은 [후보 백로그의 active Feature Spec](spec-backlog.md#현재-active-feature-spec)에서 확인합니다.
 
@@ -32,4 +32,4 @@
 
 ## 실행 규칙
 
-Feature Spec 운영 규칙(한 시점 1개 유지, 필수 문서 구성, 티켓 PR 절차, 큐 승격)은 [doc-lifecycle.md](../standards/doc-lifecycle.md)가 정본입니다.
+활성 Feature Spec은 동시에 최대 두 개 유지합니다. 필수 문서 구성, 티켓 PR 절차와 큐 승격 조건은 문서 생명주기 기준을 따릅니다. [ADR-037](../adr/adr-037-parallel-feature-dispatch.md) · [문서 생명주기](../standards/doc-lifecycle.md)

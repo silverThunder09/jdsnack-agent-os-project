@@ -2,15 +2,15 @@
 
 ## 목적
 
-무인 리뷰·머지 흐름이 사람 판단을 기다리는 순간을 Discord로 한 번 알립니다. 승인·머지·코드 수정은 자동화하지 않습니다.
+무인 루프가 사람 판단을 기다리는 상태에 도달하면 macOS Keychain을 사용하는 환경에서 Discord로 보조 알림을 보냅니다. 워커의 실행이 멈췄을 때 보내는 Slack·Windows 알림은 [루프 워커의 멈춤 알림](loop-worker.md#루프-멈춤-알림)에서 확인합니다. [ADR-060](../adr/adr-060-loop-stop-watchdog.md)
 
 ## 발송 범위
 
-- `loop-feedback.sh detect`가 `needs_human`을 반환할 때(알림 source 이름은 `pr-feedback-detector`)
-- `jdsnack-review-merge-loop`가 `needs-human`으로 중단할 때
-- 워커 폴백 승인을 요청할 때(`--source worker-fallback`, [worker-backends.md](worker-backends.md)의 폴백 전환 조건)
+- [PR 피드백 감지기](../../scripts/loop-feedback.sh)가 `needs_human`을 처리할 때(`--source pr-feedback-detector`)
+- 같은 스크립트가 CI 실패 자동 수리 한도에 도달해 멈출 때(`--source ci-rejection`)
+- [루프 실행기](../../scripts/loop-execute.mjs)가 작업을 `needs-human`으로 종료할 때(`--source autonomous-spec-loop`)
 
-알림에는 발생원, 브랜치, 사유, PR 또는 Issue 링크만 포함합니다. PR 또는 Issue를 아직 특정하지 못한 경우에는 GitHub 알림 링크를 보냅니다. CI 로그, 리뷰 원문, webhook URL, 비밀값은 보내지 않습니다.
+알림에는 발생원, 브랜치, 사유, 링크만 포함합니다. 호출자가 링크를 생략하면 저장소 PR 목록 또는 GitHub 알림 페이지로 연결합니다.
 
 ## Keychain 설정
 
@@ -38,20 +38,6 @@ bash scripts/notify-needs-human.sh \
   --url https://github.com/silverThunder09/jdsnack-agent-os-project/pulls
 ```
 
-Keychain 값이 없거나 Discord 전송이 실패하면 helper는 경고만 남기고 성공으로 종료합니다. 알림 실패가 리뷰·머지 루프를 멈추면 안 됩니다. `--event-key`를 전달하면 macOS Application Support의 상태 파일로 같은 사건의 재발송을 막고, 전송 실패 때는 상태를 기록하지 않아 다음 실행에서 재시도할 수 있습니다.
+[알림 스크립트](../../scripts/notify-needs-human.sh)는 `security` 또는 `curl`이 없는 환경에서 경고만 남기고 종료 코드 0을 반환합니다. Keychain에서 webhook을 읽을 수 없으면 발송 없이 종료하며, Discord 전송 실패 시에는 경고를 남깁니다.
 
-## 외부 리뷰-머지 루프 연결
-
-`jdsnack-review-merge-loop`는 repo 밖 cron/launchd 실행기이므로, `needs-human`으로 상태를 기록하는 분기에 아래 호출을 추가합니다.
-
-```sh
-bash "$JDSNACK_REPO/scripts/notify-needs-human.sh" \
-  --source jdsnack-review-merge-loop \
-  --repository "$repository" \
-  --branch "$branch" \
-  --reason "$blocked_reason" \
-  --event-key "$run_id:$branch:$blocked_reason" \
-  --url "$pr_or_issue_url"
-```
-
-이 호출은 한 사건당 상태를 `needs-human`으로 전환하는 지점에서 한 번만 수행합니다. 재시도 loop 안에 넣지 않습니다.
+`--event-key`와 `shasum`을 사용할 수 있으면 macOS Application Support의 상태 파일로 같은 사건의 재발송을 막습니다. 전송 실패 시 상태 파일을 남기지 않아 다음 실행에서 재시도할 수 있습니다.
