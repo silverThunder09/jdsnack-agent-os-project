@@ -2,20 +2,18 @@
 
 ## 핵심 요약
 
-JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포하는 아키텍처**를 채택합니다.
-목표는 역할 분리, 독립 배포, 운영 확장성을 확보하는 것입니다.
+JDSnack은 운영에서 React SPA를 Vercel에, Spring Boot API를 Railway에 배포합니다. [Vercel rewrite](../../frontend/vercel.json)가 브라우저의 `/api` 요청을 Railway로 전달합니다.
 
 ## 시스템 구성
 
 - 사용자 브라우저에서 React SPA 실행
 - React가 공고, 이력서, 분석 옵션의 세 단계를 거쳐 공고와 이력서를 `/api/analysis`로 한 번에 전송
 - 공고 링크는 `/api/jd/fetch`에서 본문과 제목 기준 섹션별 개수를 반환하고, 이력서 파일은 `/api/analysis/resume-file-check`에서 파일 상태와 읽기 성공 시 글자 수를 반환
-- 프론트 컨테이너가 SPA를 제공
-- 백엔드 컨테이너가 REST API를 제공
+- 로컬·CI 통합 검증은 [`compose.local.yaml`](../../compose.local.yaml)로 프론트와 백엔드 컨테이너를 함께 실행
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
 - Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
 - 새 분석은 요청 중에 JD 적합도만 실행하고, 문장 첨삭은 사용자가 그 화면을 열 때 `/api/analysis/sentence`로 따로 실행한다. 같은 분석의 연속 요청은 일일 한도를 다시 쓰지 않는다. DB에는 계정 식별자와 일일 사용량을 기록한다.
-- 독립 ATS 미리보기는 서버의 결정론적 서비스에서 계산한다.
+- 독립 ATS 미리보기(`/api/ats/preview`)는 서버 규칙으로 키워드와 이력서 구조를 평가한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
 - AI 에이전트(피클 등)는 사용자별 연결 키(`X-Agent-Key`)로 `/api/agent-inbox/postings`에 공고를 보내고, 로그인 사용자는 추천함에서 목록(30건씩 나눠 읽기)·상세·가져오기·여러 건 정리를 합니다. 인입 링크는 저장만 하고 서버가 열지 않는다
@@ -25,15 +23,14 @@ JDSnack은 Spring Boot API와 React 프론트를 **분리 컨테이너로 배포
 ```mermaid
 flowchart LR
   Browser["Browser"] --> Frontend["React frontend\ncomponents → hooks → services"]
-  Frontend -->|"/api + session cookie"| Backend["Spring Boot\nController → Service"]
+  Frontend -->|"/api + session cookie via Vercel rewrite"| Backend["Spring Boot on Railway\nController → Service"]
   Backend --> Auth["Google OAuth / session"]
   Backend -->|"/api/analysis/resume-file-check"| ResumeCheck["Extract and validate resume → status, READY text length"]
   Backend -->|"/api/analysis"| Bundle["Validate input and reserve ANALYSIS quota"]
   Bundle --> Analysis["JD match"]
-  Backend -->|"/api/analysis/sentence"| Sentence["Validate input · reuse ANALYSIS quota for the same analysis"]
-  Sentence --> Analysis
-  Backend --> Preview["Independent preview APIs"]
-  Preview --> Gemini
+  Backend -->|"/api/analysis/sentence"| Sentence["Sentence editing\nReuse ANALYSIS quota for the same analysis"]
+  Sentence -->|"Gemini mode · cache miss"| Gemini
+  Backend -->|"/api/ats/preview"| Preview["ATS preview\nServer-side rule-based scoring"]
   Agent["AI 에이전트 (피클 등)"] -->|"X-Agent-Key: /api/agent-inbox/postings"| AgentInbox["연결 키 검증 → 사용자 추천함 저장"]
   Frontend -->|"/api/agent-inbox · session cookie"| AgentInbox
   AgentInbox -->|"목록 · 가져오기 · 삭제 · 연결 키"| Frontend
@@ -146,9 +143,8 @@ flowchart LR
 
 ## 핵심 불변 조건
 
-- 프론트와 백은 서로 다른 컨테이너로 동작합니다.
-- 외부 공개 엔드포인트는 reverse proxy 또는 ingress 뒤에서 하나의 서비스처럼 노출할 수 있습니다.
-- Gemini 기반 진단·매칭과 사람인 OCR 폴백은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
+- 운영 브라우저는 Vercel과 같은 출처의 `/api` 경로를 사용합니다.
+- JD 적합도, 문장 첨삭, 자기소개서 초안, 모의 면접, JD 이미지 OCR의 Gemini 호출은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
 - 새 분석의 이력서와 결과는 요청에만 사용합니다. 분석 기록의 메뉴와 API를 폐기했으며 기존 기록 테이블과 데이터는 유지합니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
