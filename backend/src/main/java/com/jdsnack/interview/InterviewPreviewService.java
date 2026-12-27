@@ -12,6 +12,8 @@ public class InterviewPreviewService {
 
     private static final int MIN_RESUME_LENGTH = 50;
     private static final int MAX_RESUME_LENGTH = 10_000;
+    private static final int MAX_JD_LENGTH = 10_000;
+    private static final int MAX_JOB_TITLE_LENGTH = 300;
 
     private final DiagnosisMode diagnosisMode;
     private final AiUsageQuotaService quotaService;
@@ -34,14 +36,15 @@ public class InterviewPreviewService {
     }
 
     public InterviewPreviewResponse preview(String userId, InterviewPreviewRequest request) {
-        validateRequest(request);
+        InterviewPreviewRequest validated = validate(request);
         if (diagnosisMode != DiagnosisMode.STUB) {
             quotaService.reserveInterview(userId, "/api/interview/preview");
         }
-        return selectProvider().preview(request);
+        return selectProvider().preview(validated);
     }
 
-    private void validateRequest(InterviewPreviewRequest request) {
+    /** 길이를 확인한 값과 제공자에 보내는 값이 같도록 앞뒤 공백을 뺀 요청을 돌려준다. */
+    private InterviewPreviewRequest validate(InterviewPreviewRequest request) {
         if (request == null || request.resumeSource() == null) {
             throw new ApiException(ErrorCode.EMPTY_RESUME);
         }
@@ -64,6 +67,19 @@ public class InterviewPreviewService {
         if (value.length() > MAX_RESUME_LENGTH) {
             throw new ApiException(ErrorCode.TEXT_TOO_LONG);
         }
+
+        String jobTitle = normalized(request.jobTitle());
+        if (jobTitle != null && jobTitle.length() > MAX_JOB_TITLE_LENGTH) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST);
+        }
+
+        String jdText = normalized(request.jdText());
+        if (jdText != null && jdText.length() > MAX_JD_LENGTH) {
+            throw new ApiException(ErrorCode.JD_TEXT_TOO_LONG);
+        }
+
+        return new InterviewPreviewRequest(
+                new InterviewPreviewRequest.ResumeSource(type, value), jobTitle, jdText, request.analysisContext());
     }
 
     private InterviewPreviewProvider selectProvider() {
