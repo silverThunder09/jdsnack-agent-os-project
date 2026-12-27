@@ -12,7 +12,7 @@
       "title": "Service MVP",
       "priority": 0,
       "status": "completed",
-      "spec_path": ".agent-os/specs/2026-07-18-service-mvp",
+      "spec_path": ".agent-os/archive/specs/2026-07-18-service-mvp",
       "auto_promote": false,
       "start_condition": {"type": "bootstrap"}
     },

@@ -7,7 +7,7 @@
 - `JDSnack`: 개발자 이력서와 JD를 AI로 비교 분석해 개선 피드백과 매칭 인사이트를 제공하는 서비스입니다.
 - `JD`: Job Description의 약자입니다. 채용공고 또는 직무기술서를 뜻합니다.
 - `Resume`: 사용자가 직접 입력하거나 PDF/DOCX로 업로드하는 이력서 원문입니다.
-- `Analysis Input Snapshot`: 분석 요청 시 제출한 이력서 텍스트와 JD 입력을 결과에 연결해 보존한 사본입니다. PDF/DOCX 원본 파일은 텍스트 추출 뒤 보관하지 않으며, 이후 입력 변경은 과거 사본을 바꾸지 않습니다.
+- `Analysis Input Snapshot`: 과거 분석 결과에 연결해 보존하던 이력서 텍스트와 JD 입력의 사본입니다. 새 분석은 입력 스냅샷과 상세 결과를 서버 DB에 기록하지 않습니다. [ADR-023](../adr/adr-023-no-server-resume-storage.md)
 - `JD Match`: 공고 주요업무와 우대사항을 이력서 경험과 항목별로 비교하고, 검증된 원문 인용과 주요업무 조언을 제공하는 기능입니다. 한 줄 판정은 해 본 주요업무의 개수를 요약합니다. 적합도 점수, 강점, 부족한 역량, 개선 제안도 제공합니다.
 - `Gap`: JD가 요구하지만 이력서에서 약하게 드러나는 역량 또는 경험입니다.
 
@@ -16,7 +16,7 @@
 - `JD Fetch`: JD URL에서 HTML을 가져오는 기능입니다.
 - `JD Scraping`: 가져온 HTML에서 실제 채용공고 본문만 추출하는 과정입니다.
 - `sourceSite`: JD URL의 출처 사이트입니다. 예: `saramin`.
-- `fetchMode`: JD 본문 수집 방식입니다. 현재 기본값은 `static-html`입니다.
+- `fetchMode`: JD 본문 수집 방식입니다. HTML에서 본문을 추출하면 `static-html`, 공고 이미지에서 OCR로 추출하면 `image-ocr`입니다.
 - `Fake Success`: `200 OK`가 반환됐지만 `jdText`가 실제 JD 본문이 아니라 개인정보, 푸터, 홍보문, 추천공고 문구인 상태입니다.
 
 ## 런타임 모드
@@ -37,7 +37,7 @@
 - `AC`: Acceptance Criteria의 약자입니다. 수용 기준을 뜻합니다.
 - `TC`: Test Case의 약자입니다. 테스트 시나리오를 뜻합니다.
 - `Traceability`: `REQ -> AC -> TC -> 계약/구현` 연결을 추적하는 문서입니다.
-- `Service MVP`: 로그인부터 분석 결과 재조회·재시도·삭제까지 사용자가 완료할 수 있는 최소한의 서비스 가치 흐름입니다. 상세 범위·티켓 정의는 활성 spec `.agent-os/specs/2026-07-18-service-mvp/`가 정본입니다.
+- `Service MVP`: 로그인, 이력서·JD 분석, 당시의 이력 관리까지 정의했던 초기 서비스 기획입니다. [보관된 Service MVP Spec](../archive/specs/2026-07-18-service-mvp/requirements.md)
 - `Analysis History`: 과거에 분석 입력 사본, JD, 결과와 실패 상태를 저장했던 기능입니다. 메뉴와 API는 폐기되었으며 기존 테이블과 데이터는 보존합니다.
 - `JD Source Adapter`: 사람인·JobKorea·RocketPunch처럼 출처별 JD 수집 차이를 공통 JD 계약으로 변환하는 경계입니다.
 

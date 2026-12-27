@@ -2,17 +2,14 @@
 
 ## 목적
 
-아직 백엔드와 프론트엔드 코드가 완성되지 않았더라도, CI가 무엇을 검증해야 하는지 먼저 문서 계약으로 고정합니다.
-
-현재 CI 목표는 **문서 계약, 1.5차 MVP fixture 흐름, 빌드 가능성**을 자동으로 확인하는 것입니다.
+CI는 문서 계약, 백엔드·프론트엔드 테스트와 빌드, fixture 모드의 통합 분석 흐름을 자동으로 확인합니다.
 
 ## 현재 단계
 
-- 상태: 문서 하네스 CI v1
 - PR CI Router에서 문서 계약, 백엔드 테스트와 `bootJar` 빌드, 프론트엔드 린트·테스트·빌드, 컨테이너 health 및 Compose smoke를 검증합니다.
 - `docs-harness.yml`, `backend-ci.yml`, `frontend-ci.yml`은 각각 `workflow_dispatch`로 동일 검사를 수동 실행할 수 있습니다. `container.yml`도 수동 실행으로 컨테이너 health와 Compose smoke를 검증할 수 있습니다.
 - compose 기반 통합 검증은 `fixture` 모드 기준으로 텍스트/PDF/DOCX 흐름을 확인합니다.
-- PR은 `.github/workflows/pr-ci-router.yml`이 변경 경로를 분류하고 필요한 Backend/Frontend/Container/Docs/Workflow job만 조건부 실행합니다. `backend/` 또는 `frontend/` 코드 변경은 테스트·빌드와 함께 Container/Compose smoke도 선택해야 합니다. 기존 main 검사 경로 전체를 Router가 포함하며, main push에서는 기존 게시 대상 경로에 한해 GHCR 게시와 게시 이미지 pull 검증을 실행합니다.
+- PR은 [PR CI Router](../../.github/workflows/pr-ci-router.yml)가 변경 경로를 분류하고 필요한 Backend/Frontend/Container/Docs/Workflow job을 조건부 실행합니다. `backend/` 또는 `frontend/` 코드 변경은 테스트·빌드와 함께 Container/Compose smoke도 선택해야 합니다. 대상 경로의 `main` push에서는 [Container Flow](../../.github/workflows/container.yml)가 GHCR 게시와 게시 이미지 pull 검증을 실행합니다.
 - main의 strict 보호 및 기존 네 required check(`Validate Agent OS docs`, `Test and build backend`, `Build backend container`, `Test and build frontend`)와 `PR CI Gate`를 유지합니다. [보호 설정 확인](branch-protection-provisioning.md) 및 [컨테이너 흐름](container-workflow.md)을 따릅니다.
 - 모든 PR은 단일 `detect` job(`Validate PR contract`)에서 경로 감지와 Conventional Commits 제목·커밋 summary, PR 본문 필수 섹션, 기능/CI·운영 범위를 검증합니다. Router는 유효한 경로 출력과 계약 검사 성공 후 선택 CI를 병렬 실행합니다. `PR CI Gate`는 통합 job 및 선택 CI 성공과 미선택 CI의 `skipped` 결과를 요구하고 누락·실패·취소를 차단합니다.
 
@@ -39,7 +36,7 @@ PR Router는 통합 job에서 경로 선택(`ci-evidence-detect-{attempt}`) JSON
 - 모든 `REQ`, `AC`, `TC`가 `traceability.md`에 빠짐없이 연결
 - 각 traceability 행에 계약/설계 문서 경로 포함
 - `standards/index.yml`의 경로가 실제 파일과 일치
-- 1차 MVP 문서에 구버전 인증 키 입력 흐름이 남아 있지 않음
+- 폐기된 브라우저 API 키 입력 흐름이 문서에 남아 있지 않음
 
 현재 워크플로우:
 
@@ -55,17 +52,13 @@ PR Router는 통합 job에서 경로 선택(`ci-evidence-detect-{attempt}`) JSON
 
 ### 2. 백엔드 CI
 
-도입 시점:
-
-- `backend/`에 Spring Boot 프로젝트가 생성된 뒤
-
 검증 대상:
 
 - 컴파일
 - 단위 테스트
 - `GET /api/health`
 - `POST /api/analysis` 입력 검증
-- `fixture` 모드 정상 입력 시 JD 적합도·문장 첨삭 결과
+- `fixture` 모드에서 `POST /api/analysis`의 JD 적합도 응답과 `POST /api/analysis/sentence`의 문장 첨삭 응답
 - 정확히 50자와 정확히 10,000자 경계값 검증
 - `resumeText` 누락, `null`, 공백 문자만 있는 입력 검증
 - `POST /api/analysis/resume-file-check` 업로드 상태와 파일 검증 오류
@@ -102,20 +95,15 @@ npm run build
 
 ### 4. 통합 스모크 테스트
 
-도입 시점:
-
-- 백엔드와 프론트엔드가 연결된 뒤
-- 현재는 1.5차 MVP fixture 기준 시나리오를 적용한다.
-
-검증 대상:
+Compose의 `fixture` 모드에서 검증합니다.
 
 - 프론트 루트 페이지 응답
 - 프론트 프록시 경유 `/api/health` 응답에 `status=UP`, `service=JDSnack`, `version=1.0.0` 포함
 - 비로그인 세션 조회, 보호 API의 401 `AUTHENTICATION_REQUIRED`, 테스트 로그인 후 인증 세션 조회
 - 로그인 세션에서 제거된 개별 진단·매칭·문장 첨삭 POST 경로의 404 `NOT_FOUND`
-- `POST /api/analysis`에서 50자 미만 이력서 입력 시 `TEXT_TOO_SHORT`, 정상 입력 시 JD 적합도·문장 첨삭 결과 반환과 `atsScore` 미포함 확인
-- 기존 분석 이력 쓰기 요청의 410 `ANALYSIS_HISTORY_WRITE_DISABLED`
-- `POST /api/analysis/resume-file-check`에서 PDF·DOCX 파일 확인 성공 시 `READY`와 추출 글자 수 반환. 진단 fixture에 없는 DOCX도 추출에 성공하면 같은 상태를 반환합니다.
+- `POST /api/analysis`에서 50자 미만 이력서 입력 시 `TEXT_TOO_SHORT`, 정상 입력 시 JD 적합도 결과를 확인합니다. 분석 응답에 `sentence`와 `atsScore`가 없는지, `POST /api/analysis/sentence`가 별도로 `edits`를 반환하는지 확인합니다.
+- 인증 세션의 폐기된 분석 이력 조회·삭제·쓰기 요청은 404 `NOT_FOUND`를 반환합니다.
+- `POST /api/analysis/resume-file-check`에서 PDF·DOCX 파일 확인 성공 시 `READY`와 추출 글자 수를 반환합니다. 분석 fixture에 없는 DOCX도 추출에 성공하면 같은 상태를 반환합니다.
 - 파일 확인에서 TXT는 `UNSUPPORTED_FILE_TYPE`, 깨진 PDF는 `FILE_TEXT_EXTRACTION_FAILED` 반환
 
 현재 실행 기준:

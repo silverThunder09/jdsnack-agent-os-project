@@ -7,25 +7,22 @@
 ## 우선순위
 
 1. 사용자 영향 확인
-2. 헬스체크 확인
-3. 최근 변경 문서와 활성 spec 확인
-4. 로그 및 API 응답 상태 확인
+2. Vercel 프론트와 프론트 경유 `GET /api/health` 확인
+3. GitHub 커밋의 `Vercel`·`JDSNACK` 상태와 최근 변경 확인
+4. 플랫폼 로그와 API 응답 상태 확인
 5. 임시 완화책 적용
 
 ## 대표 장애 유형
 
 ### 외부 AI 연동 실패
 
-- 1차 MVP에는 외부 AI 연동이 없으므로 이 항목은 2차 MVP부터 적용합니다.
-- 2차 MVP에서 외부 AI 상태, 응답 지연, 재시도 정책을 확인합니다.
-- 사용자에게 재시도 가능한 메시지를 제공합니다.
+- Railway 백엔드의 `GEMINI_API_KEY` 설정 여부, Gemini 외부 장애, 할당량과 요청 시간 초과를 확인합니다. 실제 키나 이력서·JD 원문은 장애 기록에 남기지 않습니다.
+- 영향받는 기능과 API의 상태 코드·오류 응답을 확인하고 화면에서 복구 가능한 안내가 표시되는지 확인합니다. [분석 API 계약](../../docs/architecture/analysis-api-spec.md)
 
 ### 배포 후 화면 미노출
 
-- 프론트 컨테이너 기동 여부 확인
-- reverse proxy 또는 ingress 라우팅 확인
-- SPA 대체 라우팅 설정 확인
-- 브라우저 콘솔과 네트워크 확인
+- Vercel 배포 상태와 브라우저 콘솔·네트워크를 확인합니다. 루트는 열리지만 하위 경로나 `/api`가 실패하면 SPA 대체 경로와 API rewrite를 확인합니다. [Vercel rewrite](../../frontend/vercel.json)
+- 프론트 경유 `/api/health`와 Railway 백엔드의 `/api/health` 응답을 비교합니다. 백엔드가 기동하지 않으면 Railway 배포 로그에서 환경변수 누락, PostgreSQL 연결 오류, Flyway 마이그레이션 실패 여부를 확인합니다. [배포 런북](deploy-runbook.md)
 
 ### 계약 불일치
 
