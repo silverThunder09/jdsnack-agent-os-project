@@ -2,22 +2,16 @@
 
 ## 핵심 요약
 
-프론트엔드는 “화면을 그리는 컴포넌트”와 “상태를 다루는 훅”, “네트워크를 다루는 서비스”를 분리합니다.  
-쉽게 말하면, 버튼과 카드가 직접 통신하지 않고 전담 창구를 통해 서버와 대화하게 만드는 구조입니다.
+React SPA의 [`App.tsx`](../../frontend/src/App.tsx)는 인증 경계와 기능별 화면을 조합합니다. 컴포넌트는 화면을 그리고, 훅은 상태 전환을 관리하며, 서비스는 백엔드 API를 호출합니다.
 
-## 레이어
+## 소스 구조
 
-- `components`
-  - 입력창, 결과 카드, 점수 게이지, 로딩 UI
-- `hooks`
-  - 진단 요청 상태 관리
-  - 로딩, 성공, 실패 상태 전환
-- `services`
-  - 백엔드 API 통신 전담
-- `types`
-  - 백엔드 계약과 맞춘 타입 정의
-- `styles`
-  - 디자인 토큰과 글로벌 스타일
+- [`components/`](../../frontend/src/components/)에는 `AppShell`, `AuthGate`, `StatusMessage` 등 공통 UI를 둡니다.
+- [`features/admin/`](../../frontend/src/features/admin/)은 관리자 AI 사용량 화면을, [`features/agent-inbox/`](../../frontend/src/features/agent-inbox/)는 공고 추천함과 연결 키 화면을 담당합니다.
+- [`features/analysis/`](../../frontend/src/features/analysis/)에는 `AnalysisInputView`, `AnalysisProgress`, `AnalysisResultView`와 문장 첨삭·모의 면접 작업 화면이 있습니다.
+- [`hooks/`](../../frontend/src/hooks/)의 `useAnalysisProgress`는 분석 진행 상태를, `useJdFetch`와 `useResumeFileCheck`는 공고 수집과 이력서 파일 확인 요청 상태를 관리합니다.
+- [`services/`](../../frontend/src/services/)는 백엔드 API를 호출하고, [`types/`](../../frontend/src/types/)는 API 계약에 맞춰 타입을 정의합니다.
+- 전역 스타일은 [`index.css`](../../frontend/src/index.css), 앱 스타일은 [`App.css`](../../frontend/src/App.css)에 둡니다. 기능별 스타일은 해당 컴포넌트와 같은 디렉터리에 둡니다.
 
 ## 하네스 규칙
 
@@ -34,6 +28,6 @@
 
 ## 관련 문서
 
-- UI 계약: [분석 결과 리포트 내보내기 UI spec](../../.agent-os/archive/specs/2026-07-21-analysis-report-export/ui-spec.md)
+- UI 계약: [분석 UI 계약](analysis-ui-spec.md)
 - 기능 요구사항: [분석 결과 리포트 내보내기 requirements](../../.agent-os/archive/specs/2026-07-21-analysis-report-export/requirements.md)
 - 모듈 진입점: [frontend README](../../frontend/README.md)

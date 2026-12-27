@@ -8,8 +8,10 @@ React/Vite SPA가 공개 홈, 인증 게이트, 이력서·JD 분석 흐름과 �
 
 - `src/App.tsx`: 분석 입력·결과·모의면접 화면 조합
 - `src/components/AuthGate.tsx`: 비로그인 UI와 보호 기능 경계
-- `src/hooks/useDiagnose.ts`: 파일 진단 요청 상태
-- `src/hooks/useMatchPreview.ts`: JD 수집·매칭 요청 상태
+- `src/features/analysis/AnalysisInputView.tsx`와 `src/features/analysis/AnalysisResultView.tsx`: 분석 입력과 결과 화면
+- `src/hooks/useAnalysisProgress.ts`: 분석 작업별 진행·성공·실패 상태
+- `src/hooks/useJdFetch.ts`: 공고 URL 검증과 수집 요청 상태
+- `src/hooks/useResumeFileCheck.ts`: 업로드한 이력서 파일 확인 요청 상태
 - `src/services/api.ts`: 백엔드 API 호출 전담
 
 ## Patterns
@@ -27,7 +29,7 @@ React/Vite SPA가 공개 홈, 인증 게이트, 이력서·JD 분석 흐름과 �
 ## Dependencies
 
 - 백엔드 API: [`src/services/api.ts`](src/services/api.ts)
-- UI 계약: [`../.agent-os/archive/specs/2026-07-21-analysis-report-export/ui-spec.md`](../.agent-os/archive/specs/2026-07-21-analysis-report-export/ui-spec.md)
+- UI 계약: [분석 UI 계약](../docs/architecture/analysis-ui-spec.md)
 - 기능 요구사항: [`../.agent-os/archive/specs/2026-07-21-analysis-report-export/requirements.md`](../.agent-os/archive/specs/2026-07-21-analysis-report-export/requirements.md)
 - 아키텍처: [`../docs/architecture/frontend-architecture.md`](../docs/architecture/frontend-architecture.md)
 - 백엔드 저장소·Flyway migration 세부 구현은 프론트가 직접 의존하지 않고 `/api` 계약과 `services` 계층으로만 연결합니다.
