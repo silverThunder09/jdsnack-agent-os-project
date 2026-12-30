@@ -8,6 +8,7 @@ React SPA의 [`App.tsx`](../../frontend/src/App.tsx)는 인증 경계와 기능�
 
 - [`components/`](../../frontend/src/components/)에는 `AppShell`, `AuthGate`, `StatusMessage` 등 공통 UI를 둡니다.
 - [`features/admin/`](../../frontend/src/features/admin/)은 관리자 AI 사용량 화면을, [`features/agent-inbox/`](../../frontend/src/features/agent-inbox/)는 공고 추천함과 연결 키 화면을 담당합니다.
+- [`features/legal/`](../../frontend/src/features/legal/)은 로그인 없이 `/terms`와 `/privacy` 주소로 열리는 이용약관과 개인정보 처리방침을 담당합니다.
 - [`features/analysis/`](../../frontend/src/features/analysis/)에는 `AnalysisInputView`, `AnalysisProgress`, `AnalysisResultView`와 문장 고치기(`SentenceFix`), 이력서 비교(`ResumeCompareView`), 면접 예상 질문·모의 면접 화면이 있습니다.
 - [`hooks/`](../../frontend/src/hooks/)의 `useAnalysisProgress`는 분석 진행 상태를, `useJdFetch`와 `useResumeFileCheck`는 공고 수집과 이력서 파일 확인 요청 상태를 관리합니다.
 - [`services/`](../../frontend/src/services/)는 백엔드 API를 호출하고, [`types/`](../../frontend/src/types/)는 API 계약에 맞춰 타입을 정의합니다.

@@ -23,6 +23,11 @@ const navigation: { view: AppView; label: string }[] = [
   { view: 'inbox', label: '추천받은 공고' },
 ]
 
+// 보고 있던 분석은 화면 메모리에만 있으므로 문서는 새 탭으로 연다.
+const legalLinks = [['/terms', '이용약관'], ['/privacy', '개인정보 처리방침']].map(([path, label]) => (
+  <a key={path} href={path} target="_blank" rel="noreferrer">{label}</a>
+))
+
 /** 결과에서 이어지는 화면은 상단 메뉴에서 `분석 결과`로 표시한다. */
 function menuView(view: AppView | undefined): AppView | undefined {
   return view === 'resume' || view === 'cover' || view === 'questions' ? 'result' : view
@@ -71,9 +76,9 @@ export function AppShell({
       closeMenu()
     }
     if (event.key !== 'Tab' || !phone || !isMenuOpen) return
-    const buttons = menuPanel.current?.querySelectorAll('button')
-    const first = buttons?.[0]
-    const last = buttons?.[buttons.length - 1]
+    const controls = menuPanel.current?.querySelectorAll<HTMLElement>('button, a')
+    const first = controls?.[0]
+    const last = controls?.[controls.length - 1]
     if (event.shiftKey && document.activeElement === first) {
       event.preventDefault()
       last?.focus()
@@ -155,13 +160,17 @@ export function AppShell({
                 <p className="account-page__label">관리자에게만 보여요</p>
                 <ul className="account-menu__list">{adminItem}</ul>
               </>}
-              <button type="button" className="account-page__logout" onClick={onLogout}>로그아웃</button>
+              <div className="account-page__footer">
+                {legalLinks}
+                <button type="button" onClick={onLogout}>로그아웃</button>
+              </div>
             </div>
           ) : (
             <div ref={menuPanel} id={`${id}-menu`} className="account-menu" role="group" aria-label="내 계정 메뉴">
               {accountSummary}
               <ul className="account-menu__list">
                 {adminItem}
+                {legalLinks.map((link) => <li key={link.key}>{link}</li>)}
                 <li><button type="button" onClick={onLogout}><span>로그아웃</span></button></li>
               </ul>
             </div>

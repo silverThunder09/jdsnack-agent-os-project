@@ -49,7 +49,9 @@ describe('AuthGate', () => {
 
     expect(await screen.findByRole('button', { name: 'Google 계정으로 로그인' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('이력서를 공고에 맞춰 고치는 일, 혼자 하지 마세요')
-    expect(screen.getByText(/서비스 이용약관과 개인정보 처리방침/)).toBeInTheDocument()
+    expect(screen.getByText(/로그인하면 서비스/)).toHaveTextContent('로그인하면 서비스 이용약관과 개인정보 처리방침에 동의하게 돼요')
+    expect(screen.getByRole('link', { name: '이용약관' })).toHaveAttribute('href', '/terms')
+    expect(screen.getByRole('link', { name: '개인정보 처리방침' })).toHaveAttribute('href', '/privacy')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('보호 화면')).not.toBeInTheDocument()
   })

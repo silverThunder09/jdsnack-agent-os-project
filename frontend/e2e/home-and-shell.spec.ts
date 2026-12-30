@@ -138,6 +138,7 @@ for (const role of ['USER', 'ADMIN'] as const) {
     await account.press('Enter')
     const menu = page.getByRole('group', { name: '내 계정 메뉴' })
     await expect(menu.getByRole('button', { name: /AI 사용량/ })).toHaveCount(role === 'ADMIN' ? 1 : 0)
+    await expect(menu.getByRole('link')).toHaveText(['이용약관', '개인정보 처리방침'])
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(account).toBeFocused()
@@ -209,3 +210,25 @@ test('TC-01·02 공통 포인트 색이 버튼, 입력과 포커스에 반영되
   await result.click()
   await expect(main.getByRole('heading', { name: '공고와 경험을 비교한 결과입니다.' })).toBeVisible()
 })
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
+  test(`#700 첫 화면에서 약관과 처리방침을 읽는다 (${viewport.width}px)`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await mockSession(page)
+    await page.goto('/')
+    const main = page.getByRole('main')
+    await main.getByRole('link', { name: '이용약관' }).click()
+    await expect(page).toHaveURL(/\/terms$/)
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('이용약관')
+    await main.getByRole('navigation', { name: '다른 문서' }).getByRole('link', { name: '개인정보 처리방침' }).click()
+    await expect(page).toHaveURL(/\/privacy$/)
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('개인정보 처리방침')
+    expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    await expectViewportFit(page)
+    for (const text of [main.locator('dt').first(), main.getByRole('link').last()]) {
+      expect(await textContrast(text)).toBeGreaterThanOrEqual(4.5)
+    }
+    await main.getByRole('link', { name: 'JDSnack 첫 화면' }).click()
+    await expect(page.getByRole('heading', { name: homeTitle })).toBeVisible()
+  })
+}
