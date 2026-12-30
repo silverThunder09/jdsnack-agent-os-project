@@ -6,6 +6,9 @@ export type AuthGateContextValue = {
   status: ReturnType<typeof useAuth>['status']
   user: AuthUser | null
   dailyAnalysisLimit?: number
+  remainingAnalysisCount?: number
+  /** 분석 횟수를 쓰는 요청이 끝난 뒤 남은 횟수를 다시 받는다. */
+  refreshRemaining: () => Promise<void>
   startLogin: () => void
   logout: () => Promise<void>
 }

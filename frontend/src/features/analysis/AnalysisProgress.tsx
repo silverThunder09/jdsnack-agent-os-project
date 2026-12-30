@@ -5,6 +5,7 @@ import type { AnalysisProgressState } from './analysisProgressState'
 export interface AnalysisRunInfo {
   dutyCount?: number
   resumeLength?: number
+  resumePages?: number
   includeInterview?: boolean
 }
 
@@ -15,7 +16,8 @@ const stepStateLabels: Record<StepState, string> = { done: '완료', now: '진�
 function RunningSteps({ info }: { info: AnalysisRunInfo }) {
   const steps: { label: string; state: StepState; note?: string }[] = [
     { label: '공고 읽기', state: 'done', note: info.dutyCount ? `주요업무 ${info.dutyCount}개` : undefined },
-    { label: '이력서 읽기', state: 'done', note: info.resumeLength ? `${info.resumeLength.toLocaleString('ko-KR')}자` : undefined },
+    { label: '이력서 읽기', state: 'done', note: info.resumePages ? `${info.resumePages}쪽`
+      : info.resumeLength ? `${info.resumeLength.toLocaleString('ko-KR')}자` : undefined },
     { label: '주요업무마다 근거 찾기', state: 'now' },
     ...(info.includeInterview ? [{ label: '면접 예상 질문 만들기', state: 'wait' as const }] : []),
   ]

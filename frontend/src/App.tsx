@@ -76,7 +76,7 @@ function getInterviewContext(match: AnalysisResult['match'] | undefined): Interv
 }
 
 function AuthenticatedApp() {
-  const { user, dailyAnalysisLimit, logout } = useAuthGate()
+  const { user, dailyAnalysisLimit, remainingAnalysisCount, refreshRemaining, logout } = useAuthGate()
   const [currentView, setCurrentView] = useState<AppView>(initialView)
   const [inputStep, setInputStep] = useState<AnalysisInputStep>(1)
   const [jdTab, setJdTab] = useState<JdTab>('link')
@@ -139,6 +139,7 @@ function AuthenticatedApp() {
   const isCheckingResumeFile = resumeInputTab === 'file' && fileCheck.status === 'checking'
   const isResumeFileReady = fileCheck.status === 'ready'
   const resumeFileTextLength = fileCheck.status === 'ready' ? fileCheck.textLength : undefined
+  const resumeFilePages = fileCheck.status === 'ready' ? fileCheck.pageCount : undefined
   if (resumeInputTab === 'file' && fileCheck.message) readiness.resume = fileCheck.message
 
   useEffect(() => {
@@ -248,6 +249,7 @@ function AuthenticatedApp() {
     setAnalysisRunInfo({
       dutyCount: jdFetchState.result?.sectionCounts?.responsibilities,
       resumeLength: resumeInputTab === 'file' ? resumeFileTextLength : resumeText.trim().length,
+      resumePages: resumeInputTab === 'file' ? resumeFilePages : undefined,
       includeInterview,
     })
     setAnalysisJdText(trimmedJd)
@@ -293,6 +295,7 @@ function AuthenticatedApp() {
       }
     } finally {
       analysisRunStarted.current = false
+      void refreshRemaining()
     }
   }
 
@@ -364,6 +367,8 @@ function AuthenticatedApp() {
       throw new Error(message)
     })
     sentenceLoad.current = request
+    // 분석 뒤 30분이 지난 요청은 분석 횟수를 쓴다.
+    void request.catch(() => {}).then(refreshRemaining)
     return request
   }
 
@@ -414,7 +419,7 @@ function AuthenticatedApp() {
 
   return (
     <AppShell
-      account={{ name: user?.displayName, dailyAnalysisLimit }}
+      account={{ name: user?.displayName, dailyAnalysisLimit, remainingAnalysisCount }}
       currentView={currentView}
       lockedViews={lockedViews}
       showAdminMenu={user?.role === 'ADMIN'}
@@ -425,6 +430,7 @@ function AuthenticatedApp() {
         <AnalysisInputView {...{
           jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText,
           setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength,
+          resumeFilePages, remainingAnalysisCount,
           isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange,
           handleJdLinkNext, handleFileInput, handleDrop, handleStartAnalysis, inputStep, handleSelectStep, includeInterview,
           setIncludeInterview,
@@ -434,6 +440,7 @@ function AuthenticatedApp() {
         <AnalysisResultView
           {...{ previewResult, resultRef, analysisProgress }}
           runInfo={analysisRunInfo}
+          remainingAnalysisCount={remainingAnalysisCount}
           jobTitle={analysisJobTitle || '직접 붙여넣은 공고'}
           hasResume={hasResumeSource}
           fixing={{
@@ -469,7 +476,8 @@ function AuthenticatedApp() {
       )}
       {/* 초안과 입력은 다른 화면을 보고 돌아와도 남아 있도록 숨겨만 둔다. 새 분석을 시작하면 비운다. */}
       {resultResumeText && <div className="kept-view" hidden={currentView !== 'cover'} key={analysisProgress.runId}>
-        <CoverLetterSection resumeText={resultResumeText} onBack={() => navigate('result')} />
+        <CoverLetterSection resumeText={resultResumeText} onBack={() => navigate('result')}
+          onRequestEnd={() => void refreshRemaining()} />
       </div>}
       {currentView === 'questions' && (
         <InterviewQuestionsView result={orderedInterview} duties={interviewDuties} onBack={() => navigate('result')}

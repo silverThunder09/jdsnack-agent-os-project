@@ -100,9 +100,21 @@ export function useAuth() {
     }
   }
 
+  /** 남은 횟수만 다시 받는다. 받지 못하면 틀린 값 대신 비워 두고, 보고 있던 화면은 그대로 둔다. */
+  const refreshRemaining = async () => {
+    // 처음부터 남은 횟수를 주지 않은 서버에는 다시 묻지 않는다.
+    if (!state.session || !('remainingAnalysisCount' in state.session)) return
+    const remainingAnalysisCount = await fetchAuthSession()
+      .then((session) => session.remainingAnalysisCount, () => undefined)
+    setState((current) => (current.session?.authenticated
+      ? { ...current, session: { ...current.session, remainingAnalysisCount } }
+      : current))
+  }
+
   return {
     ...state,
     startGoogleLogin,
     logout,
+    refreshRemaining,
   }
 }

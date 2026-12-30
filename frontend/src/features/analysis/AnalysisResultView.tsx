@@ -41,6 +41,7 @@ interface AnalysisResultViewProps {
   previewResult: ResultState
   analysisProgress: AnalysisProgressState
   runInfo: AnalysisRunInfo
+  remainingAnalysisCount?: number
   jobTitle: string
   resultRef: RefObject<HTMLElement | null>
   hasResume: boolean
@@ -56,7 +57,7 @@ interface AnalysisResultViewProps {
 }
 
 export function AnalysisResultView({
-  previewResult, analysisProgress, runInfo, jobTitle, resultRef, hasResume, fixing, questions,
+  previewResult, analysisProgress, runInfo, remainingAnalysisCount, jobTitle, resultRef, hasResume, fixing, questions,
   onOpenQuestions, onOpenCoverLetter, onOpenResume, onExport, onPrint, onNewAnalysis, onGoHome,
 }: AnalysisResultViewProps) {
   const phone = usePhone()
@@ -164,7 +165,7 @@ export function AnalysisResultView({
     { label: '이력서', note: '지금 이력서와 고친 이력서를 봐요', show: hasResume, onClick: onOpenResume },
     { label: '내보내기', show: canExport, onClick: onExport },
     { label: '인쇄', show: canExport, onClick: onPrint },
-    { label: '다른 공고로 새 분석', show: true, onClick: onNewAnalysis },
+    { label: '다른 공고로 새 분석', note: remainingAnalysisCount === undefined ? undefined : `오늘 ${remainingAnalysisCount}번 남음`, show: true, onClick: onNewAnalysis },
   ].filter(({ show }) => show)
   const heading = match && items
     ? resultHeading(activeTab, items[activeTab], match)

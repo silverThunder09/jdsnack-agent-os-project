@@ -29,7 +29,12 @@ function rowError(row: QuestionRow): string | null {
   return null
 }
 
-export function CoverLetterSection({ resumeText, onBack }: { resumeText: string; onBack: () => void }) {
+export function CoverLetterSection({ resumeText, onBack, onRequestEnd }: {
+  resumeText: string
+  onBack: () => void
+  /** 초안 요청이 성공이든 실패든 끝났을 때. 초안도 분석 횟수를 쓴다. */
+  onRequestEnd?: () => void
+}) {
   const nextId = useRef(2)
   const [rows, setRows] = useState<QuestionRow[]>([{ id: 1, text: '', maxLength: DEFAULT_MAX_LENGTH }])
   const [formError, setFormError] = useState('')
@@ -68,6 +73,7 @@ export function CoverLetterSection({ resumeText, onBack }: { resumeText: string;
       resumeText,
       questions: rows.map((row) => ({ text: row.text.trim(), maxLength: Number(row.maxLength) })),
     })
+    onRequestEnd?.()
   }
 
   const answer = answers?.[answerIndex]

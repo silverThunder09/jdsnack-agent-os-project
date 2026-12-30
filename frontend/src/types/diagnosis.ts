@@ -182,7 +182,7 @@ export interface JdFetchResult {
 }
 
 export type ResumeFileCheckResult =
-  | { status: 'READY'; textLength?: number }
+  | { status: 'READY'; textLength?: number; pageCount?: number }
   | { status: 'LOW_EXTRACTABLE_TEXT' }
 
 export type JdInputType = 'TEXT' | 'SARAMIN_URL' | 'JOBKOREA_URL' | 'WANTED_URL'

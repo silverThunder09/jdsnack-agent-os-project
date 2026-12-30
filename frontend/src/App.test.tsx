@@ -14,12 +14,13 @@ function mockJsonResponse(payload: unknown) {
   return { ok: true, json: async () => payload } as Response
 }
 
-function authSessionPayload() {
+function authSessionPayload(quota: { dailyAnalysisLimit?: number; remainingAnalysisCount?: number } = {}) {
   return mockJsonResponse({
     success: true,
     data: {
       authenticated: true,
       user: { id: 'user-1', email: 'user@example.com', displayName: '테스트 사용자' },
+      ...quota,
     },
   })
 }
@@ -39,8 +40,8 @@ function makeResumeFile() {
   return new File([resumeSourceText], 'resume.pdf', { type: 'application/pdf' })
 }
 
-function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY', textLength?: number) {
-  return mockJsonResponse({ success: true, data: { status, textLength } })
+function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY', textLength?: number, pageCount?: number) {
+  return mockJsonResponse({ success: true, data: { status, textLength, pageCount } })
 }
 
 function matchResult() {
@@ -510,6 +511,47 @@ describe('새로운 분석 시작 페이지', () => {
     expect(requirements.getByText('Kubernetes')).toBeVisible()
     expect(requirements.queryByText('서비스 운영 지표 개선')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '분석 진행 상태' })).not.toBeInTheDocument()
+  })
+
+  it('#702 남은 횟수와 쪽수를 표시하고, 분석과 문장 첨삭이 끝날 때마다 횟수를 다시 받는다', async () => {
+    const user = userEvent.setup()
+    const quota = (remainingAnalysisCount: number) => authSessionPayload({ dailyAnalysisLimit: 5, remainingAnalysisCount })
+    vi.mocked(globalThis.fetch).mockReset()
+      .mockResolvedValueOnce(quota(4))
+      .mockResolvedValueOnce(fileCheckPayload('READY', 3214, 2))
+      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(quota(3))
+    await renderAuthenticatedApp()
+    expect(screen.getByText('오늘 4번 남음')).toBeVisible()
+    await fillJdAndResume(user)
+    expect(await screen.findByText('2쪽, 3,214자 읽음')).toBeVisible()
+    expect(screen.getByText('30초쯤 걸리고, 오늘 남은 4번 중 1번을 써요')).toBeVisible()
+
+    await startAnalysis(user)
+    expect(await screen.findByRole('heading', resultHeading)).toBeVisible()
+    expect(await screen.findByText('오늘 3번 남음')).toBeVisible()
+
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(sentencePayload()).mockResolvedValueOnce(quota(2))
+    await user.click(screen.getByRole('button', { name: '문장 고치기' }))
+    expect(await screen.findByText('오늘 2번 남음')).toBeVisible()
+    expect(screen.getByRole('region', { name: '문장 고치기' })).toBeVisible()
+  })
+
+  it('#702 분석 뒤 남은 횟수를 받지 못하면 틀린 값 대신 비우고 결과는 그대로 둔다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockReset()
+      .mockResolvedValueOnce(authSessionPayload({ dailyAnalysisLimit: 5, remainingAnalysisCount: 0 }))
+      .mockResolvedValueOnce(fileCheckPayload('READY', 3214))
+      .mockResolvedValueOnce(analysisPayload())
+      .mockRejectedValueOnce(new TypeError('network'))
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    expect(await screen.findByText('3,214자 읽음')).toBeVisible()
+    expect(screen.getByText('오늘 분석을 모두 썼어요. 한국 시간 자정이 지나면 다시 할 수 있어요')).toBeVisible()
+    await startAnalysis(user)
+    expect(await screen.findByRole('heading', resultHeading)).toBeVisible()
+    await waitFor(() => expect(screen.queryByText(/번 남음/)).not.toBeInTheDocument())
+    expect(screen.getByRole('heading', resultHeading)).toBeVisible()
   })
 
   it.each([5, 8])('AC-01 TC-02 분석 한도 %i회 초과 시 결과 없이 남은 횟수와 서울 초기화 시각을 표시한다', async (limit) => {
