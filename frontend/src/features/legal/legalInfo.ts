@@ -20,6 +20,6 @@ export const legalInfo: LegalInfo = {
   operatorName: 'JDSnack 운영팀',
   contactEmail: 'jeg9017@gmail.com',
   effectiveDate: null,
-  serverCountry: null,
+  serverCountry: '미국',
   databaseCountry: '미국',
 }
