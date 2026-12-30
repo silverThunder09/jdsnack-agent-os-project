@@ -21,5 +21,5 @@ export const legalInfo: LegalInfo = {
   contactEmail: 'jeg9017@gmail.com',
   effectiveDate: null,
   serverCountry: null,
-  databaseCountry: null,
+  databaseCountry: '미국',
 }
