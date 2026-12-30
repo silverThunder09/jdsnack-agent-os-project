@@ -1,17 +1,22 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { stubPhoneWidth } from '../test/phone'
 import { AppShell } from './AppShell'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
-  it.each([false, true])('상단에 사용할 수 있는 메뉴만 표시한다 (관리자 %s)', async (admin) => {
+  it.each([false, true])('상단에 메뉴 네 개를 두고 관리자 화면은 계정 메뉴에만 보여 준다 (관리자 %s)', async (admin) => {
     const user = userEvent.setup()
     const onNavigate = vi.fn()
+    const onLogout = vi.fn()
     render(
-      <AppShell topbarAction={<button type="button">로그아웃</button>} currentView="result"
-        showAdminMenu={admin} onNavigate={onNavigate}>
+      <AppShell currentView="cover" account={{ name: '김지원', dailyAnalysisLimit: 5 }} showAdminMenu={admin}
+        onNavigate={onNavigate} onLogout={onLogout}>
         <p>본문</p>
       </AppShell>,
     )
@@ -19,15 +24,54 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
     const header = within(screen.getByRole('banner'))
     expect(header.getByRole('button', { name: 'JDSnack 홈' })).toBeInTheDocument()
     const nav = within(header.getByRole('navigation', { name: '주요 내비게이션' }))
-    expect(nav.getByRole('button', { name: '분석 결과' })).toHaveAttribute('aria-current', 'page')
-    expect(header.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
-    expect(nav.queryAllByRole('button', { name: '관리자' })).toHaveLength(admin ? 1 : 0)
-    expect(nav.queryByText('이력서 관리')).not.toBeInTheDocument()
-    expect(nav.queryByText('요금제')).not.toBeInTheDocument()
     expect(nav.getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '새 분석', '분석 결과', '모의 면접', '에이전트 추천함', ...(admin ? ['관리자'] : []),
+      '새 분석', '분석 결과', '모의 면접', '추천받은 공고',
     ])
-    await user.click(nav.getByRole('button', { name: '에이전트 추천함' }))
+    expect(nav.getByRole('button', { name: '분석 결과' })).toHaveAttribute('aria-current', 'page')
+    await user.click(nav.getByRole('button', { name: '추천받은 공고' }))
+    expect(onNavigate).toHaveBeenLastCalledWith('inbox')
+
+    expect(screen.queryByRole('button', { name: '로그아웃' })).not.toBeInTheDocument()
+    const account = header.getByRole('button', { name: '내 계정' })
+    await user.click(account)
+    const menu = within(screen.getByRole('group', { name: '내 계정 메뉴' }))
+    expect(menu.getByText('김지원')).toBeVisible()
+    expect(menu.getByText('하루 분석 5번까지')).toBeVisible()
+    expect(menu.queryAllByRole('button', { name: /AI 사용량/ })).toHaveLength(admin ? 1 : 0)
+    await user.click(menu.getByRole('button', { name: '로그아웃' }))
+    expect(onLogout).toHaveBeenCalledTimes(1)
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('group', { name: '내 계정 메뉴' })).not.toBeInTheDocument()
+    expect(account).toHaveFocus()
+  })
+
+  it('분석 전에는 열 수 없는 메뉴를 이유와 함께 흐리게 두고 이동하지 않는다', async () => {
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
+    render(<AppShell currentView="home" lockedViews={{ result: '분석을 한 번 하면 볼 수 있어요' }} onNavigate={onNavigate}>본문</AppShell>)
+
+    const locked = screen.getByRole('button', { name: '분석 결과' })
+    expect(locked).toHaveAttribute('aria-disabled', 'true')
+    expect(locked).toHaveAccessibleDescription('분석을 한 번 하면 볼 수 있어요')
+    await user.click(locked)
+    expect(onNavigate).not.toHaveBeenCalled()
+  })
+
+  it('폰에서는 메뉴와 로그아웃을 내 계정 화면 하나에 모은다', async () => {
+    stubPhoneWidth()
+    const user = userEvent.setup()
+    const onNavigate = vi.fn()
+    render(<AppShell currentView="home" showAdminMenu onNavigate={onNavigate}>본문</AppShell>)
+
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '내 계정' }))
+    const page = within(screen.getByRole('dialog', { name: '내 계정' }))
+    expect(page.getByRole('button', { name: '메뉴 닫기' })).toHaveFocus()
+    expect(page.getByRole('button', { name: /AI 사용량/ })).toBeVisible()
+    expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible()
+    await user.click(page.getByRole('button', { name: '추천받은 공고' }))
     expect(onNavigate).toHaveBeenCalledWith('inbox')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

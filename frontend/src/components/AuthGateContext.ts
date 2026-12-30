@@ -6,7 +6,7 @@ export type AuthGateContextValue = {
   status: ReturnType<typeof useAuth>['status']
   user: AuthUser | null
   dailyAnalysisLimit?: number
-  openLogin: (trigger: HTMLElement) => void
+  startLogin: () => void
   logout: () => Promise<void>
 }
 

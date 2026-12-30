@@ -1,68 +1,112 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import type { ResultState, SentenceEdit } from '../../types/diagnosis'
-import { AnalysisProgress } from './AnalysisProgress'
+import { LineIcon } from '../../components/LineIcon'
+import { PhoneBar } from '../../components/PhoneBar'
+import { usePhone } from '../../hooks/usePhone'
+import type { InterviewQuestion, ResultState, SentenceEdit } from '../../types/diagnosis'
+import { AnalysisProgress, type AnalysisRunInfo } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
-import { CoverLetterSection } from './CoverLetterSection'
-import { ConditionsPanel, MatchCountLabel, MatchItems } from './ResultMatchContent'
-import { matchResultCounts, type MatchCount } from './jdSectionContent'
-import { openSentenceWorkspace, type SentenceWorkspaceData } from './sentenceWorkspaceTransfer'
+import { interviewQuestionDuty } from './interviewQuestions'
+import { RequirementsPanel, ResultItemDetail, ResultItemList, ResultPrint } from './ResultMatchContent'
+import { resultHeading, resultItems, type ResultItem, type ResultTab } from './resultItems'
+import { SentenceFix } from './SentenceFix'
+import type { SentenceEditState, SentenceEditStates } from './sentenceEdits'
 import './AnalysisResultView.css'
 
-const resultTabs = [
+const resultTabs: { id: ResultTab; label: string }[] = [
   { id: 'responsibilities', label: '주요업무' },
   { id: 'preferred', label: '우대사항' },
-  { id: 'conditions', label: '조건·기술' },
-] as const
+  { id: 'requirements', label: '자격요건' },
+]
+
+export interface SentenceFixing {
+  status: 'idle' | 'loading' | 'success' | 'error'
+  edits?: SentenceEdit[]
+  message?: string
+  states: SentenceEditStates
+  /** 지금 고치고 있는 문장. 없으면 결과를 읽는 중이다. */
+  index: number | null
+  /** 이력서에서 위치를 찾아 바꿔 넣을 수 있는 문장 순번. */
+  applicable: ReadonlySet<number>
+  /** 큰 버튼에 쓸 말. 고칠 문장이 남아 있지 않으면 없다. */
+  startLabel?: string
+  start: () => void
+  select: (index: number | null) => void
+  decide: (state: SentenceEditState) => void
+  undo: () => void
+  next: () => void
+  hasNext: boolean
+}
 
 interface AnalysisResultViewProps {
   previewResult: ResultState
-  sentenceStatus: 'idle' | 'loading' | 'success' | 'error'
-  sentenceEdits?: SentenceEdit[]
-  sentenceMessage?: string
-  loadSentence: () => Promise<SentenceEdit[]>
-  resultRef: RefObject<HTMLElement | null>
-  handleExportResult: () => void
-  handlePrintResult: () => void
-  handleNewAnalysis: () => void
-  handlePrepareInterview?: () => void
-  interviewQuestionCount?: number
   analysisProgress: AnalysisProgressState
-  resumeText?: string
-  analysisLabels: Pick<SentenceWorkspaceData, 'jobTitle' | 'resumeName'>
-}
-
-function SummaryCount({ count }: { count: MatchCount }) {
-  return count.met === undefined ? <>—</> : <>{count.met} / {count.total}</>
+  runInfo: AnalysisRunInfo
+  jobTitle: string
+  resultRef: RefObject<HTMLElement | null>
+  hasResume: boolean
+  fixing: SentenceFixing
+  questions?: InterviewQuestion[]
+  onOpenQuestions: () => void
+  onOpenCoverLetter: () => void
+  onOpenResume: () => void
+  onExport: () => void
+  onPrint: () => void
+  onNewAnalysis: () => void
+  onGoHome: () => void
 }
 
 export function AnalysisResultView({
-  previewResult, sentenceStatus, sentenceEdits, sentenceMessage, loadSentence, resultRef, handleExportResult,
-  handlePrintResult, handleNewAnalysis, handlePrepareInterview, interviewQuestionCount, analysisProgress,
-  resumeText, analysisLabels,
+  previewResult, analysisProgress, runInfo, jobTitle, resultRef, hasResume, fixing, questions,
+  onOpenQuestions, onOpenCoverLetter, onOpenResume, onExport, onPrint, onNewAnalysis, onGoHome,
 }: AnalysisResultViewProps) {
-  const [activeTab, setActiveTab] = useState(0)
-  const [popupBlocked, setPopupBlocked] = useState(false)
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const stopSentenceTransfer = useRef<(() => void) | null>(null)
+  const phone = usePhone()
   const viewId = useId()
+  const [chosenTab, setChosenTab] = useState<ResultTab>('responsibilities')
+  const [openItem, setOpenItem] = useState<string | null>(null)
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const detailRef = useRef<HTMLDivElement>(null)
   const match = previewResult.matchPreview
-  const sentence = sentenceStatus === 'success' ? { edits: sentenceEdits ?? [] } : undefined
-  const loadingSentence = sentenceStatus === 'loading'
-  const counts = match ? matchResultCounts(match) : undefined
-  const warning = match?.experience?.warning
-  const pending = analysisProgress.status === 'running'
-  const hasResults = Boolean(match || sentence)
-  const showTabs = hasResults || analysisProgress.status === 'partial-failure'
-  const tabCounts = counts && [counts.responsibilities, counts.preferred, counts.requirements.total ? counts.requirements : counts.tech]
+  const { edits, index: fixIndex } = fixing
+  const edit = fixIndex === null ? undefined : edits?.[fixIndex]
+  // 문장 고치기는 주요업무에 붙어 있으므로 고치는 동안에는 주요업무 탭을 보여 준다.
+  const activeTab = edit ? 'responsibilities' : chosenTab
+  const items = match ? resultItems(match) : undefined
+  const tabItems = items?.[activeTab] ?? []
+  const editedDuty = edit?.responsibility?.trim()
+  const selected = edit
+    ? tabItems.find(({ item }) => item.trim() === editedDuty)
+    : tabItems.find(({ item }) => item === openItem) ?? (phone ? undefined : tabItems[0])
+  const detailOpenOnPhone = phone && Boolean(edit || (openItem && selected))
 
-  useEffect(() => { scrollRef.current?.scrollTo?.({ top: 0 }) }, [activeTab])
-  useEffect(() => () => { stopSentenceTransfer.current?.() }, [])
+  useEffect(() => {
+    if (phone && openItem) detailRef.current?.querySelector('h2')?.focus()
+  }, [phone, openItem])
 
-  function showSentenceWorkspace() {
-    stopSentenceTransfer.current?.()
-    stopSentenceTransfer.current = openSentenceWorkspace(analysisLabels, resumeText ?? '', loadSentence)
-    setPopupBlocked(!stopSentenceTransfer.current)
+  if (analysisProgress.status === 'running' || (!match && !hasResume)) {
+    return (
+      <section className="page result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
+        <PhoneBar onBack={analysisProgress.status === 'running' ? undefined : onGoHome} />
+        <div className="page__narrow page__grow"><AnalysisProgress state={analysisProgress} info={runInfo} /></div>
+        {analysisProgress.status !== 'running' && <div className="dock">
+          <button type="button" className="cta-button" onClick={onNewAnalysis}>새 분석 시작</button>
+        </div>}
+      </section>
+    )
+  }
+
+  const editsFor = (entry: ResultItem) => (activeTab === 'responsibilities' ? edits ?? [] : [])
+    .flatMap(({ responsibility }, index) => (responsibility?.trim() === entry.item.trim() ? [index] : []))
+
+  function chooseTab(tab: ResultTab) {
+    fixing.select(null)
+    setOpenItem(null)
+    setChosenTab(tab)
+  }
+
+  function chooseItem(entry: ResultItem) {
+    setOpenItem(entry.item)
+    if (activeTab !== chosenTab) setChosenTab(activeTab)
+    fixing.select(editsFor(entry)[0] ?? null)
   }
 
   function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -74,121 +118,128 @@ export function AnalysisResultView({
       End: length - 1,
     }
     const next = destinations[event.key]
-    if (typeof next !== 'number') return
+    if (next === undefined) return
     event.preventDefault()
-    setActiveTab(next)
+    chooseTab(resultTabs[next].id)
     tabRefs.current[next]?.focus()
   }
 
+  const canExport = Boolean(match || edits)
+  const startButton = hasResume && fixing.startLabel && (
+    <button type="button" className="cta-button" disabled={fixing.status === 'loading'} onClick={fixing.start}>{fixing.startLabel}</button>
+  )
+  const fixNotice = <>
+    {fixing.status === 'loading' && <p className="caption" role="status">이력서에서 고칠 문장을 찾고 있어요.</p>}
+    {fixing.status === 'error' && <p className="form-error" role="alert">고칠 문장을 불러오지 못했어요. {fixing.message}</p>}
+    {fixing.status === 'success' && edits?.length === 0 && <p className="caption" role="status">고칠 문장이 없어요.</p>}
+  </>
+  const fixCard = edit && fixIndex !== null && edits && (
+    <SentenceFix edit={edit} index={fixIndex} total={edits.length} verdict={selected?.verdict}
+      state={fixing.states[fixIndex]} canApply={fixing.applicable.has(fixIndex) && Boolean(edit.improved.trim())}
+      hasNext={fixing.hasNext} onDecide={fixing.decide} onUndo={fixing.undo} onNext={fixing.next} />
+  )
+  const question = selected && questions?.find((entry) => interviewQuestionDuty(entry, match?.responsibilities) === selected.item.trim())
+  const detail = fixCard || (selected && activeTab !== 'requirements' && (
+    <div ref={detailRef} className="page__grow">
+      <ResultItemDetail tab={activeTab} item={selected} question={question} onPrepareAnswer={onOpenQuestions} />
+    </div>
+  ))
+
+  if (detailOpenOnPhone) {
+    return (
+      <section className="page result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
+        <PhoneBar title={edit && edits ? `${(fixIndex ?? 0) + 1} / ${edits.length}` : ''}
+          onBack={() => { fixing.select(null); setOpenItem(null) }}
+          action={edit && <button type="button" className="link-button" onClick={onOpenResume}>이력서</button>} />
+        {detail}
+        {!edit && fixNotice}
+        {!edit && startButton && <div className="dock">{startButton}</div>}
+      </section>
+    )
+  }
+
+  const links = [
+    { label: '면접 예상 질문', note: questions?.length ? `질문 ${questions.length}개를 만들었어요` : '근거가 약한 업무부터 물어봐요', show: hasResume, onClick: onOpenQuestions },
+    { label: '자기소개서 초안', note: '이력서에 있는 내용만으로 써요', show: hasResume, onClick: onOpenCoverLetter },
+    { label: '이력서', note: '지금 이력서와 고친 이력서를 봐요', show: hasResume, onClick: onOpenResume },
+    { label: '내보내기', show: canExport, onClick: onExport },
+    { label: '인쇄', show: canExport, onClick: onPrint },
+    { label: '다른 공고로 새 분석', show: true, onClick: onNewAnalysis },
+  ].filter(({ show }) => show)
+  const heading = match && items
+    ? resultHeading(activeTab, items[activeTab], match)
+    : '공고 적합도를 확인하지 못했어요'
+
   return (
-    <section className="result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
-      <header className="result-page__head">
-        <h1 aria-live="polite">{match?.headline || match?.summary || '분석 결과'}</h1>
-        {match?.headline && <p>공고에서 맡을 일과 내 이력서의 근거를 비교했어요.</p>}
-      </header>
-      <div className="result-page__layout">
-        <div className="result-page__main">
-          {warning && <p className="result-warning" role="status">
-            <span className="result-chip result-chip--warning">확인 필요</span> {warning}
-          </p>}
-          {showTabs && <div className="result-tabs" role="tablist" aria-label="공고 적합도 결과">
-            {resultTabs.map(({ id, label }, index) => (
-              <button
-                type="button" role="tab" key={id} id={`${viewId}-tab-${id}`}
-                ref={(node) => { tabRefs.current[index] = node }}
-                aria-controls={`${viewId}-panel-${id}`} aria-selected={activeTab === index}
-                tabIndex={activeTab === index ? 0 : -1}
-                onClick={() => setActiveTab(index)} onKeyDown={(event) => moveTab(event, index)}
-              >
-                {label}
-                <MatchCountLabel count={tabCounts?.[index]} />
-              </button>
-            ))}
-          </div>}
-          <div className="result-page__scroll" ref={scrollRef}>
-            {!showTabs && <AnalysisProgress state={analysisProgress} />}
-            {analysisProgress.status === 'partial-failure' && <p className="result-partial" role="status">
-              일부 분석을 완료하지 못했습니다. 완료된 결과는 확인할 수 있어요.
-            </p>}
-            {showTabs && resultTabs.map(({ id, label }, index) => (
-              <section
-                key={id} className={match ? 'result-tab-panel' : 'result-tab-panel result-tab-panel--unavailable'}
-                id={`${viewId}-panel-${id}`} role="tabpanel"
-                aria-labelledby={`${viewId}-tab-${id}`} hidden={activeTab !== index} tabIndex={0}
-              >
-                <h2>{label}</h2>
-                {!match ? <p role="alert" className="result-error">
-                  공고 적합도를 확인하지 못했어요. {previewResult.message}
-                </p> : id === 'conditions' ? <ConditionsPanel match={match} count={counts?.requirements} />
-                  : <MatchItems kind={id} match={match} />}
-                {id === 'responsibilities' && resumeText && <details className="result-existing-tool">
-                  <summary>자기소개서 초안</summary>
-                  <CoverLetterSection resumeText={resumeText} />
-                </details>}
-              </section>
-            ))}
-            {sentence && <section className="result-sentences" hidden aria-label="문장 첨삭">
-              <h2>문장 첨삭</h2>
-              {sentence.edits.length ? (
-                <div className="sentence-edit-list" aria-label="문장 첨삭 결과">
-                  {sentence.edits.map((edit, index) => (
-                    <article className="sentence-edit-card" key={index}>
-                      <div><span>원문</span><p>{edit.original || '(내용 없음)'}</p></div>
-                      <div><span>개선문</span><p>{edit.improved || '(내용 없음)'}</p></div>
-                      <div><span>개선 사유</span><p>{edit.reason || '(내용 없음)'}</p></div>
-                    </article>
-                  ))}
-                </div>
-              ) : <p>첨삭할 문장이 없습니다.</p>}
-            </section>}
-          </div>
+    <section className="page result-page" aria-label="분석 결과" ref={resultRef} tabIndex={-1}>
+      <PhoneBar onBack={onGoHome} />
+      <header className="page__head">
+        <div>
+          <p className="caption">{jobTitle}</p>
+          <h1 aria-live="polite">{heading}</h1>
         </div>
-        <aside className="result-page__rail">
-          {match && counts && <section className="result-card result-overview" aria-label="한눈에 보기">
-            <h2>한눈에 보기</h2>
-            <dl>
-              <div><dt>해 본 주요업무</dt><dd><SummaryCount count={counts.responsibilities} /></dd></div>
-              <div><dt>갖춘 우대사항</dt><dd><SummaryCount count={counts.preferred} /></dd></div>
-              <div><dt>일치하는 기술</dt><dd><SummaryCount count={counts.tech} /></dd></div>
-              <div><dt>확인할 조건</dt><dd>
-                {counts.requirements.met === undefined && !warning
-                  ? '—'
-                  : `${counts.requirements.total - (counts.requirements.met ?? counts.requirements.total) + Number(Boolean(warning))}개`}
-              </dd></div>
-              <div><dt>적합도 점수</dt><dd>{match.matchingScore}점</dd></div>
-            </dl>
-          </section>}
-          <section className="result-card result-next" aria-label="다음 할 일">
-            <h2>다음 할 일</h2>
-            <div className="result-next__primary">
-              {resumeText && <>
-                <button type="button" className="cta-button" aria-describedby={`${viewId}-sentence-window`}
-                  disabled={loadingSentence} onClick={showSentenceWorkspace}>
-                  {loadingSentence ? '문장 첨삭 준비 중' : '문장 첨삭 보기'}
-                </button>
-                <span id={`${viewId}-sentence-window`} hidden>새 창에서 열립니다.</span>
-              </>}
-              {resumeText && <p className="result-next__note">{sentence
-                ? `새 창에서 이력서와 나란히 열려요 · 고칠 문장 ${sentence.edits.length}개`
-                : '새 창에서 이력서와 나란히 열립니다'}</p>}
-              {handlePrepareInterview && !pending && <button type="button" className="ghost-button" aria-haspopup="dialog" onClick={handlePrepareInterview}>
-                {interviewQuestionCount === undefined ? '면접 예상 질문' : `면접 예상 질문 ${interviewQuestionCount}개`}
-              </button>}
-            </div>
-            {popupBlocked && <p className="result-error" role="alert">새 창을 열지 못했어요. 팝업을 허용하고 다시 시도해 주세요.</p>}
-            {sentenceStatus === 'error' && <p className="result-error" role="alert">
-              문장 첨삭을 불러오지 못했어요. {sentenceMessage}
-            </p>}
-            <div className="result-actions">
-              {hasResults && <>
-                <button type="button" className="ghost-button" onClick={handleExportResult}>내보내기</button>
-                <button type="button" className="ghost-button" onClick={handlePrintResult}>인쇄</button>
-              </>}
-              <button type="button" className="ghost-button" onClick={handleNewAnalysis} disabled={pending}>새 분석</button>
-            </div>
-          </section>
-        </aside>
-      </div>
+        {!phone && <div className="page__links">
+          {links.map(({ label, onClick }) => <button key={label} type="button" className="link-button" onClick={onClick}>{label}</button>)}
+        </div>}
+      </header>
+      {match?.experience?.warning && <p className="result-warning" role="status">
+        <span className="chip chip--gray">확인 필요</span> {match.experience.warning}
+      </p>}
+      {match && items ? <>
+        <div className="tabs" role="tablist" aria-label="공고 적합도 결과">
+          {resultTabs.map(({ id, label }, index) => (
+            <button
+              type="button" role="tab" key={id} id={`${viewId}-tab-${id}`}
+              ref={(node) => { tabRefs.current[index] = node }}
+              aria-controls={`${viewId}-panel`} aria-selected={activeTab === id}
+              tabIndex={activeTab === id ? 0 : -1}
+              onClick={() => chooseTab(id)} onKeyDown={(event) => moveTab(event, index)}
+            >
+              {label} {items[id].length}
+            </button>
+          ))}
+        </div>
+        <div className="result-page__panel page__grow" id={`${viewId}-panel`} role="tabpanel"
+          aria-labelledby={`${viewId}-tab-${activeTab}`} tabIndex={0}>
+          {activeTab === 'requirements'
+            ? <RequirementsPanel match={match} items={tabItems} />
+            : tabItems.length === 0
+              ? <p className="page-sub">{activeTab === 'preferred' ? '표시할 우대사항이 없어요.' : '표시할 주요업무가 없어요.'}</p>
+              : <div className="columns">
+                <div className="columns__list">
+                  <ResultItemList items={tabItems} selected={selected} editCount={(entry) => editsFor(entry).length} onSelect={chooseItem} />
+                  {phone && activeTab === 'preferred' && <p className="caption">우대사항은 없어도 지원할 수 있어요. 해 본 일이 있는데 빠졌다면 이력서에 적어 주세요.</p>}
+                </div>
+                {!phone && <div className="columns__main columns__main--sticky">
+                  {detail}
+                  {!edit && fixNotice}
+                  {!edit && startButton && <div className="dock">{startButton}</div>}
+                </div>}
+              </div>}
+          {!phone && (activeTab === 'requirements' || tabItems.length === 0) && <>
+            {fixCard || <>{fixNotice}{startButton && <div className="dock">{startButton}</div>}</>}
+          </>}
+        </div>
+      </> : <>
+        <p role="alert" className="form-error">{previewResult.message}</p>
+        {!phone && (fixCard || <>{fixNotice}{startButton && <div className="dock">{startButton}</div>}</>)}
+      </>}
+      {phone && <section className="result-more" aria-labelledby={`${viewId}-more`}>
+        <h2 id={`${viewId}-more`}>이 결과로 더 할 수 있어요</h2>
+        <ul className="pick-list">
+          {links.map(({ label, note, onClick }) => <li key={label}>
+            <button type="button" onClick={onClick}>
+              <span className="line-list__text"><strong>{label}</strong>{note && <small>{note}</small>}</span>
+              <LineIcon name="next" />
+            </button>
+          </li>)}
+        </ul>
+      </section>}
+      {phone && <>
+        {fixNotice}
+        {startButton && <div className="dock">{startButton}</div>}
+      </>}
+      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={edits} />
     </section>
   )
 }

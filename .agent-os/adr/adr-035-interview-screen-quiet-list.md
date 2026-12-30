@@ -2,7 +2,8 @@
 
 ```yaml
 id: adr-035-interview-screen-quiet-list
-status: accepted
+status: superseded
+superseded_by: adr-061-confirmed-app-web-mockup
 risk: Light
 author: Claude
 approved_by: 개발자 (2026-12-11 시안 A 선택)

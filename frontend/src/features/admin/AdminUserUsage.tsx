@@ -1,18 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { usePhone } from '../../hooks/usePhone'
 import { useAdminRequest } from '../../hooks/useAdminAiUsage'
 import { fetchAiUsageUser, fetchAiUsageUsers } from '../../services/adminAiUsage'
 import type { AiUsagePeriod, AiUsageRange, AiUsageUserDetail } from '../../types/adminAiUsage'
 import { AdminPager, AdminRequestStatus } from './AdminUsageControls'
 import { featureLabel, formatCallTime, formatCount, formatUsd } from './aiUsageFormat'
-
-const phoneQuery = '(max-width: 639px)'
-const readPhoneWidth = () => window.matchMedia?.(phoneQuery).matches ?? false
-
-function subscribeToPhoneWidth(update: () => void) {
-  const media = window.matchMedia?.(phoneQuery)
-  media?.addEventListener('change', update)
-  return () => media?.removeEventListener('change', update)
-}
 
 type Props = {
   range: AiUsageRange
@@ -29,7 +21,7 @@ export function AdminUserUsage({ range, period, userRef, onSelect, onShowCalls }
   const page = pagination.range === range ? pagination.page : 0
   const invalid = query !== '' && !/^[0-9a-f]{1,8}$/.test(query)
   const waiting = query !== search
-  const isPhone = useSyncExternalStore(subscribeToPhoneWidth, readPhoneWidth)
+  const isPhone = usePhone()
 
   useEffect(() => {
     if (!waiting || invalid) return

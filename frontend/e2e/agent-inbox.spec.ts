@@ -4,7 +4,7 @@ import { expect, test, type Page, type Route } from '@playwright/test'
  * 에이전트 추천함 로컬 e2e(#511).
  *
  * 실제 서버 대신 API 응답을 목으로 채워 화면 계약(2단 구성, 목록만 스크롤, 탭·검색·정렬·더 보기,
- * 선택 모드, 모바일 2단계, 연결 팝업, 대비·터치 영역)을 확인한다. 데이터는 피클이 보내는 모양
+ * 선택 모드, 모바일 2단계, 연결 화면, 대비·터치 영역)을 확인한다. 데이터는 피클이 보내는 모양
  * 그대로(제목·회사·경력·마감·주요업무·자격요건·기술스택) 만든다.
  */
 
@@ -136,12 +136,12 @@ const INBOX_PATH = '/agent-inbox'
 
 test.describe('에이전트 추천함 화면', () => {
   test('TC-12 데스크톱은 목록과 상세를 함께 보여 주고 목록만 스크롤한다', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.setViewportSize({ width: 1280, height: 640 })
     await mockInbox(page)
     await page.goto(INBOX_PATH)
 
-    await expect(page.getByRole('heading', { name: '에이전트가 찾아온 공고를 골라 쓰세요' })).toBeVisible()
-    await expect(page.getByText(`공고 ${summary.total}건 중 분석하지 않은 공고 ${summary.newCount}건`)).toBeVisible()
+    await expect(page.getByRole('heading', { name: '추천받은 공고', level: 1 })).toBeVisible()
+    await expect(page.getByText('에이전트 연결됨')).toBeVisible()
     await expect(page.getByRole('complementary', { name: '추천 공고 목록' })).toBeVisible()
     await expect(page.getByRole('region', { name: '공고 상세' })).toBeVisible()
 
@@ -153,18 +153,21 @@ test.describe('에이전트 추천함 화면', () => {
       const scroll = document.querySelector('.inbox-list__scroll') as HTMLElement
       const footer = document.querySelector('.inbox-detail__footer') as HTMLElement
       const body = document.querySelector('.inbox-detail__body') as HTMLElement
+      const list = document.querySelector('.inbox-list') as HTMLElement
       return {
         listScrolls: scroll.scrollHeight > scroll.clientHeight,
         pageScrolls: document.documentElement.scrollHeight > document.documentElement.clientHeight + 1,
         footerBottom: footer.getBoundingClientRect().bottom,
         viewport: window.innerHeight,
         bodyScrolls: body.scrollHeight > body.clientHeight,
+        detailGap: body.getBoundingClientRect().left - list.getBoundingClientRect().right,
       }
     })
     expect(layout.listScrolls).toBe(true)
     expect(layout.pageScrolls).toBe(false)
     expect(layout.footerBottom).toBeLessThanOrEqual(layout.viewport)
     expect(layout.bodyScrolls).toBe(true)
+    expect(layout.detailGap).toBeGreaterThan(20)
   })
 
   test('TC-15 공고를 빠르게 바꿔 눌러도 마지막에 고른 공고로 분석한다', async ({ page }) => {
@@ -178,8 +181,8 @@ test.describe('에이전트 추천함 화면', () => {
     })
     await page.goto(INBOX_PATH)
 
-    await page.getByRole('button', { name: /백엔드 신입 개발자 1 / }).click()
-    await page.getByRole('button', { name: /백엔드 신입 개발자 2 / }).click()
+    await page.getByRole('button', { name: /^백엔드 신입 개발자 1\D/ }).click()
+    await page.getByRole('button', { name: /^백엔드 신입 개발자 2\D/ }).click()
     const panel = page.getByRole('region', { name: '공고 상세' })
     await expect(panel.getByRole('heading', { name: '백엔드 신입 개발자 2', exact: true })).toBeVisible()
 
@@ -190,7 +193,7 @@ test.describe('에이전트 추천함 화면', () => {
     await expect(panel.getByRole('heading', { name: '백엔드 신입 개발자 2', exact: true })).toBeVisible()
 
     const importRequest = page.waitForRequest('**/api/agent-inbox/postings/*/import')
-    await panel.getByRole('button', { name: '이 공고로 분석하기' }).click()
+    await panel.getByRole('button', { name: /^이 공고로 (다시 )?분석$/ }).click()
     expect((await importRequest).url()).toContain('/postings/posting-2/import')
   })
 
@@ -231,20 +234,20 @@ test.describe('에이전트 추천함 화면', () => {
     await expect(page.getByText('2건을 분석함으로 옮겼어요.')).toBeVisible()
   })
 
-  test('TC-16 이 공고로 분석하기는 분석 입력으로 넘어간다', async ({ page }) => {
+  test('TC-16 이 공고로 분석은 분석 입력으로 넘어간다', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await mockInbox(page)
     await page.goto(INBOX_PATH)
 
     await page.locator('.inbox-row__button').nth(1).click()
-    await page.getByRole('button', { name: '이 공고로 분석하기' }).click()
+    await page.getByRole('button', { name: /^이 공고로 (다시 )?분석$/ }).click()
 
-    await expect(page.getByRole('heading', { name: '새 분석' })).toBeVisible()
-    // 상세 픽스처는 description이 null이라 계약대로 링크 탭에 공고 링크가 채워진다.
+    await expect(page.getByRole('heading', { name: /어떤 공고에\s*지원하세요/ })).toBeVisible()
+    // 상세 픽스처는 description이 null이라 계약대로 링크 화면에 공고 링크가 채워진다.
     await expect(page.locator('#jd-url')).toHaveValue(postings[1].sourceUrl)
   })
 
-  test('TC-15 모바일은 목록에서 상세로 넘어가고 연결 관리는 시트로 열린다', async ({ page }) => {
+  test('TC-15 모바일은 목록에서 상세로 넘어가고 연결은 별도 화면으로 열린다', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await mockInbox(page)
     await page.goto(INBOX_PATH)
@@ -259,17 +262,19 @@ test.describe('에이전트 추천함 화면', () => {
     const footer = await page.locator('.inbox-detail__footer').boundingBox()
     expect(footer && footer.y + footer.height).toBeLessThanOrEqual(844)
 
-    await page.getByRole('button', { name: '목록으로 돌아가기' }).click()
+    await page.getByRole('button', { name: '뒤로' }).click()
     await expect(page.getByRole('complementary', { name: '추천 공고 목록' })).toBeVisible()
 
-    await page.getByRole('button', { name: '에이전트 연결됨' }).click()
-    const sheet = page.getByRole('dialog', { name: '에이전트 연결' })
-    await expect(sheet).toBeVisible()
-    const box = await sheet.boundingBox()
-    expect(box && box.width).toBeLessThanOrEqual(390)
-    expect(box && box.y + box.height).toBeLessThanOrEqual(845)
-    await page.keyboard.press('Escape')
-    await expect(sheet).toBeHidden()
+    await page.getByRole('button', { name: '연결 설정' }).click()
+    await expect(page.getByRole('heading', { name: '에이전트 연결' })).toBeFocused()
+    await page.getByRole('button', { name: '키 재발급' }).click()
+    await expect(page.getByRole('textbox', { name: '연결 키' })).toHaveValue('jds_e2eNewKeyValue1234')
+    const done = page.getByRole('button', { name: '다 넣었어요' })
+    await expect(done).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    await done.click()
+    await page.getByRole('button', { name: '연결 설정' }).click()
+    await expect(page.getByRole('textbox', { name: '연결 키' })).toHaveCount(0)
   })
 
   test('TC-18 글자 대비 4.5:1 이상, 버튼 터치 영역 44px 이상', async ({ page }) => {
@@ -309,9 +314,9 @@ test.describe('에이전트 추천함 화면', () => {
       }
 
       const textTargets = [
-        '.inbox__summary',
+        '.inbox__state',
         '.inbox-row__meta',
-        '.inbox-group__label',
+        '.inbox-due--soon',
         '.inbox-detail__received',
         '.inbox-detail__facts dt',
       ]
@@ -322,7 +327,7 @@ test.describe('에이전트 추천함 화면', () => {
       })
 
       const buttonTargets = [
-        '.inbox-pill',
+        '.inbox-link-button',
         '.inbox-tab',
         '.inbox-select',
         '.inbox-row__button',

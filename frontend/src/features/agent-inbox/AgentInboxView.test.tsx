@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as service from '../../services/agentInbox'
@@ -64,19 +64,7 @@ function page(overrides: Partial<AgentPostingPage> = {}): AgentPostingPage {
 const noKey = { hasKey: false, prefix: null, createdAt: null, lastUsedAt: null }
 
 function renderView(onUsePosting = vi.fn()) {
-  return render(<AgentInboxView onUsePosting={onUsePosting} />)
-}
-
-/** 연결 알약을 눌러 팝업을 열고 키를 재발급해 원문이 보이는 상태로 만든다. */
-async function openAndRevealKey(user: ReturnType<typeof userEvent.setup>) {
-  mocked.getAgentInboxKey.mockResolvedValue({
-    hasKey: true, prefix: 'jds_abcdefg', createdAt: '2026-12-15T01:00:00Z', lastUsedAt: null,
-  })
-  renderView()
-  await user.click(await screen.findByRole('button', { name: '에이전트 연결됨' }))
-  const dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
-  await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
-  expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
+  return render(<AgentInboxView onUsePosting={onUsePosting} onBack={vi.fn()} />)
 }
 
 beforeEach(() => {
@@ -99,11 +87,11 @@ afterEach(() => {
 })
 
 describe('AgentInboxView', () => {
-  it('AC-09 / TC-12 머리말 요약과 목록·상세 두 영역을 함께 보여 준다', async () => {
+  it('AC-09 / TC-12 연결 상태와 목록·상세 두 영역을 함께 보여 준다', async () => {
     renderView()
 
-    expect(await screen.findByRole('heading', { name: '에이전트가 찾아온 공고를 골라 쓰세요' })).toBeInTheDocument()
-    expect(screen.getByText('공고 100건 중 분석하지 않은 공고 70건')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '추천받은 공고' })).toBeInTheDocument()
+    expect(screen.getByText('에이전트 연결 안 됨')).toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: '추천 공고 목록' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '공고 상세' })).toBeInTheDocument()
     expect(screen.getByText('왼쪽에서 공고를 고르면 자세히 볼 수 있어요.')).toBeInTheDocument()
@@ -251,12 +239,11 @@ describe('AgentInboxView', () => {
     expect(screen.getByText('Spring Boot API 개발')).toBeInTheDocument()
     expect(screen.getByText('Java 17 이해')).toBeInTheDocument()
     expect(screen.getByText('Docker 경험')).toBeInTheDocument()
-    expect(screen.getByText('Spring Boot')).toBeInTheDocument()
-    expect(screen.getByText('분석하면 주요업무마다 이력서 근거를 찾아 드려요.')).toBeInTheDocument()
+    expect(screen.getByText('Java, Spring Boot')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '원본 공고' })).toHaveAttribute('href', 'https://example.com/jobs/1')
     expect(screen.getByRole('region', { name: '공고 상세' }).closest('.inbox__body')).toHaveAttribute('data-detail', 'true')
 
-    await user.click(screen.getByText('← 목록'))
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
     expect(await screen.findByText('왼쪽에서 공고를 고르면 자세히 볼 수 있어요.')).toBeInTheDocument()
   })
 
@@ -277,7 +264,7 @@ describe('AgentInboxView', () => {
 
     expect(screen.getByRole('heading', { name: '공고 둘' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '공고 하나' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '이 공고로 분석하기' }))
+    await user.click(screen.getByRole('button', { name: '이 공고로 분석' }))
     await waitFor(() => expect(onUsePosting).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' })))
     expect(mocked.importAgentPosting).toHaveBeenCalledWith('b')
   })
@@ -328,14 +315,14 @@ describe('AgentInboxView', () => {
     renderView(onUsePosting)
 
     await user.click(await screen.findByRole('button', { name: /백엔드 신입 개발자/ }))
-    await user.click(await screen.findByRole('button', { name: '이 공고로 분석하기' }))
+    await user.click(await screen.findByRole('button', { name: '이 공고로 분석' }))
 
     await waitFor(() => expect(mocked.importAgentPosting).toHaveBeenCalledWith('posting-1'))
     expect(onUsePosting).toHaveBeenCalledTimes(1)
     expect(onUsePosting.mock.calls[0][0]).toMatchObject({ id: 'posting-1', status: 'IMPORTED', description: 'Spring Boot 기반 API 개발' })
   })
 
-  it('AC-13 / TC-17 연결 알약을 누르면 팝업에서 키를 재발급하고 해제한다', async () => {
+  it('AC-13 / TC-17 연결 설정에서 키를 재발급하고 해제한다', async () => {
     const user = userEvent.setup()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     mocked.getAgentInboxKey.mockResolvedValue({
@@ -343,61 +330,41 @@ describe('AgentInboxView', () => {
     })
     renderView()
 
-    await user.click(await screen.findByRole('button', { name: '에이전트 연결됨' }))
-    const dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
-    await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
+    expect(await screen.findByText('에이전트 연결됨')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '연결 설정' }))
+    await user.click(screen.getByRole('button', { name: '키 재발급' }))
+    expect(await screen.findByRole('textbox', { name: '연결 키' })).toHaveValue('jds_abcdefghijklmnop')
 
-    expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: '닫기' }))
-    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
-
-    await user.click(within(dialog).getByRole('button', { name: '연결 해제' }))
+    await user.click(screen.getByRole('button', { name: '연결 해제' }))
     await waitFor(() => expect(mocked.deleteAgentInboxKey).toHaveBeenCalledTimes(1))
-    expect(await within(dialog).findByText('연결 안 됨')).toBeInTheDocument()
+    expect(await screen.findByText('아직 연결 안 됨')).toBeInTheDocument()
   })
 
-  it('TC-15 팝업을 닫으면 알약 버튼으로 포커스가 돌아온다', async () => {
+  it.each(['뒤로', '추천받은 공고', '다 넣었어요'])('AC-13 / TC-17 %s로 연결 화면을 닫으면 키 원문이 남지 않고 포커스가 돌아온다', async (closeName) => {
     const user = userEvent.setup()
+    mocked.getAgentInboxKey.mockResolvedValue({
+      hasKey: true, prefix: 'jds_abcdefg', createdAt: '2026-12-15T01:00:00Z', lastUsedAt: null,
+    })
+    renderView()
+    await screen.findByText('에이전트 연결됨')
+    await user.click(screen.getByRole('button', { name: '연결 설정' }))
+    await user.click(screen.getByRole('button', { name: '키 재발급' }))
+    await screen.findByRole('textbox', { name: '연결 키' })
+
+    await user.click(screen.getByRole('button', { name: closeName }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '연결 설정' })).toHaveFocus())
+    await user.click(screen.getByRole('button', { name: '연결 설정' }))
+    expect(screen.queryByRole('textbox', { name: '연결 키' })).not.toBeInTheDocument()
+  })
+
+  it('AC-13 / TC-17 연결도 공고도 없으면 순서를 알려 주고 바로 연결 키를 만든다', async () => {
+    const user = userEvent.setup()
+    mocked.fetchAgentPostings.mockResolvedValue(page({ items: [], summary: { total: 0, newCount: 0, importedCount: 0, expiredCount: 0 } }))
     renderView()
 
-    const pill = await screen.findByRole('button', { name: '에이전트 연결하기' })
-    await user.click(pill)
-    await user.click(await screen.findByRole('button', { name: '연결 관리 닫기' }))
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(pill).toHaveFocus()
-  })
-
-  it('AC-13 / TC-17 팝업을 ✕·Esc·바깥 클릭으로 닫아도 발급한 키 원문은 남지 않는다', async () => {
-    const user = userEvent.setup()
-    await openAndRevealKey(user)
-
-    // ✕
-    await user.click(screen.getByRole('button', { name: '연결 관리 닫기' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: '에이전트 연결됨' }))
-    let dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
-    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
-
-    // Esc
-    await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
-    expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: '에이전트 연결됨' }))
-    dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
-    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
-
-    // 바깥(오버레이) 클릭
-    await user.click(within(dialog).getByRole('button', { name: '키 재발급' }))
-    expect(await within(dialog).findByText('jds_abcdefghijklmnop')).toBeInTheDocument()
-    const overlay = document.querySelector('.inbox-connect-overlay')
-    expect(overlay).not.toBeNull()
-    fireEvent.click(overlay as HTMLElement)
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: '에이전트 연결됨' }))
-    dialog = await screen.findByRole('dialog', { name: '에이전트 연결' })
-    expect(within(dialog).queryByText('jds_abcdefghijklmnop')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '아직 받은 공고가 없어요' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '연결 키 만들기' }))
+    expect(await screen.findByRole('textbox', { name: '연결 키' })).toHaveValue('jds_abcdefghijklmnop')
   })
 
   it('TC-12 목록을 불러오지 못하면 알림 문구를 보여 주고 화면은 유지한다', async () => {
@@ -405,15 +372,16 @@ describe('AgentInboxView', () => {
     renderView()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('로그인이 필요합니다.')
-    expect(screen.getByRole('heading', { name: '에이전트가 찾아온 공고를 골라 쓰세요' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '추천받은 공고' })).toBeInTheDocument()
   })
 
   it('TC-13 조건에 맞는 공고가 없으면 조건 지우기를 보여 준다', async () => {
     const user = userEvent.setup()
+    mocked.getAgentInboxKey.mockResolvedValue({ hasKey: true, prefix: 'jds_abcdefg', createdAt: null, lastUsedAt: null })
     mocked.fetchAgentPostings.mockResolvedValue(page({ items: [], summary: { total: 0, newCount: 0, importedCount: 0, expiredCount: 0 } }))
     renderView()
 
-    await screen.findByText('아직 에이전트가 보낸 공고가 없습니다.')
+    await screen.findByText('아직 받은 공고가 없어요.')
     await user.click(screen.getByRole('button', { name: '새 공고 0' }))
     expect(await screen.findByText('조건에 맞는 공고가 없어요.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '조건 지우기' }))

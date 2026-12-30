@@ -1,10 +1,10 @@
 import type { ChangeEvent, Dispatch, DragEvent, SetStateAction } from 'react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { LineIcon } from '../../components/LineIcon'
+import { PhoneBar } from '../../components/PhoneBar'
 import type { JdFetchState } from '../../hooks/useJdFetch'
-import type { JdFetchResult } from '../../types/diagnosis'
 import type { AnalysisInputStep, AnalysisReadiness, JdTab, ResumeInputTab } from './analysisUtils'
 import { formatFileSize, JD_MAX_LENGTH, jdSourceNames } from './analysisUtils'
-import { AnalysisStepper } from './AnalysisStepper'
 
 interface AnalysisInputViewProps {
   jdTab: JdTab
@@ -27,240 +27,254 @@ interface AnalysisInputViewProps {
   jdFetchState: JdFetchState
   handleJdUrlChange: (value: string) => void
   handleJdTextChange: (value: string) => void
-  handleJdFetch: () => Promise<void>
+  /** 링크 화면의 `다음`. 아직 읽지 않은 링크면 공고를 읽은 뒤 이력서로 넘어간다. */
+  handleJdLinkNext: () => Promise<void>
   handleFileInput: (event: ChangeEvent<HTMLInputElement>) => void
   handleDrop: (event: DragEvent<HTMLDivElement>) => void
-  setFile: (file: File | null) => void
   handleStartAnalysis: () => Promise<void>
-  handleResetInput: () => void
   inputStep: AnalysisInputStep
   handleSelectStep: (step: AnalysisInputStep) => void
   includeInterview: boolean
   setIncludeInterview: (value: boolean) => void
 }
 
-const jdModes = [{ value: 'link', label: '공고 링크' }, { value: 'paste', label: '직접 붙여넣기' }] as const
-const resumeModes = [{ value: 'file', label: '파일 올리기' }, { value: 'text', label: '직접 붙여넣기' }] as const
-const headings = { 1: '지원할 공고', 2: '내 이력서', 3: '무엇을 받아 볼까요' }
+const RESUME_MAX_LENGTH = 10_000
 
-function InputModeTabs<T extends string>({ name, modes, selected, onSelect }: {
-  name: string
-  modes: readonly [{ value: T; label: string }, { value: T; label: string }]
-  selected: T
-  onSelect: (value: T) => void
-}) {
-  return (
-    <div className="jd-tabs" role="tablist" aria-label={name}>
-      {modes.map(({ value, label }) => (
-        <button key={value} id={`input-tab-${value}`} type="button" role="tab"
-          aria-selected={selected === value} aria-controls="input-mode-panel"
-          tabIndex={selected === value ? 0 : -1}
-          className={selected === value ? 'jd-tab jd-tab--active' : 'jd-tab'}
-          onClick={() => onSelect(value)}
-          onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-            event.preventDefault()
-            const [first, last] = modes
-            const target = event.key === 'Home' ? first : event.key === 'End' || value === first.value ? last : first
-            onSelect(target.value)
-            document.getElementById(`input-tab-${target.value}`)?.focus()
-          }}>
-          {label}
-        </button>
-      ))}
-    </div>
-  )
+function CharCount({ value, max }: { value: string; max: number }) {
+  return <p className="char-count">{value.length.toLocaleString('ko-KR')} / {max.toLocaleString('ko-KR')}자</p>
 }
 
-function JdFetchSummary({ result }: { result: JdFetchResult }) {
-  const counts = result.sectionCounts
+function JobSummary({ jdFetchState, jdText, onChange, onEditText }: {
+  jdFetchState: JdFetchState
+  jdText: string
+  onChange: () => void
+  onEditText: () => void
+}) {
+  const fetched = jdFetchState.result
+  const counts = fetched?.sectionCounts
+  const rows = counts && ([
+    ['주요업무', counts.responsibilities], ['자격요건', counts.requirements],
+    ['우대사항', counts.preferred], ['기술', counts.techStack],
+  ] as const)
   return (
-    <div className="jd-fetch-summary" role="status">
-      <div className="start-status-row">
-        <strong>{result.title || '채용 공고'}</strong>
-        <span className="home-chip home-chip--success">불러왔어요</span>
-      </div>
-      <p className="field-help">{jdSourceNames.get(result.sourceSite) ?? result.sourceSite}</p>
-      {result.fetchMode === 'image-ocr' && <p className="field-help">이미지형 공고의 인식 결과를 확인해 주세요.</p>}
-      {counts && (
-        <>
-          <p className="field-help">공고에서 이렇게 나눠 읽었어요</p>
-          <ul className="jd-fetch-counts">
-            <li className="home-chip">주요업무 {counts.responsibilities}개</li>
-            <li className="home-chip">자격요건 {counts.requirements}개</li>
-            <li className="home-chip">우대사항 {counts.preferred}개</li>
-            <li className="home-chip">기술 {counts.techStack}개</li>
-          </ul>
-        </>
-      )}
-    </div>
+    <section className="input-job" aria-label="지원할 공고">
+      <h2 className="field-label">지원할 공고</h2>
+      <ul className="line-list">
+        <li>
+          <span className="line-list__text">
+            <strong>{fetched?.title || '직접 붙여넣은 공고'}</strong>
+            <small>{fetched
+              ? jdSourceNames.get(fetched.sourceSite) ?? fetched.sourceSite
+              : `${jdText.trim().length.toLocaleString('ko-KR')}자`}{counts && <span className="phone-only-inline">
+              {' · '}주요업무 {counts.responsibilities}개, 자격요건 {counts.requirements}개</span>}</small>
+          </span>
+          <button type="button" className="link-button" aria-label="공고 바꾸기" onClick={onChange}>바꾸기</button>
+        </li>
+        <li>
+          <span className="line-list__text">{fetched?.fetchMode === 'image-ocr'
+            ? '이미지에서 읽은 본문이에요. 맞는지 확인해 주세요.'
+            : '공고 본문'}</span>
+          <button type="button" className="link-button" onClick={onEditText}>확인, 수정</button>
+        </li>
+      </ul>
+      {rows && <div className="input-job__read wide-only">
+        <h2 className="field-label">공고에서 읽은 내용</h2>
+        <ul className="line-list line-list--compact">
+          {rows.map(([label, count]) => <li key={label}><span className="line-list__text">{label}</span><small>{count}개</small></li>)}
+        </ul>
+      </div>}
+    </section>
   )
 }
 
 export function AnalysisInputView({
   jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile,
   isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError,
-  isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop,
-  setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep, includeInterview, setIncludeInterview,
+  isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdLinkNext, handleFileInput, handleDrop,
+  handleStartAnalysis, inputStep, handleSelectStep, includeInterview, setIncludeInterview,
 }: AnalysisInputViewProps) {
-  const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
-  const fetchedJd = jdFetchState.result
+  // 붙여넣은 이력서는 `다음`을 눌러야 내용 확인 화면으로 바뀐다. 다시 들어왔을 때 이미 쓸 수 있는 글이면 바로 보여 준다.
+  const [isWritingResume, setIsWritingResume] = useState(() => Boolean(readiness.resume))
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const hasJdFetchError = jdFetchState.status === 'fetch-error'
-  const stepHeadingRef = useRef<HTMLHeadingElement>(null)
-  const previousStep = useRef(inputStep)
+  const writingResume = resumeInputTab === 'text' && isWritingResume
+  const screen = inputStep === 1 ? `jd-${jdTab}` : writingResume ? 'resume-text' : 'resume'
+  const previousScreen = useRef(screen)
+
   useEffect(() => {
-    if (previousStep.current === inputStep) return
-    previousStep.current = inputStep
-    stepHeadingRef.current?.focus()
-  }, [inputStep])
-  const activeMode = inputStep === 1 ? jdTab : resumeInputTab
+    if (previousScreen.current === screen) return
+    previousScreen.current = screen
+    headingRef.current?.focus()
+  }, [screen])
+
+  const errorMessage = formError && <p className="form-error" role="alert">{formError}</p>
+
+  if (screen === 'jd-link') {
+    return (
+      <section className="page" aria-labelledby="input-title">
+        <div className="page__narrow">
+          <h1 id="input-title" ref={headingRef} tabIndex={-1}>어떤 공고에 <br className="phone-break" />지원하세요?</h1>
+          <p className="page-sub">공고 링크를 붙여넣으면 주요업무를 나눠 읽어요.</p>
+          <form id="jd-link-form" className="jd-link" onSubmit={(event) => { event.preventDefault(); void handleJdLinkNext() }}>
+            <label className="field-label" htmlFor="jd-url">공고 링크</label>
+            <div className="jd-link__row">
+              <textarea id="jd-url" className="text-input" rows={1} inputMode="url" spellCheck={false}
+                placeholder="https://www.wanted.co.kr/wd/123456"
+                aria-describedby={hasJdFetchError ? 'jd-url-help jd-url-error' : 'jd-url-help'}
+                value={jdUrl} onChange={(event) => handleJdUrlChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  event.currentTarget.form?.requestSubmit()
+                }} />
+              <div className="dock dock--inline">
+                <button type="submit" className="cta-button" disabled={isFetchingJd || !jdUrl.trim()}>
+                  {isFetchingJd ? '공고 읽는 중' : '다음'}
+                </button>
+              </div>
+            </div>
+          </form>
+          <p id="jd-url-help" className="caption">원티드, 사람인, 잡코리아 링크를 읽을 수 있어요. 앱에서 공유한 글을 그대로 붙여넣어도 돼요.</p>
+          {isFetchingJd && <p className="caption" role="status">공고 본문을 불러오고 있어요.</p>}
+          {hasJdFetchError && <p id="jd-url-error" className="form-error" role="alert">{jdFetchState.message}</p>}
+          {errorMessage}
+          <ul className="line-list input-links">
+            <li>
+              <span className="line-list__text">링크가 열리지 않으면</span>
+              <button type="button" className="link-button" onClick={() => {
+                setJdTab('paste')
+                requestAnimationFrame(() => document.getElementById('jd-text')?.focus())
+              }}>본문 붙여넣기</button>
+            </li>
+          </ul>
+        </div>
+      </section>
+    )
+  }
+
+  if (screen === 'jd-paste') {
+    return (
+      <section className="page" aria-labelledby="input-title">
+        <PhoneBar onBack={() => setJdTab('link')} />
+        <div className="columns page__grow">
+          <div className="columns__main">
+            <h1 id="input-title" ref={headingRef} tabIndex={-1}>공고 본문을 <br className="phone-break" />붙여넣어 주세요</h1>
+            <p className="page-sub">주요업무와 자격요건이 들어 있으면 돼요.</p>
+            <label className="field-label input-field" htmlFor="jd-text">공고 내용</label>
+            <textarea id="jd-text" className="text-area text-area--tall" value={jdText}
+              onChange={(event) => handleJdTextChange(event.target.value)} aria-invalid={Boolean(formError) || undefined} />
+            <CharCount value={jdText} max={JD_MAX_LENGTH} />
+            {errorMessage}
+          </div>
+          <aside className="columns__side input-guide" aria-label="읽는 내용">
+            <h2 className="field-label">이런 내용을 찾아 읽어요</h2>
+            <ul className="line-list">
+              {['주요업무', '자격요건', '우대사항', '기술 스택'].map((label) => <li key={label}>{label}</li>)}
+            </ul>
+          </aside>
+        </div>
+        <div className="dock" role="group" aria-label="다음 단계">
+          <button type="button" className="cta-button" onClick={() => handleSelectStep(2)}>다음</button>
+          <button type="button" className="ghost-button wide-only" onClick={() => setJdTab('link')}>링크로 넣기</button>
+        </div>
+      </section>
+    )
+  }
+
+  const job = <JobSummary jdFetchState={jdFetchState} jdText={jdText} onChange={() => handleSelectStep(1)}
+    onEditText={() => { setJdTab('paste'); handleSelectStep(1) }} />
+
+  if (screen === 'resume-text') {
+    return (
+      <section className="page" aria-labelledby="input-title">
+        <PhoneBar onBack={() => setResumeInputTab('file')} />
+        <div className="columns page__grow">
+          <div className="columns__main">
+            <h1 id="input-title" ref={headingRef} tabIndex={-1}>이력서 본문을 <br className="phone-break" />붙여넣어 주세요</h1>
+            <p className="page-sub">프로젝트와 맡은 일이 들어 있으면 돼요.</p>
+            <label className="field-label input-field" htmlFor="resume-text">이력서 내용</label>
+            <textarea id="resume-text" className="text-area text-area--tall" value={resumeText}
+              onChange={(event) => setResumeText(event.target.value)} aria-invalid={Boolean(formError) || undefined} />
+            <CharCount value={resumeText} max={RESUME_MAX_LENGTH} />
+            {!formError && resumeText.trim() && readiness.resume && <p className="caption" role="status">{readiness.resume}</p>}
+            {errorMessage}
+          </div>
+          <div className="columns__side wide-only">{job}</div>
+        </div>
+        <div className="dock" role="group" aria-label="다음 단계">
+          <button type="button" className="cta-button" disabled={Boolean(readiness.resume)} onClick={() => setIsWritingResume(false)}>다음</button>
+          <button type="button" className="ghost-button wide-only" onClick={() => setResumeInputTab('file')}>파일로 올리기</button>
+        </div>
+      </section>
+    )
+  }
+
+  const usesText = resumeInputTab === 'text'
+  const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
+  const fileMeta = isCheckingResumeFile || !resumeFile ? '' : isResumeFileReady && resumeFileTextLength !== undefined
+    ? `${resumeFileTextLength.toLocaleString('ko-KR')}자 읽음` : formatFileSize(resumeFile.size)
+  const openWriting = () => { setIsWritingResume(true); setResumeInputTab('text') }
 
   return (
-    <section className="start-page" aria-labelledby="start-page-title">
-      <header className="start-page__head">
-        <h1 id="start-page-title">새 분석</h1>
-        <p className="start-page__sub">공고와 이력서를 넣으면 공고의 주요업무마다 내 경험이 맞는지 비교해 드려요.</p>
-      </header>
-
-      <AnalysisStepper
-        currentStep={inputStep}
-        isStepDone={(step) => step < inputStep}
-        canSelectStep={(step) => step === 1 || (!readiness.jd && !isFetchingJd && (step === 2 || !readiness.resume))}
-        onSelectStep={handleSelectStep}
-      />
-
-      <div className="start-layout">
-        <section className="step-card" aria-labelledby="analysis-step-title">
-          <h2 id="analysis-step-title" className="step-card__title" ref={stepHeadingRef} tabIndex={-1}>{headings[inputStep]}</h2>
-          {inputStep === 1 && <InputModeTabs name="공고 입력 방식" modes={jdModes} selected={jdTab} onSelect={setJdTab} />}
-          {inputStep === 2 && <InputModeTabs name="이력서 입력 방식" modes={resumeModes} selected={resumeInputTab} onSelect={setResumeInputTab} />}
-          {inputStep < 3 && (
-            <div id="input-mode-panel" role="tabpanel" aria-labelledby={`input-tab-${activeMode}`}>
-              {inputStep === 1 && jdTab === 'link' && (
-                <>
-                  <label className="field-label" htmlFor="jd-url">공고 주소</label>
-                  <div className="jd-link-controls">
-                    <textarea id="jd-url" className="text-input" rows={2} inputMode="url" spellCheck={false}
-                      placeholder="https://www.wanted.co.kr/wd/123456"
-                      aria-describedby={hasJdFetchError ? 'jd-url-help jd-url-error' : 'jd-url-help'}
-                      value={jdUrl} onChange={(event) => handleJdUrlChange(event.target.value)} />
-                    <button type="button" className="ghost-button" onClick={handleJdFetch} disabled={isFetchingJd || !jdUrl.trim()}>
-                      {isFetchingJd ? '불러오는 중…' : '불러오기'}
-                    </button>
-                  </div>
-                  <p id="jd-url-help" className="field-help">원티드, 사람인, 잡코리아 링크를 불러올 수 있어요. 모바일 상세 링크와 잡코리아 앱 공유 링크는 제목과 함께 붙여넣어도 돼요.</p>
-                  {isFetchingJd && <p className="field-help" role="status">공고 본문을 불러오고 있어요.</p>}
-                  {hasJdFetchError && (
-                    <>
-                      <p id="jd-url-error" className="form-error" role="alert">{jdFetchState.message}</p>
-                      <button type="button" className="ghost-button jd-recover-button" onClick={() => {
-                        setJdTab('paste')
-                        requestAnimationFrame(() => document.getElementById('jd-text')?.focus())
-                      }}>
-                        본문 직접 붙여넣기로 전환
-                      </button>
-                    </>
-                  )}
-                  {fetchedJd && <JdFetchSummary result={fetchedJd} />}
-                  {jdText.trim() && <p className="field-help">공고 본문은 ‘직접 붙여넣기’에서 확인하고 수정할 수 있어요.</p>}
-                </>
-              )}
-              {inputStep === 1 && jdTab === 'paste' && (
-                <>
-                  <label className="field-label" htmlFor="jd-text">공고 내용</label>
-                  <textarea id="jd-text" className="text-area" rows={8} value={jdText}
-                    onChange={(event) => handleJdTextChange(event.target.value)} aria-invalid={Boolean(formError) || undefined} />
-                  <p className="char-count">{jdText.length.toLocaleString()} / {JD_MAX_LENGTH.toLocaleString()}</p>
-                </>
-              )}
-              {inputStep === 2 && resumeInputTab === 'text' && (
-                <>
-                  <label className="field-label" htmlFor="resume-text">이력서 내용</label>
-                  <textarea id="resume-text" className="text-area" rows={8} value={resumeText}
-                    onChange={(event) => setResumeText(event.target.value)} aria-invalid={Boolean(formError) || undefined} />
-                  <p className="char-count">{resumeText.length.toLocaleString()} / 10,000</p>
-                  {!formError && readiness.resume && <p className="field-help" role="status">{readiness.resume}</p>}
-                </>
-              )}
-              {inputStep === 2 && resumeInputTab === 'file' && (
-                <>
-                  <div className={`dropzone${isDragging ? ' dropzone--active' : ''}`} onDragOver={(event) => {
-                    event.preventDefault()
-                    setIsDragging(true)
-                  }} onDragLeave={() => setIsDragging(false)} onDrop={handleDrop}>
-                    <div>
-                      <p className="dropzone__title">PDF나 Word 파일을 끌어다 놓으세요</p>
-                      <p className="dropzone__hint">10MB까지 올릴 수 있어요</p>
-                    </div>
-                    <label className="file-select-button">파일 고르기
-                      <input id="resume-file" className="sr-only" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                        onChange={handleFileInput} aria-describedby="resume-file-feedback" aria-invalid={hasFileError || undefined} />
-                    </label>
-                  </div>
-                  {resumeFile && (
-                    <div className="file-chip">
-                      <div className="file-chip__info">
-                        <strong className="file-chip__name">{resumeFile.name}</strong>
-                        <span className="file-chip__meta">{resumeFileTextLength === undefined ? formatFileSize(resumeFile.size) : `읽은 분량 ${resumeFileTextLength.toLocaleString()}자`}</span>
-                      </div>
-                      {isResumeFileReady && <span className="home-chip home-chip--success">읽었어요</span>}
-                      <button type="button" className="text-button" onClick={() => setFile(null)}>파일 제거</button>
-                    </div>
-                  )}
-                  <div id="resume-file-feedback" role="status">
-                    {readiness.resume && <p className={hasFileError ? 'form-error' : 'field-help'}>{readiness.resume}</p>}
-                  </div>
-                </>
-              )}
+    <section className="page" aria-labelledby="input-title">
+      <PhoneBar onBack={() => handleSelectStep(1)} />
+      <div className="columns page__grow input-resume">
+        <div className="columns__main">
+          <h1 id="input-title" ref={headingRef} tabIndex={-1}>이력서를 <br className="phone-break" />올려 주세요</h1>
+          <p className="page-sub">PDF나 Word, 10MB까지 올릴 수 있어요.</p>
+        </div>
+        <div className="columns__side input-resume__job">{job}</div>
+        <section className="input-resume__file" aria-label="내 이력서">
+          <h2 className="field-label phone-only">내 이력서</h2>
+          <input ref={fileInputRef} id="resume-file" className="sr-only" type="file" aria-label="이력서 파일" tabIndex={-1}
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={handleFileInput} aria-describedby="resume-file-feedback" aria-invalid={hasFileError || undefined} />
+          {usesText ? (
+            <div className="file-card">
+              <LineIcon name="file" size={22} strokeWidth={1.7} />
+              <span className="line-list__text"><strong>직접 붙여넣은 이력서</strong><small>{resumeText.trim().length.toLocaleString('ko-KR')}자</small></span>
+              <button type="button" className="link-button" aria-label="이력서 바꾸기" onClick={openWriting}>바꾸기</button>
+            </div>
+          ) : resumeFile ? (
+            <div className="file-card">
+              <LineIcon name="file" size={22} strokeWidth={1.7} />
+              <span className="line-list__text"><strong>{resumeFile.name}</strong>{fileMeta && <small>{fileMeta}</small>}</span>
+              <button type="button" className="link-button" aria-label="이력서 바꾸기" onClick={() => fileInputRef.current?.click()}>바꾸기</button>
+            </div>
+          ) : (
+            <div className={isDragging ? 'dropzone dropzone--active' : 'dropzone'} onDragOver={(event) => {
+              event.preventDefault()
+              setIsDragging(true)
+            }} onDragLeave={() => setIsDragging(false)} onDrop={handleDrop}>
+              <p className="wide-only">파일을 여기에 끌어다 놓으세요</p>
+              <button type="button" className="file-select-button" aria-describedby="resume-file-feedback"
+                onClick={() => fileInputRef.current?.click()}>파일 고르기</button>
             </div>
           )}
-          {inputStep === 2 && (
-            <>
-              <p className="field-help">이력서는 이번 분석에만 쓰고 서버에 저장하지 않아요. 다음 분석 때 다시 올려 주세요.</p>
-              <p className="field-help">이름·연락처·주소를 가리고 제출해 주세요. 분석 시 외부 AI 서비스로 전송될 수 있어요.</p>
-            </>
-          )}
-          {inputStep === 3 && (
-            <>
-              <ul className="analysis-options">
-                <li><strong>공고 적합도</strong><span className="home-chip">기본</span></li>
-                <li><strong>문장 첨삭</strong><span className="home-chip">기본</span></li>
-                <li>
-                  <label><input type="checkbox" checked={includeInterview} onChange={(event) => setIncludeInterview(event.target.checked)} />
-                    면접 예상 질문
-                  </label>
-                </li>
-              </ul>
-              <p className="field-help">분석에는 30초쯤 걸려요. 분석 1회가 차감돼요.</p>
-              {includeInterview && <p className="field-help">분석 뒤에 질문을 생성해요. 분석 결과에서 확인할 수 있어요.</p>}
-            </>
-          )}
-          {formError && <p className="form-error" role="alert">{formError}</p>}
+          <div id="resume-file-feedback" role="status">
+            {!usesText && resumeFile && readiness.resume && <p className={hasFileError ? 'form-error' : 'caption'}>{readiness.resume}</p>}
+          </div>
+          <ul className="line-list input-links">
+            {!usesText && (!resumeFile || hasFileError) && <li>
+              <span className="line-list__text">파일이 없으면</span>
+              <button type="button" className="link-button" onClick={openWriting}>본문 붙여넣기</button>
+            </li>}
+            {(usesText || resumeFile) && <li>
+              <label className="line-list__text" htmlFor="include-interview">면접 예상 질문도 받기</label>
+              <input id="include-interview" type="checkbox" checked={includeInterview}
+                onChange={(event) => setIncludeInterview(event.target.checked)} />
+            </li>}
+            <li><span className="line-list__text">이력서는 분석에만 쓰고 저장하지 않아요</span><LineIcon name="lock" size={16} /></li>
+          </ul>
+          <p className="caption">이름, 연락처, 주소는 가리고 올려 주세요. 분석할 때 외부 AI 서비스로 전송될 수 있어요.</p>
+          {errorMessage}
         </section>
-
-        <aside className="rail-card start-rail" aria-labelledby="analysis-summary-title">
-          <h2 id="analysis-summary-title">분석할 내용</h2>
-          <dl>
-            <div><dt>공고</dt><dd>{fetchedJd?.title || (jdText.trim() ? '직접 붙여넣기' : '입력 전')}</dd></div>
-            <div><dt>이력서</dt><dd>{resumeInputTab === 'file' ? resumeFile?.name ?? '입력 전' : resumeText.trim() ? '직접 붙여넣기' : '입력 전'}</dd></div>
-            <div><dt>받아 볼 것</dt><dd>공고 적합도, 문장 첨삭{includeInterview && ', 면접 예상 질문'}</dd></div>
-          </dl>
-          <button type="button" className="text-button" onClick={handleResetInput}>입력 초기화</button>
-        </aside>
       </div>
-
-      <div className="step-nav" aria-label="단계 이동" role="group">
-        {inputStep > 1 && (
-          <button type="button" className="ghost-button" onClick={() => handleSelectStep(inputStep === 3 ? 2 : 1)}>이전</button>
-        )}
-        {inputStep === 3 ? (
-          <button type="button" className="cta-button step-nav__next" disabled={Boolean(readiness.jd || readiness.resume)}
-            onClick={handleStartAnalysis}>분석 시작하기</button>
-        ) : (
-          <button type="button" className="cta-button step-nav__next"
-            onClick={() => handleSelectStep(inputStep === 1 ? 2 : 3)}
-            disabled={isFetchingJd || (inputStep === 2 && Boolean(readiness.resume))}>다음</button>
-        )}
+      <div className="dock dock--note" role="group" aria-label="분석 시작">
+        <button type="button" className="cta-button" disabled={Boolean(readiness.jd || readiness.resume)}
+          onClick={() => void handleStartAnalysis()}>분석 시작</button>
+        <p className="caption">30초쯤 걸리고, 분석 1번을 써요</p>
       </div>
     </section>
   )

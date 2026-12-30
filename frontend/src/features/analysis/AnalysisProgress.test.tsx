@@ -6,29 +6,29 @@ import { createAnalysisProgressState, updateAnalysisTask } from './analysisProgr
 describe('AnalysisProgress', () => {
   afterEach(() => cleanup())
 
-  it('shows current work and accessible busy state', () => {
-    let state = createAnalysisProgressState(1)
-    state = updateAnalysisTask(state, 'resume', 'running')
+  it('실제 값만 붙여 지금 하는 일을 알리고 가짜 진행률은 보여 주지 않는다', () => {
+    const state = updateAnalysisTask(createAnalysisProgressState(1), 'resume', 'running')
 
-    render(<AnalysisProgress state={state} />)
+    render(<AnalysisProgress state={state} info={{ dutyCount: 5, resumeLength: 3200, includeInterview: true }} />)
 
     expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByRole('heading', { name: '이력서와 입력을 확인하고 있습니다' })).toBeInTheDocument()
-    expect(screen.getByText('이력서 분석')).toBeInTheDocument()
-    expect(screen.getByText('JD 적합도')).toBeInTheDocument()
-    expect(screen.queryByText('문장 첨삭')).not.toBeInTheDocument()
-    expect(screen.queryByText('ATS 분석')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '이력서에서 근거를 찾고 있어요' })).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+      '공고 읽기주요업무 5개', '이력서 읽기3,200자', '주요업무마다 근거 찾기진행 중', '면접 예상 질문 만들기기다리는 중',
+    ])
+    expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument()
   })
 
-  it('shows terminal text instead of a fake percentage', () => {
+  it('모르는 값은 비워 두고, 끝나면 결과 화면에 자리를 넘긴다', () => {
     let state = createAnalysisProgressState(1)
+    const { rerender } = render(<AnalysisProgress state={updateAnalysisTask(state, 'resume', 'running')} />)
+    expect(screen.queryByText(/주요업무 \d+개/)).not.toBeInTheDocument()
+    expect(screen.queryByText('면접 예상 질문 만들기')).not.toBeInTheDocument()
+
     for (const key of ['resume', 'match'] as const) state = updateAnalysisTask(state, key, 'succeeded')
-
-    render(<AnalysisProgress state={state} />)
-
-    expect(screen.getByRole('heading', { name: '분석이 완료되었습니다' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '분석 진행 상태' })).toHaveAttribute('aria-busy', 'false')
-    expect(screen.queryByText(/%/)).not.toBeInTheDocument()
+    rerender(<AnalysisProgress state={state} />)
+    expect(screen.queryByRole('region', { name: '분석 진행 상태' })).not.toBeInTheDocument()
   })
 
   it('shows quota guidance instead of the generic analysis failure', () => {
@@ -37,6 +37,7 @@ describe('AnalysisProgress', () => {
       code: 'AI_QUOTA_EXCEEDED',
       message: '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다. 남은 횟수: 0/20회. 다음 이용 가능 시각: 2026. 9. 18. 오전 12:00',
     })
+    state = updateAnalysisTask(state, 'match', 'skipped', { message: '이력서 분석이 완료되지 않아 실행하지 못했습니다.' })
 
     render(<AnalysisProgress state={state} />)
 

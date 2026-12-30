@@ -109,9 +109,9 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
 
     render(<App />)
 
-    await screen.findByRole('button', { name: '새 분석' })
-    expect(screen.queryByRole('button', { name: '분석 기록' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '관리자' })).not.toBeInTheDocument()
+    await userEvent.setup().click(await screen.findByRole('button', { name: '내 계정' }))
+    expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /AI 사용량/ })).not.toBeInTheDocument()
   })
 
   it('ADMIN은 메뉴로 들어가 카드·추이·비중·로그 표를 본다', async () => {
@@ -119,10 +119,10 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(session('ADMIN'))
     render(<App />)
     const user = userEvent.setup()
-    const adminMenu = await screen.findByRole('button', { name: '관리자' })
+    await user.click(await screen.findByRole('button', { name: '내 계정' }))
 
     routeAdminApi({})
-    await user.click(adminMenu)
+    await user.click(screen.getByRole('button', { name: /AI 사용량/ }))
 
     expect(await screen.findByRole('heading', { name: 'AI 사용량', level: 1 })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/admin/ai-usage')
@@ -131,7 +131,7 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
     expect(screen.getByText('2.5%')).toBeInTheDocument()
     expect(screen.getByText('비용 미계산 2건')).toBeInTheDocument()
     expect(screen.getByText('사용자 2명')).toBeInTheDocument()
-    expect(screen.getByText(/실제 청구액과 다를 수 있습니다/)).toBeInTheDocument()
+    expect(screen.getAllByText(/실제 청구와 다를 수 있어요/).length).toBeGreaterThan(0)
     expect(screen.getByRole('list', { name: '일별 예상 비용과 호출 수' }).children).toHaveLength(30)
     expect(within(screen.getByRole('table', { name: '기능별' })).getByText('JD 매칭')).toBeInTheDocument()
     await user.click(screen.getByText('모델별 사용량'))
@@ -265,9 +265,10 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
 
     await screen.findByText('실패 TIMEOUT')
     vi.mocked(globalThis.fetch).mockResolvedValueOnce({ ok: status === 204, status } as Response)
+    await user.click(screen.getByRole('button', { name: '내 계정' }))
     await user.click(screen.getByRole('button', { name: '로그아웃' }))
 
-    expect(await screen.findByRole('button', { name: 'Google로 시작하기' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Google 계정으로 로그인' })).toBeInTheDocument()
     expect(window.location.pathname).toBe('/')
   })
 
@@ -305,9 +306,9 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
     render(<App />)
     const user = userEvent.setup()
 
-    expect(await screen.findByRole('heading', { name: '관리자 권한이 필요합니다' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '관리자만 볼 수 있어요' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'AI 품질 평가' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '홈으로 가기' }))
+    await user.click(screen.getByRole('button', { name: '홈으로' }))
     expect(window.location.pathname).toBe('/')
   })
 
@@ -318,7 +319,7 @@ describe('AI 사용량 관리자 대시보드 (TC-12·TC-14)', () => {
 
     await act(async () => { render(<App />) })
 
-    expect(screen.getByRole('button', { name: 'Google로 시작하기' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'AI 품질 평가' })).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })

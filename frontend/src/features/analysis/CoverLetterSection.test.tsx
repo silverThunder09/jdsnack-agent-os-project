@@ -49,7 +49,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
 
   it('문항은 다섯 개까지 추가하고 삭제할 수 있다', async () => {
     const user = userEvent.setup()
-    render(<CoverLetterSection resumeText={resumeText} />)
+    render(<CoverLetterSection resumeText={resumeText} onBack={vi.fn()} />)
 
     const add = screen.getByRole('button', { name: /문항 추가/ })
     for (let count = 0; count < 4; count++) await user.click(add)
@@ -65,7 +65,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
   it('문항별 경험 후보·개요·초안·글자 수와 근거 부족·글자 수 부족 안내를 입력 순서대로 보여준다', async () => {
     const user = userEvent.setup()
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(json({ success: true, data: { answers } }))
-    render(<CoverLetterSection resumeText={resumeText} />)
+    render(<CoverLetterSection resumeText={resumeText} onBack={vi.fn()} />)
 
     await fillRow(user, 1, '협업 경험', '100')
     await user.click(screen.getByRole('button', { name: /문항 추가/ }))
@@ -89,19 +89,26 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
     })
 
     const first = await screen.findByRole('article', { name: '1번 문항 결과' })
-    expect(within(first).getByRole('heading', { name: '1. 협업 경험' })).toBeInTheDocument()
-    expect(within(first).getByText('경험 후보').nextElementSibling).toHaveTextContent('협업 리뷰를 운영했습니다.')
+    expect(within(first).getByRole('heading', { name: '협업 경험' })).toBeInTheDocument()
+    expect(within(first).getByText('이력서에서 가져온 문장').nextElementSibling).toHaveTextContent('협업 리뷰를 운영했습니다.')
     expect(within(first).getAllByRole('listitem').map((item) => item.textContent)).toContain('결제 API 응답 시간을 40% 줄였습니다.')
-    expect(within(first).getByText(answers[0].draft)).toBeInTheDocument()
+    const draft = within(first).getByRole('textbox', { name: '초안' })
+    expect(draft).toHaveValue(answers[0].draft)
     expect(within(first).getByText(`${countCharacters(answers[0].draft)} / 100자`)).toBeInTheDocument()
 
+    await user.type(draft, ' 고쳤습니다.')
+    await user.click(screen.getByRole('button', { name: '문항 2' }))
     const second = screen.getByRole('article', { name: '2번 문항 결과' })
     expect(within(second).getByText(/근거 부족/)).toBeInTheDocument()
-    expect(within(second).queryByText('답변 초안')).not.toBeInTheDocument()
+    expect(within(second).queryByRole('textbox')).not.toBeInTheDocument()
 
+    await user.click(screen.getByRole('button', { name: '다음 문항' }))
     const third = screen.getByRole('article', { name: '3번 문항 결과' })
     expect(within(third).getByText(/글자 수 부족/)).toBeInTheDocument()
-    expect(within(third).getByText('경험 후보')).toBeInTheDocument()
+    expect(within(third).getByText('이력서에서 가져온 문장')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '문항 1' }))
+    expect(screen.getByRole('textbox', { name: '초안' })).toHaveValue(`${answers[0].draft} 고쳤습니다.`)
   })
 
   it.each([5, 8])('AC-01 TC-02 자기소개서 한도 %i회 초과 시 남은 횟수와 서울 초기화 시각을 안내한다', async (limit) => {
@@ -115,7 +122,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
         metadata: { ...(limit === 5 ? { quotaType: 'ANALYSIS' } : {}), limit, remaining: 0, resetAt: '2026-12-08T00:00:00+09:00', retryAfter: 100 },
       },
     }, 429))
-    render(<CoverLetterSection resumeText={resumeText} />)
+    render(<CoverLetterSection resumeText={resumeText} onBack={vi.fn()} />)
 
     await fillRow(user, 1, '협업 경험', '100')
     await user.click(screen.getByRole('button', { name: '초안 만들기' }))
@@ -129,7 +136,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
 
   it('빈 문항이나 범위를 벗어난 제한은 요청하지 않고 안내한다', async () => {
     const user = userEvent.setup()
-    render(<CoverLetterSection resumeText={resumeText} />)
+    render(<CoverLetterSection resumeText={resumeText} onBack={vi.fn()} />)
 
     await user.click(screen.getByRole('button', { name: '초안 만들기' }))
     expect(screen.getByRole('alert')).toHaveTextContent('1번 문항: 문항을 입력해주세요.')
@@ -144,7 +151,7 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
     const user = userEvent.setup()
     let resolve: (value: Response) => void = () => {}
     vi.mocked(globalThis.fetch).mockImplementationOnce(() => new Promise<Response>((done) => { resolve = done }))
-    render(<CoverLetterSection resumeText={resumeText} />)
+    render(<CoverLetterSection resumeText={resumeText} onBack={vi.fn()} />)
 
     await fillRow(user, 1, '협업 경험', '100')
     await user.click(screen.getByRole('button', { name: '초안 만들기' }))
@@ -153,7 +160,9 @@ describe('자기소개서 초안 섹션 (TC-01·TC-02·TC-03)', () => {
     expect(screen.getByLabelText('1번 문항')).toBeDisabled()
     resolve(json({ success: true, data: { answers: [answers[0]] } }))
     expect(await screen.findByRole('article', { name: '1번 문항 결과' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '문항 고치기' }))
     expect(screen.getByLabelText('1번 문항')).toBeEnabled()
+    expect(screen.getByLabelText('1번 문항')).toHaveValue('협업 경험')
   })
 
   it('글자 수는 공백·줄바꿈·보조 평면 문자를 한 글자로 센다', () => {

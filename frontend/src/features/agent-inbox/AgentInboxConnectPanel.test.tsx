@@ -21,7 +21,6 @@ function renderPanel(overrides: Partial<ComponentProps<typeof AgentInboxConnectP
     error: '',
     onIssue: vi.fn(async () => null),
     onRevoke: vi.fn(async () => true),
-    onDismissKey: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
   }
@@ -38,19 +37,19 @@ describe('AgentInboxConnectPanel', () => {
   it('TC-17 연결 상태와 키 접두사·마지막 수신을 보여 준다', () => {
     renderPanel()
 
-    const dialog = screen.getByRole('dialog', { name: '에이전트 연결' })
-    expect(within(dialog).getByText('연결됨')).toBeInTheDocument()
-    expect(within(dialog).getByText('jds_abcdefg…')).toBeInTheDocument()
-    expect(within(dialog).getByText(/마지막 수신/)).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '키 재발급' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '연결 해제' })).toBeInTheDocument()
+    const status = within(screen.getByRole('complementary', { name: '연결 상태' }))
+    expect(status.getByText('연결됨')).toBeInTheDocument()
+    expect(status.getByText('jds_abcdefg…')).toBeInTheDocument()
+    expect(status.getByText('마지막 수신')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '키 재발급' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '연결 해제' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '연결 키' })).not.toBeInTheDocument()
   })
 
   it('TC-17 연결이 없으면 연결 키 만들기만 보여 준다', () => {
     renderPanel({ status: noKey })
 
-    expect(screen.getByText('연결 안 됨')).toBeInTheDocument()
-    expect(screen.getByText('아직 연결된 에이전트가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('아직 연결 안 됨')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '연결 키 만들기' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '연결 해제' })).not.toBeInTheDocument()
   })
@@ -64,40 +63,20 @@ describe('AgentInboxConnectPanel', () => {
     expect(screen.getByText(/POST \/api\/agent-inbox\/postings/)).toBeInTheDocument()
   })
 
-  it('TC-17 발급한 키는 한 번만 보여 주고 닫으면 사라진다', async () => {
+  it('TC-17 발급한 키는 한 번만 보여 준다고 알리고 복사한 뒤 화면을 닫는다', async () => {
     const user = userEvent.setup()
-    const onDismissKey = vi.fn()
-    const { rerender } = render(
-      <AgentInboxConnectPanel
-        status={connectedKey}
-        revealedKey={{ key: 'jds_newkey1234', prefix: 'jds_newkey1', createdAt: '2026-12-16T01:00:00Z' }}
-        isIssuing={false}
-        error=""
-        onIssue={vi.fn(async () => null)}
-        onRevoke={vi.fn(async () => true)}
-        onDismissKey={onDismissKey}
-        onClose={vi.fn()}
-      />,
-    )
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    const props = renderPanel({ revealedKey: { key: 'jds_newkey1234', prefix: 'jds_newkey1', createdAt: '2026-12-16T01:00:00Z' } })
 
-    expect(screen.getByText('jds_newkey1234')).toBeInTheDocument()
-    expect(screen.getByText(/키는 지금 한 번만 보여 줍니다/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '닫기' }))
-    expect(onDismissKey).toHaveBeenCalledTimes(1)
-
-    rerender(
-      <AgentInboxConnectPanel
-        status={connectedKey}
-        revealedKey={null}
-        isIssuing={false}
-        error=""
-        onIssue={vi.fn(async () => null)}
-        onRevoke={vi.fn(async () => true)}
-        onDismissKey={onDismissKey}
-        onClose={vi.fn()}
-      />,
-    )
-    expect(screen.queryByText('jds_newkey1234')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('이 키를 에이전트에 넣어 주세요')
+    expect(screen.getByRole('textbox', { name: '연결 키' })).toHaveValue('jds_newkey1234')
+    expect(screen.getByRole('textbox', { name: '연결 키' })).toHaveAttribute('readonly')
+    expect(screen.getByText(/키는 지금 한 번만 보여 드려요/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '복사' }))
+    expect(writeText).toHaveBeenCalledWith('jds_newkey1234')
+    expect(await screen.findByText('복사했어요.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '다 넣었어요' }))
+    expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
   it('TC-17 연결 해제는 확인을 받은 뒤에만 실행한다', async () => {
@@ -112,13 +91,5 @@ describe('AgentInboxConnectPanel', () => {
     confirm.mockReturnValue(true)
     await user.click(screen.getByRole('button', { name: '연결 해제' }))
     await waitFor(() => expect(props.onRevoke).toHaveBeenCalledTimes(1))
-  })
-
-  it('TC-17 Esc로 팝업을 닫는다', async () => {
-    const user = userEvent.setup()
-    const props = renderPanel()
-
-    await user.keyboard('{Escape}')
-    expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 })

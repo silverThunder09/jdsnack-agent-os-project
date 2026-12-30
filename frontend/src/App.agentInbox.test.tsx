@@ -2,8 +2,8 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
-const INBOX_HEADING = '에이전트가 찾아온 공고를 골라 쓰세요'
-const PUBLIC_HEADING = /지원 버튼 누르기 전에/
+const INBOX_HEADING = /아직 받은 공고가 없어요/
+const PUBLIC_HEADING = /이력서를 공고에 맞춰 고치는 일/
 
 function mockJsonResponse(payload: unknown) {
   return { ok: true, json: async () => payload } as Response
@@ -54,8 +54,8 @@ describe('에이전트 추천함 주소 진입', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: INBOX_HEADING })).toBeInTheDocument()
-    expect(screen.getByRole('navigation', { name: '주요 내비게이션' })).toHaveTextContent('에이전트 추천함')
-    expect(screen.getByRole('button', { name: '에이전트 추천함' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('navigation', { name: '주요 내비게이션' })).toHaveTextContent('추천받은 공고')
+    expect(screen.getByRole('button', { name: '추천받은 공고' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('비로그인 사용자는 /agent-inbox에서 추천함 대신 공개 홈만 본다', async () => {
