@@ -44,7 +44,8 @@ export function ResultItemDetail({ tab, item, question, onPrepareAnswer }: {
   tab: Exclude<ResultTab, 'requirements'>
   item: ResultItem
   question?: InterviewQuestion
-  onPrepareAnswer: () => void
+  /** 없으면 질문만 보여 준다. */
+  onPrepareAnswer?: () => void
 }) {
   const missing = item.verdict?.[1] === 'no'
   return (
@@ -67,7 +68,7 @@ export function ResultItemDetail({ tab, item, question, onPrepareAnswer }: {
       {question && <section>
         <h3>면접에서 물어볼 수 있어요</h3>
         <p className="result-detail__question">{question.question}</p>
-        <button type="button" className="link-button" onClick={onPrepareAnswer}>답변 준비하기</button>
+        {onPrepareAnswer && <button type="button" className="link-button" onClick={onPrepareAnswer}>답변 준비하기</button>}
       </section>}
     </div>
   )

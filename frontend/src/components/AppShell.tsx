@@ -3,7 +3,7 @@ import { usePhone } from '../hooks/usePhone'
 import { LineIcon } from './LineIcon'
 import './AppShell.css'
 
-export type AppView = 'home' | 'result' | 'resume' | 'cover' | 'questions' | 'interview' | 'inbox' | 'admin'
+export type AppView = 'home' | 'example' | 'result' | 'resume' | 'cover' | 'questions' | 'interview' | 'inbox' | 'admin'
 
 interface AppShellProps {
   children: ReactNode
@@ -23,8 +23,9 @@ const navigation: { view: AppView; label: string }[] = [
   { view: 'inbox', label: '추천받은 공고' },
 ]
 
-/** 결과에서 이어지는 화면은 상단 메뉴에서 `분석 결과`로 표시한다. */
+/** 이어지는 화면은 상단 메뉴에서 출발한 메뉴로 표시한다. */
 function menuView(view: AppView | undefined): AppView | undefined {
+  if (view === 'example') return 'home'
   return view === 'resume' || view === 'cover' || view === 'questions' ? 'result' : view
 }
 

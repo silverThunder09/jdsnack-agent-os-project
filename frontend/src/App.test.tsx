@@ -197,6 +197,22 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByRole('heading', firstHeading)).toBeInTheDocument()
   })
 
+  it('#700 예시 결과를 보고 돌아와도 입력이 남고, 요청을 보내거나 결과 메뉴를 열지 않는다', async () => {
+    const user = userEvent.setup()
+    await renderAuthenticatedApp()
+    await user.type(screen.getByLabelText('공고 링크'), 'https://www.wanted.co.kr/wd/1')
+    await user.click(screen.getByRole('button', { name: '예시 결과' }))
+
+    expect(screen.getByRole('heading', { name: '주요업무 5개 중 4개는 근거가 있어요', level: 1 })).toHaveFocus()
+    const nav = within(screen.getByRole('navigation', { name: '주요 내비게이션' }))
+    expect(nav.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
+    expect(nav.getByRole('button', { name: '분석 결과' })).toHaveAttribute('aria-disabled', 'true')
+
+    await user.click(screen.getByRole('button', { name: '내 공고로 분석하기' }))
+    expect(screen.getByLabelText('공고 링크')).toHaveValue('https://www.wanted.co.kr/wd/1')
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('AC-01 / TC-01 분석 기록과 목업 메뉴 및 계정 목업 영역이 없다', async () => {
     await renderAuthenticatedApp()
 
