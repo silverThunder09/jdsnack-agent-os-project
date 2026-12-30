@@ -4,7 +4,7 @@ import { Article, Facts, LegalValue } from './LegalParts'
 export function PrivacyPolicy() {
   return <>
     <p className="page-sub">시행일: <LegalValue field="effectiveDate" /></p>
-    <p>JDSnack 서비스(이하 “서비스”)를 운영하는 개인 운영자(이하 “운영자”, 이름은 제11조)는 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고 관련 문의를 처리하기 위해 이 처리방침을 둡니다.</p>
+    <p>JDSnack 서비스(이하 “서비스”)를 운영하는 <LegalValue field="operatorName" />(이하 “운영자”)은 「개인정보 보호법」에 따라 이용자의 개인정보를 보호하고 관련 문의를 처리하기 위해 이 처리방침을 둡니다.</p>
 
     <Article title="제1조 (개인정보의 처리 목적)">
       <p>운영자는 다음 목적으로만 개인정보를 처리합니다.</p>
@@ -131,9 +131,10 @@ export function PrivacyPolicy() {
       </ol>
     </Article>
 
-    <Article title="제11조 (개인정보 보호책임자)">
+    <Article title="제11조 (개인정보 보호 담당)">
+      <p>개인정보 보호 업무와 관련 문의는 아래에서 처리합니다.</p>
       <Facts rows={[
-        ['이름', <LegalValue field="operatorName" />],
+        ['담당', <LegalValue field="operatorName" />],
         ['이메일', <LegalValue field="contactEmail" />],
       ]} />
     </Article>

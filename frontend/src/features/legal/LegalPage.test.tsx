@@ -37,7 +37,7 @@ describe('이용약관과 개인정보 처리방침 (#700)', () => {
     Object.assign(legalInfo, { operatorName: null, contactEmail: null })
     window.history.replaceState({}, '', '/privacy')
     const { unmount } = render(<App />)
-    expect(screen.getByText('[확인 필요: 운영자 이름]')).toBeVisible()
+    expect(screen.getAllByText('[확인 필요: 운영자 이름]').length).toBeGreaterThan(0)
     expect(screen.getAllByText('[확인 필요: 연락 이메일]').length).toBeGreaterThan(0)
     unmount()
 
@@ -47,7 +47,7 @@ describe('이용약관과 개인정보 처리방침 (#700)', () => {
     })
     render(<App />)
     expect(screen.queryByText(/확인 필요/)).not.toBeInTheDocument()
-    expect(screen.getByText('예시 운영자')).toBeVisible()
+    expect(screen.getByText('예시 운영자', { selector: 'dd' })).toBeVisible()
     expect(screen.getAllByRole('link', { name: 'help@example.com' })[0]).toHaveAttribute('href', 'mailto:help@example.com')
   })
 })

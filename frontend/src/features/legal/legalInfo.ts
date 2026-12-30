@@ -4,7 +4,7 @@
  * null이 남아 있으면 운영에 올리지 않는다.
  */
 export interface LegalInfo {
-  /** 운영자이자 개인정보 보호책임자의 이름 */
+  /** 문서에 적는 운영자 이름. 개인정보 문의를 처리하는 곳의 이름으로도 쓴다. */
   operatorName: string | null
   /** 개인정보 요청과 탈퇴 요청을 받는 이메일 */
   contactEmail: string | null
@@ -17,7 +17,7 @@ export interface LegalInfo {
 }
 
 export const legalInfo: LegalInfo = {
-  operatorName: null,
+  operatorName: 'JDSnack 운영팀',
   contactEmail: null,
   effectiveDate: null,
   serverCountry: null,

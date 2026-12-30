@@ -5,7 +5,7 @@ export function TermsOfService() {
     <p className="page-sub">시행일: <LegalValue field="effectiveDate" /></p>
 
     <Article title="제1조 (목적)">
-      <p>이 약관은 JDSnack 운영자 <LegalValue field="operatorName" />(이하 “운영자”)가 제공하는 JDSnack 서비스(이하 “서비스”)를 이용하는 조건과 절차, 운영자와 이용자의 권리와 의무를 정합니다.</p>
+      <p>이 약관은 <LegalValue field="operatorName" />(이하 “운영자”)이 제공하는 JDSnack 서비스(이하 “서비스”)를 이용하는 조건과 절차, 운영자와 이용자의 권리와 의무를 정합니다.</p>
     </Article>
 
     <Article title="제2조 (정의)">
