@@ -9,6 +9,9 @@ export interface SentenceLocation {
 export type SentenceEditState = 'applied' | 'skipped'
 export type SentenceEditStates = Partial<Record<number, SentenceEditState>>
 
+/** 문장 순번마다 빈칸에 넣은 값. */
+export type SentenceFills = Partial<Record<number, string[]>>
+
 export interface ResumeSegment {
   text: string
   /** 고칠 문장이면 첨삭 순번. */
@@ -31,6 +34,32 @@ export function locateSentenceEdits(resumeText: string, edits: SentenceEdit[]): 
     locations.push({ start, end, index })
   })
   return locations.sort((left, right) => left.start - right.start)
+}
+
+export function isSentenceFilled({ blanks = [] }: SentenceEdit, values: string[] = []): boolean {
+  return blanks.every((_, index) => Boolean(values[index]?.trim()))
+}
+
+const particlePairs = [['은', '는'], ['이', '가'], ['을', '를'], ['과', '와'], ['으로', '로']]
+
+/** 빈칸 바로 뒤의 조사를 넣은 말의 받침에 맞춘다. 한글로 끝나지 않으면 그대로 둔다. */
+function matchParticle(value: string, after: string): string {
+  const particle = /^(으로|[은는이가을를과와로])(?=[\s,.]|$)/.exec(after)?.[1]
+  const syllable = value.charCodeAt(value.length - 1) - 0xac00
+  const pair = particlePairs.find((candidates) => particle && candidates.includes(particle))
+  if (!particle || !pair || syllable < 0 || syllable > 11_171) return after
+  const final = syllable % 28
+  const usesFirst = final > 0 && !(pair[1] === '로' && final === 8)
+  return pair[usesFirst ? 0 : 1] + after.slice(particle.length)
+}
+
+/** 채운 빈칸만 바꾼 문장. 안 채운 빈칸은 서버가 준 `[안내 문구]`로 남는다. */
+export function fillSentence({ improved, blanks = [] }: SentenceEdit, values: string[] = []): string {
+  return blanks.reduce((text, { start, end }, index) => {
+    const value = values[index]?.trim()
+    const after = improved.slice(end, blanks[index + 1]?.start)
+    return text + (value ? value + matchParticle(value, after) : improved.slice(start, end) + after)
+  }, improved.slice(0, blanks[0]?.start))
 }
 
 function segments(resumeText: string, locations: SentenceLocation[], textOf: (location: SentenceLocation) => string): ResumeSegment[] {

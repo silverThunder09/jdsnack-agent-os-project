@@ -9,7 +9,7 @@ import { interviewQuestionDuty } from './interviewQuestions'
 import { RequirementsPanel, ResultItemDetail, ResultItemList, ResultPrint } from './ResultMatchContent'
 import { resultHeading, resultItems, type ResultItem, type ResultTab } from './resultItems'
 import { SentenceFix } from './SentenceFix'
-import type { SentenceEditState, SentenceEditStates } from './sentenceEdits'
+import type { SentenceEditState, SentenceEditStates, SentenceFills } from './sentenceEdits'
 import './AnalysisResultView.css'
 
 const resultTabs: { id: ResultTab; label: string }[] = [
@@ -21,6 +21,9 @@ const resultTabs: { id: ResultTab; label: string }[] = [
 export interface SentenceFixing {
   status: 'idle' | 'loading' | 'success' | 'error'
   edits?: SentenceEdit[]
+  /** 채운 빈칸을 넣은 문장. 인쇄에 쓴다. */
+  filledEdits?: SentenceEdit[]
+  fills: SentenceFills
   message?: string
   states: SentenceEditStates
   /** 지금 고치고 있는 문장. 없으면 결과를 읽는 중이다. */
@@ -31,6 +34,7 @@ export interface SentenceFixing {
   startLabel?: string
   start: () => void
   select: (index: number | null) => void
+  fill: (blankIndex: number, value: string) => void
   decide: (state: SentenceEditState) => void
   undo: () => void
   next: () => void
@@ -136,6 +140,7 @@ export function AnalysisResultView({
   </>
   const fixCard = edit && fixIndex !== null && edits && (
     <SentenceFix edit={edit} index={fixIndex} total={edits.length} verdict={selected?.verdict}
+      values={fixing.fills[fixIndex]} onFill={fixing.fill}
       state={fixing.states[fixIndex]} canApply={fixing.applicable.has(fixIndex) && Boolean(edit.improved.trim())}
       hasNext={fixing.hasNext} onDecide={fixing.decide} onUndo={fixing.undo} onNext={fixing.next} />
   )
@@ -240,7 +245,7 @@ export function AnalysisResultView({
         {fixNotice}
         {startButton && <div className="dock">{startButton}</div>}
       </>}
-      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={edits} />
+      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={fixing.filledEdits} />
     </section>
   )
 }
