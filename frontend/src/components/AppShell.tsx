@@ -16,17 +16,17 @@ interface AppShellProps {
   onLogout?: () => void
 }
 
+// 보고 있던 분석은 화면 메모리에만 있으므로 문서는 새 탭으로 연다.
+const legalLinks = [['/terms', '이용약관'], ['/privacy', '개인정보 처리방침']].map(([path, label]) => (
+  <a key={path} href={path} target="_blank" rel="noreferrer">{label}</a>
+))
+
 const navigation: { view: AppView; label: string }[] = [
   { view: 'home', label: '새 분석' },
   { view: 'result', label: '분석 결과' },
   { view: 'interview', label: '모의 면접' },
   { view: 'inbox', label: '추천받은 공고' },
 ]
-
-// 보고 있던 분석은 화면 메모리에만 있으므로 문서는 새 탭으로 연다.
-const legalLinks = [['/terms', '이용약관'], ['/privacy', '개인정보 처리방침']].map(([path, label]) => (
-  <a key={path} href={path} target="_blank" rel="noreferrer">{label}</a>
-))
 
 /** 결과에서 이어지는 화면은 상단 메뉴에서 `분석 결과`로 표시한다. */
 function menuView(view: AppView | undefined): AppView | undefined {
