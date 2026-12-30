@@ -205,7 +205,7 @@ test('TC-01·02 공통 포인트 색이 버튼, 입력과 포커스에 반영되
   await expect(result).toHaveCSS('color', 'rgb(26, 29, 35)')
   await expectViewportFit(page)
   await nav.getByRole('button', { name: '새 분석' }).click()
-  await expect(main.getByLabel('이력서 내용')).toHaveValue(/^Spring Boot 서비스 설계 및 운영을 담당했습니다/)
+  await expect(main.getByRole('region', { name: '내 이력서' }).getByText('직접 붙여넣은 이력서')).toBeVisible()
   await result.click()
   await expect(main.getByRole('heading', { name: '공고와 경험을 비교한 결과입니다.' })).toBeVisible()
 })

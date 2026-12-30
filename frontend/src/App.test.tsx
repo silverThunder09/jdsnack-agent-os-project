@@ -904,6 +904,7 @@ describe('새로운 분석 시작 페이지', () => {
     const nav = within(screen.getByRole('navigation', { name: '주요 내비게이션' }))
     await user.click(nav.getByRole('button', { name: '새 분석' }))
     expect(screen.queryByRole('heading', resultHeading)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: '내 이력서' })).getByText('resume.pdf')).toBeVisible()
     await user.click(nav.getByRole('button', { name: '분석 결과' }))
     expect(await screen.findByRole('heading', resultHeading)).toBeVisible()
     expect(vi.mocked(globalThis.fetch).mock.calls.filter(([url]) => url === '/api/analysis')).toHaveLength(1)
