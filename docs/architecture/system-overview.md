@@ -7,12 +7,12 @@ JDSnack은 운영에서 React SPA를 Vercel에, Spring Boot API를 Railway에 �
 ## 시스템 구성
 
 - 사용자 브라우저에서 React SPA 실행
-- React가 공고, 이력서, 분석 옵션의 세 단계를 거쳐 공고와 이력서를 `/api/analysis`로 한 번에 전송
+- React가 공고, 이력서 두 단계를 거쳐 공고와 이력서를 `/api/analysis`로 한 번에 전송
 - 공고 링크는 `/api/jd/fetch`에서 본문과 제목 기준 섹션별 개수를 반환하고, 이력서 파일은 `/api/analysis/resume-file-check`에서 파일 상태와 읽기 성공 시 글자 수를 반환
 - 로컬·CI 통합 검증은 [`compose.local.yaml`](../../compose.local.yaml)로 프론트와 백엔드 컨테이너를 함께 실행
 - Spring Boot가 인증·입력 검증·분석 orchestration·JD 수집을 담당
 - Gemini 호출과 사람인·원티드·잡코리아 JD 수집은 백엔드 provider/adapter 경계에서만 수행
-- 새 분석은 요청 중에 JD 적합도만 실행하고, 문장 첨삭은 사용자가 그 화면을 열 때 `/api/analysis/sentence`로 따로 실행한다. 같은 분석의 연속 요청은 일일 한도를 다시 쓰지 않는다. DB에는 계정 식별자와 일일 사용량을 기록한다.
+- 새 분석은 요청 중에 JD 적합도만 실행하고, 문장 첨삭은 사용자가 문장 고치기를 누를 때 `/api/analysis/sentence`로 따로 실행한다. 같은 분석의 연속 요청은 일일 한도를 다시 쓰지 않는다. DB에는 계정 식별자와 일일 사용량을 기록한다.
 - 독립 ATS 미리보기(`/api/ats/preview`)는 서버 규칙으로 키워드와 이력서 구조를 평가한다.
 - 자기소개서 초안은 분석 결과의 이력서 본문으로 별도 요청하며, 같은 일일 한도를 쓰고 AI 호출 로그에는 `COVER_LETTER` 메타데이터만 남긴다
 - 저장 스키마는 H2·PostgreSQL 공통 Flyway migration으로 기동 시 버전 관리하며, SQL 초기화 파일을 매 부팅 재실행하지 않는다
@@ -40,7 +40,7 @@ flowchart LR
   CoverLetter --> Quota
   CoverLetter --> Gemini
   Analysis -->|"JD 적합도 결과: 공고 섹션 · 판정과 인용 · 경력 비교 · 기술 스택 · Gap · 누락 키워드"| Frontend
-  Frontend -->|"동일 출처 창 메시지: 이력서 원문 · 첨삭 목록 · 표시 이름"| SentenceWorkspace["문장 첨삭 새 창 · 메모리에서 반영과 복사"]
+  Frontend -->|"화면 메모리: 이력서 원문 · 첨삭 목록"| ResumeCompare["결과 화면의 문장 고치기 · 이력서 비교와 복사"]
   Backend -->|"/api/interview/preview · /api/interview/feedback"| Interview["Validate input and reserve INTERVIEW quota"]
   Interview --> Quota
   Interview --> Gemini

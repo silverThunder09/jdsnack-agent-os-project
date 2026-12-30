@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useAdminAiUsage } from '../../hooks/useAdminAiUsage'
 import { AdminApiError } from '../../services/adminAiUsage'
 import type { AiCallFeature, AiCallStatus, AiUsageDaily, AiUsagePeriod, AiUsageSummary } from '../../types/adminAiUsage'
+import { PhoneBar } from '../../components/PhoneBar'
 import { AdminPager, AdminRequestStatus } from './AdminUsageControls'
 import { AdminUserUsage } from './AdminUserUsage'
 import {
@@ -15,7 +16,7 @@ import {
   formatUsd,
 } from './aiUsageFormat'
 
-const ESTIMATE_NOTICE = '토큰 기반 예상치이며 실제 청구액과 다를 수 있습니다.'
+const ESTIMATE_NOTICE = '토큰으로 계산한 값이라 실제 청구와 다를 수 있어요.'
 const PERIODS = [{ days: 1, label: '오늘' }, { days: 7, label: '7일' }, { days: 30, label: '30일' }] as const
 
 type Props = {
@@ -28,10 +29,13 @@ export function AiUsageDashboard({ onGoHome }: Props) {
 
   if (overview.status === 'error' && overview.error instanceof AdminApiError && overview.error.code === 'ADMIN_FORBIDDEN') {
     return (
-      <section className="admin-page admin-page--blocked" aria-label="관리자 권한 없음">
-        <h1>관리자 권한이 필요합니다</h1>
-        <p>이 화면은 관리자 계정만 볼 수 있습니다.</p>
-        <button type="button" className="ghost-button" onClick={onGoHome}>홈으로 가기</button>
+      <section className="page" aria-label="관리자 권한 없음">
+        <PhoneBar onBack={onGoHome} />
+        <div className="page__grow">
+          <h1>관리자만 <br className="phone-break" />볼 수 있어요</h1>
+          <p className="page-sub">관리자 계정으로 로그인했는지 확인해 주세요.</p>
+        </div>
+        <div className="dock"><button type="button" className="cta-button" onClick={onGoHome}>홈으로</button></div>
       </section>
     )
   }
@@ -41,19 +45,18 @@ export function AiUsageDashboard({ onGoHome }: Props) {
 
   return (
     <section className="admin-page" aria-label="AI 비용 관리자 대시보드">
-      <header className="admin-page__head">
-        <div>
-          <h1>AI 사용량</h1>
-          <p className="admin-page__sub">사용자별 분석 횟수와 AI 호출 비용을 확인해요.</p>
-        </div>
-        <div className="admin-period" role="group" aria-label="조회 기간">
-          {PERIODS.map(({ days, label }) => (
-            <button key={days} type="button" aria-pressed={period === days} onClick={() => updatePeriod(days)}>
-              {label}
-            </button>
-          ))}
-        </div>
+      <PhoneBar title="AI 사용량" onBack={onGoHome} />
+      <header className="phone-hidden-heading">
+        <h1>AI 사용량</h1>
+        <p className="page-sub">{ESTIMATE_NOTICE}</p>
       </header>
+      <div className="tabs" role="group" aria-label="조회 기간">
+        {PERIODS.map(({ days, label }) => (
+          <button key={days} type="button" aria-pressed={period === days} onClick={() => updatePeriod(days)}>
+            {label}
+          </button>
+        ))}
+      </div>
 
       <AdminRequestStatus request={overview} loading="관리자 데이터를 불러오고 있습니다..."
         fallback="관리자 데이터를 불러오지 못했습니다." />
@@ -174,14 +177,14 @@ export function AiUsageDashboard({ onGoHome }: Props) {
 
 function SummaryCards({ summary, period }: { summary: AiUsageSummary; period: AiUsagePeriod }) {
   const cards = [
-    { label: '오늘 예상 비용', value: formatUsd(summary.todayCostUsd), sub: formatKrw(summary.todayCostUsd, summary.krwPerUsd) },
     { label: `${period}일 예상 비용`, value: formatUsd(summary.periodCostUsd), sub: formatKrw(summary.periodCostUsd, summary.krwPerUsd) },
+    { label: '오늘 예상 비용', value: formatUsd(summary.todayCostUsd), sub: formatKrw(summary.todayCostUsd, summary.krwPerUsd) },
     {
-      label: `${period}일 호출`,
-      value: formatCount(summary.callCount),
+      label: 'AI 호출',
+      value: `${formatCount(summary.callCount)}번`,
       sub: summary.userCount === undefined ? null : `사용자 ${formatCount(summary.userCount)}명`,
     },
-    { label: '실패율', value: formatPercent(summary.failureRate), sub: `실패 ${formatCount(summary.failureCount)}회` },
+    { label: '실패', value: formatPercent(summary.failureRate), sub: `${formatCount(summary.failureCount)}번` },
   ]
   return (
     <div className="admin-summary-block">
@@ -194,8 +197,7 @@ function SummaryCards({ summary, period }: { summary: AiUsageSummary; period: Ai
           </article>
         ))}
       </div>
-      <p className="admin-page__sub">{summary.from} ~ {summary.to} · {ESTIMATE_NOTICE}
-      </p>
+      <p className="admin-page__sub">{summary.from} ~ {summary.to}<span className="phone-only-inline">. {ESTIMATE_NOTICE}</span></p>
       {summary.uncostedCallCount > 0 && (
         <p className="admin-page__sub">비용 미계산 {formatCount(summary.uncostedCallCount)}건</p>
       )}

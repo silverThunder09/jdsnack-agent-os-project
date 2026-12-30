@@ -142,11 +142,6 @@ export function getAnalysisReadiness({ resumeFile, resumeText = '', jdText }: An
   }
 }
 
-export type AnalysisInputStep = 1 | 2 | 3
+/** 1은 공고, 2는 이력서와 분석 시작. */
+export type AnalysisInputStep = 1 | 2
 export type AnalysisReadiness = ReturnType<typeof getAnalysisReadiness>
-
-export const ANALYSIS_FLOW_STEPS: { step: AnalysisInputStep; label: string }[] = [
-  { step: 1, label: '공고' },
-  { step: 2, label: '이력서' },
-  { step: 3, label: '분석 옵션' },
-]

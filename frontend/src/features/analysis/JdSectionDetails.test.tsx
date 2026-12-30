@@ -34,7 +34,7 @@ it.each<MatchExperience>([
   } else {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   }
-  for (const label of ['충족', '미충족', '판단 불가']) {
+  for (const label of ['충족', '미충족', '확인 필요']) {
     expect(screen.getByText(`(${label})`, { exact: true })).toBeVisible()
   }
   expect(screen.getByText('Java로 API를 개발했습니다.')).toBeVisible()

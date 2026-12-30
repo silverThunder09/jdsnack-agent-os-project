@@ -203,7 +203,7 @@
 ## ADR-030 Montage 디자인 시스템과 고정 화면 높이
 
 - 결정: 화면은 Montage 기준이며 높이를 고정하고 본문만 내부 스크롤합니다.
-- 상태: `accepted` (개발자 결정, 2026-12-08~09)
+- 상태: `superseded` (개발자 결정, 2026-12-08~09, 2026-12-30 [ADR-061](../adr/adr-061-confirmed-app-web-mockup.md)로 대체)
 - 상세: [adr-030-montage-design-system](../adr/adr-030-montage-design-system.md)
 
 ## ADR-031 JD 적합도 주요업무 매칭 중심
@@ -233,7 +233,7 @@
 ## ADR-035 면접 화면은 조용한 목록·한 질문 집중
 
 - 결정: W6 팝업은 선으로 나눈 질문 목록과 펼침형 답변 포인트, W7은 가운데 한 열에서 질문 하나에 집중하고 피드백은 색 배경 없이 `잘한 점`·`보탤 점`·`조심할 점`으로 표시합니다.
-- 상태: `accepted` (개발자 결정, 2026-12-11 Issue #461)
+- 상태: `superseded` (개발자 결정, 2026-12-11 Issue #461, 2026-12-30 [ADR-061](../adr/adr-061-confirmed-app-web-mockup.md)로 대체)
 - 상세: [adr-035-interview-screen-quiet-list](../adr/adr-035-interview-screen-quiet-list.md)
 
 ## ADR-036 AI 사용 한도를 기능별로 예약
@@ -385,3 +385,9 @@
 - 결정: Windows 예약 작업이 5분마다 루프의 마지막 기록 시각을 보고, 멈췄으면 Windows 알림과 Slack으로 한 번 알립니다. WSL이 응답하지 않으면 자동으로 한 번 다시 시작합니다.
 - 상태: `accepted` (2026-12-27)
 - 상세: [adr-060-loop-stop-watchdog](../adr/adr-060-loop-stop-watchdog.md)
+
+## ADR-061 화면은 2026-12-30 확정 앱·웹 시안 기준
+
+- 결정: 흰 바탕에 선으로만 나누고 포인트 색은 파란색을 씁니다. 문장 고치기와 면접 예상 질문은 새 창과 팝업 없이 같은 창에서 열고, 웹의 모의 면접은 질문 목록을 왼쪽에 둡니다.
+- 상태: `accepted` (개발자 결정, 2026-12-30 Issue #700)
+- 상세: [adr-061-confirmed-app-web-mockup](../adr/adr-061-confirmed-app-web-mockup.md)

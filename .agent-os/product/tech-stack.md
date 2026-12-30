@@ -7,7 +7,7 @@
 
 ## 프론트엔드 (Frontend)
 
-- **Vite + React (TypeScript)**로 SPA를 빌드합니다. 화면 디자인은 [원티드 Montage 디자인 시스템 계열(ADR-030)](../adr/adr-030-montage-design-system.md)의 토큰과 컴포넌트 기준을 따릅니다.
+- **Vite + React (TypeScript)**로 SPA를 빌드합니다. 화면 디자인은 [2026-12-30에 확정한 앱·웹 시안(ADR-061)](../adr/adr-061-confirmed-app-web-mockup.md)을 따릅니다.
 
 ## 인프라 및 배포 (Infrastructure & Deployment)
 

@@ -48,7 +48,7 @@ export function useAgentInbox() {
   const [statusFilter, setStatusFilter] = useState<AgentInboxStatusFilter>('ALL')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<AgentInboxSort>('received')
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [isIssuingKey, setIsIssuingKey] = useState(false)
   const [isBulkBusy, setIsBulkBusy] = useState(false)

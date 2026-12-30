@@ -1,19 +1,21 @@
 import type { ChangeEvent, DragEvent } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppShell, type AppView } from './components/AppShell'
-import { AuthGate, AuthLogoutAction } from './components/AuthGate'
+import { AuthGate } from './components/AuthGate'
 import { useAuthGate } from './components/AuthGateContext'
 import { PublicHome } from './components/PublicHome'
 import { useInterviewPreview } from './hooks/useInterviewPreview'
-import { extractJdUrl, useJdFetch } from './hooks/useJdFetch'
+import { extractJdUrl, useJdFetch, validateJdText } from './hooks/useJdFetch'
 import { useAnalysisProgress } from './hooks/useAnalysisProgress'
 import { useResumeFileCheck } from './hooks/useResumeFileCheck'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
-import { SentenceWorkspace } from './features/analysis/SentenceWorkspace'
-import { SENTENCE_WORKSPACE_PATH } from './features/analysis/sentenceWorkspaceTransfer'
+import { CoverLetterSection } from './features/analysis/CoverLetterSection'
+import { ResumeCompareView } from './features/analysis/ResumeCompareView'
+import { locateSentenceEdits, nextUndecided, type SentenceEditState, type SentenceEditStates } from './features/analysis/sentenceEdits'
 import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
-import { InterviewQuestionsDialog } from './features/analysis/InterviewQuestionsDialog'
+import { InterviewQuestionsView } from './features/analysis/InterviewQuestionsView'
+import { orderInterviewQuestions } from './features/analysis/interviewQuestions'
 import { AgentInboxView } from './features/agent-inbox/AgentInboxView'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
 import { ApiContractError, analyzeResume, previewSentence } from './services/api'
@@ -25,6 +27,7 @@ import {
   type JdTab,
   type ResumeInputTab,
 } from './features/analysis/analysisUtils'
+import type { AnalysisRunInfo } from './features/analysis/AnalysisProgress'
 import { ANALYSIS_FEATURE_TASK_KEYS, type AnalysisTaskKey } from './features/analysis/analysisProgressState'
 import { quotaExceededMessage } from './features/analysis/quotaMessage'
 import type { AnalysisResult, ApiErrorCode, InterviewAnalysisContext, InterviewPreviewRequest, ResultState, SentenceEdit } from './types/diagnosis'
@@ -73,9 +76,8 @@ function getInterviewContext(match: AnalysisResult['match'] | undefined): Interv
 }
 
 function AuthenticatedApp() {
-  const { user } = useAuthGate()
+  const { user, dailyAnalysisLimit, logout } = useAuthGate()
   const [currentView, setCurrentView] = useState<AppView>(initialView)
-  const [navigationMessage, setNavigationMessage] = useState('')
   const [inputStep, setInputStep] = useState<AnalysisInputStep>(1)
   const [jdTab, setJdTab] = useState<JdTab>('link')
   const [jdUrl, setJdUrl] = useState('')
@@ -88,16 +90,18 @@ function AuthenticatedApp() {
   const [isDragging, setIsDragging] = useState(false)
   const [formError, setFormError] = useState('')
   const [jobTitle, setJobTitle] = useState('')
-  const [interviewDialogOpen, setInterviewDialogOpen] = useState(false)
   const [practiceStart, setPracticeStart] = useState(0)
   const [analysisResumeType, setAnalysisResumeType] = useState<InterviewPreviewRequest['resumeSource']['type']>('TEXT')
   const resultRef = useRef<HTMLElement>(null)
 
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
-  const [analysisLabels, setAnalysisLabels] = useState({ jobTitle: '', resumeName: '' })
+  const [analysisJobTitle, setAnalysisJobTitle] = useState('')
+  const [analysisRunInfo, setAnalysisRunInfo] = useState<AnalysisRunInfo>({})
   const [analysisJdText, setAnalysisJdText] = useState('')
   const [analysisJdUrl, setAnalysisJdUrl] = useState('')
   const [sentenceTask, setSentenceTask] = useState<SentenceTask>({ status: 'idle' })
+  const [sentenceStates, setSentenceStates] = useState<SentenceEditStates>({})
+  const [fixIndex, setFixIndex] = useState<number | null>(null)
   const sentenceLoad = useRef<Promise<SentenceEdit[]> | null>(null)
   const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useJdFetch()
   const { isSubmitting: isInterviewSubmitting, result: interviewResult, submit: submitInterview, resetResult: resetInterviewResult } = useInterviewPreview()
@@ -110,7 +114,13 @@ function AuthenticatedApp() {
   const hasResumeSource = Boolean(analysisResult?.resumeText)
   const interviewAnalysisContext = getInterviewContext(analysisResult?.match)
   const interviewDuties = analysisResult?.match?.result?.responsibilities
-  const interviewPreview = interviewResult.interviewPreview
+  const orderedInterview = useMemo<ResultState>(() => (interviewResult.interviewPreview
+    ? { ...interviewResult, interviewPreview: orderInterviewQuestions(interviewResult.interviewPreview) }
+    : interviewResult), [interviewResult])
+  const interviewPreview = orderedInterview.interviewPreview
+  const sentenceEdits = sentenceTask.status === 'success' ? sentenceTask.edits : undefined
+  const resultResumeText = analysisResult?.resumeText ?? ''
+  const sentenceLocations = useMemo(() => locateSentenceEdits(resultResumeText, sentenceEdits ?? []), [resultResumeText, sentenceEdits])
   const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
     const task = analysisProgress.tasks[key]
     if (task?.status === 'failed' || task?.status === 'skipped') {
@@ -135,26 +145,16 @@ function AuthenticatedApp() {
     if (currentView === 'result') resultRef.current?.focus()
   }, [currentView])
 
-  function navigate(view: AppView) {
-    const needsAnalysis = (view === 'result' && analysisProgress.status === 'idle')
-      || (view === 'interview' && !hasResumeSource)
-    const nextView = needsAnalysis ? 'home' : view
-    setNavigationMessage(needsAnalysis ? '먼저 새 분석을 시작해 주세요.' : '')
-    setInterviewDialogOpen(false)
-    setCurrentView(nextView)
-    syncViewPath(nextView)
+  const canOpenResult = analysisProgress.status !== 'idle'
+  const lockedViews: Partial<Record<AppView, string>> = {
+    ...(canOpenResult ? {} : { result: '분석을 한 번 하면 볼 수 있어요' }),
+    ...(hasResumeSource ? {} : { interview: '분석을 한 번 하면 할 수 있어요' }),
   }
 
-  const handleResetInput = () => {
-    setJdText('')
-    setJdUrl('')
-    resetJdFetchState()
-    setResumeText('')
-    setFile(null)
-    setResumeInputTab('file')
-    setIncludeInterview(false)
-    setFormError('')
-    setInputStep(1)
+  function navigate(view: AppView) {
+    if (view !== 'result') setFixIndex(null)
+    setCurrentView(view)
+    syncViewPath(view)
   }
 
   const handleExportResult = () => {
@@ -182,9 +182,18 @@ function AuthenticatedApp() {
     resetJdFetchState()
     setFormError('')
   }
-  const handleJdFetch = async () => {
+  const handleJdLinkNext = async () => {
     setFormError('')
-    await fetchJd(jdUrl, (fetched) => setJdText(fetched.jdText))
+    if (jdFetchState.status === 'fetched' && !readiness.jd) {
+      setInputStep(2)
+      return
+    }
+    await fetchJd(jdUrl, (fetched) => {
+      setJdText(fetched.jdText)
+      const jdError = validateJdText(fetched.jdText)
+      if (jdError) setFormError(jdError)
+      else setInputStep(2)
+    })
   }
   const setFile = (file: File | null) => {
     setResumeFile(file)
@@ -216,11 +225,6 @@ function AuthenticatedApp() {
       setFormError(readiness.jd)
       return
     }
-    if (step === 3 && readiness.resume) {
-      setInputStep(2)
-      setFormError(readiness.resume)
-      return
-    }
     setFormError('')
     setInputStep(step)
   }
@@ -238,18 +242,18 @@ function AuthenticatedApp() {
     analysisRunStarted.current = true
     resetInterviewResult()
     setPracticeStart(0)
-    setJobTitle('')
+    setJobTitle(jdFetchState.result?.title ?? '')
     setAnalysisResult(null)
-    setAnalysisLabels({
-      jobTitle: jdFetchState.result?.title || '채용 공고',
-      resumeName: resumeInputTab === 'file' ? resumeFile?.name || '내 이력서' : '직접 입력한 이력서',
+    setAnalysisJobTitle(jdFetchState.result?.title ?? '')
+    setAnalysisRunInfo({
+      dutyCount: jdFetchState.result?.sectionCounts?.responsibilities,
+      resumeLength: resumeInputTab === 'file' ? resumeFileTextLength : resumeText.trim().length,
+      includeInterview,
     })
     setAnalysisJdText(trimmedJd)
     setAnalysisResumeType(resumeInputTab === 'file' ? 'FILE' : 'TEXT')
-    setSentenceTask({ status: 'idle' })
-    sentenceLoad.current = null
+    resetSentence()
     const runId = startAnalysisProgress()
-    setNavigationMessage('')
     setCurrentView('result')
     updateAnalysisTask(runId, 'resume', 'running')
     try {
@@ -292,6 +296,13 @@ function AuthenticatedApp() {
     }
   }
 
+  function resetSentence() {
+    setSentenceTask({ status: 'idle' })
+    setSentenceStates({})
+    setFixIndex(null)
+    sentenceLoad.current = null
+  }
+
   /** 추천함에서 가져온 공고로 분석 입력을 채우고 새 분석 화면으로 넘긴다. */
   const handleUseAgentPosting = (posting: AgentJobPosting) => {
     setFormError('')
@@ -314,8 +325,7 @@ function AuthenticatedApp() {
     setAnalysisResult(null)
     setAnalysisJdText('')
     setAnalysisJdUrl('')
-    setSentenceTask({ status: 'idle' })
-    sentenceLoad.current = null
+    resetSentence()
     setResumeText('')
     setFile(null)
     setIncludeInterview(false)
@@ -324,7 +334,7 @@ function AuthenticatedApp() {
     resetAnalysisProgress()
   }
 
-  /** 문장 첨삭은 사용자가 결과 화면에서 해당 화면을 열 때 한 번만 요청하고, 같은 분석에서는 받은 결과를 다시 쓴다. */
+  /** 문장 첨삭은 사용자가 문장 고치기를 누를 때 한 번만 요청하고, 같은 분석에서는 받은 결과를 다시 쓴다. */
   const loadSentence = (): Promise<SentenceEdit[]> => {
     if (sentenceTask.status === 'success') return Promise.resolve(sentenceTask.edits)
     if (sentenceLoad.current) return sentenceLoad.current
@@ -338,10 +348,13 @@ function AuthenticatedApp() {
       jdText: analysisJdText,
       ...(analysisJdUrl ? { jdUrl: analysisJdUrl } : {}),
     }).then((result) => {
+      // 기다리는 사이 새 분석을 시작했으면 이전 분석의 문장을 섞지 않는다.
+      if (sentenceLoad.current !== request) return []
       sentenceLoad.current = null
       setSentenceTask({ status: 'success', edits: result.edits })
       return result.edits
     }, (error: unknown) => {
+      if (sentenceLoad.current !== request) return []
       sentenceLoad.current = null
       const code = error instanceof ApiContractError ? error.code : undefined
       const message = error instanceof ApiContractError && code === 'AI_QUOTA_EXCEEDED'
@@ -358,16 +371,41 @@ function AuthenticatedApp() {
     if (!analysisResult?.resumeText || isInterviewSubmitting) return
     void submitInterview({
       resumeSource: { type: analysisResumeType, value: analysisResult.resumeText },
-      jobTitle: jobTitle.trim() || (analysisLabels.jobTitle === '채용 공고' ? undefined : analysisLabels.jobTitle),
+      jobTitle: jobTitle.trim() || undefined,
       jdText: analysisJdText,
       ...(interviewAnalysisContext ? { analysisContext: interviewAnalysisContext } : {}),
     })
   }
 
-  const handlePrepareInterview = () => {
-    setInterviewDialogOpen(true)
+  const handleOpenQuestions = () => {
+    navigate('questions')
     if (interviewResult.status === 'idle') handleInterviewSubmit()
   }
+
+  const handleStartFixing = async () => {
+    navigate('result')
+    const edits = await loadSentence().catch(() => [])
+    if (edits.length) setFixIndex(nextUndecided(edits.length, sentenceStates, -1) ?? 0)
+  }
+
+  const goToNextSentence = (states: SentenceEditStates) => {
+    if (!sentenceEdits || fixIndex === null) return
+    const next = nextUndecided(sentenceEdits.length, states, fixIndex)
+    if (next === undefined) navigate('resume')
+    else setFixIndex(next)
+  }
+
+  const handleDecideSentence = (state: SentenceEditState) => {
+    if (fixIndex === null) return
+    const states = { ...sentenceStates, [fixIndex]: state }
+    setSentenceStates(states)
+    goToNextSentence(states)
+  }
+
+  const undecidedCount = sentenceEdits?.filter((_, index) => !sentenceStates[index]).length
+  const fixLabel = sentenceTask.status === 'loading' ? '고칠 문장 찾는 중'
+    : undecidedCount === undefined ? '문장 고치기'
+      : undecidedCount > 0 ? `고칠 문장 ${undecidedCount}개 고치기` : undefined
 
   const handleStartPractice = (questionIndex: number) => {
     setPracticeStart(questionIndex)
@@ -376,44 +414,75 @@ function AuthenticatedApp() {
 
   return (
     <AppShell
-      topbarAction={<AuthLogoutAction />}
+      account={{ name: user?.displayName, dailyAnalysisLimit }}
       currentView={currentView}
+      lockedViews={lockedViews}
       showAdminMenu={user?.role === 'ADMIN'}
       onNavigate={navigate}
+      onLogout={() => void logout()}
     >
-      {currentView === 'home' ? (
-        <>
-          {navigationMessage && <p role="status">{navigationMessage}</p>}
-          <AnalysisInputView {...{ jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText, setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdFetch, handleFileInput, handleDrop, setFile, handleStartAnalysis, handleResetInput, inputStep, handleSelectStep, includeInterview, setIncludeInterview }} />
-        </>
-      ) : currentView === 'result' ? (
-        <>
-          <AnalysisResultView
-            {...{ previewResult, resultRef, handleExportResult, handleNewAnalysis, analysisProgress, loadSentence }}
-            sentenceStatus={sentenceTask.status}
-            sentenceEdits={sentenceTask.status === 'success' ? sentenceTask.edits : undefined}
-            sentenceMessage={sentenceTask.status === 'error' ? sentenceTask.message : undefined}
-            handlePrintResult={() => window.print()}
-            handlePrepareInterview={hasResumeSource ? handlePrepareInterview : undefined}
-            interviewQuestionCount={interviewPreview?.questions.length}
-            resumeText={analysisResult?.resumeText}
-            analysisLabels={analysisLabels}
-          />
-          {interviewDialogOpen && <InterviewQuestionsDialog result={interviewResult} duties={interviewDuties}
-            onClose={() => setInterviewDialogOpen(false)} onGenerate={handleInterviewSubmit} onPractice={handleStartPractice} />}
-        </>
-      ) : currentView === 'admin' ? (
-        <AiUsageDashboard onGoHome={() => navigate('home')} />
-      ) : currentView === 'inbox' ? (
-        <AgentInboxView onUsePosting={handleUseAgentPosting} />
-      ) : (
-        interviewPreview?.questions.length && analysisResult?.resumeText
-          ? <InterviewWorkspace preview={interviewPreview} initialIndex={practiceStart}
-            jobTitle={analysisLabels.jobTitle === '채용 공고' ? jobTitle.trim() : analysisLabels.jobTitle}
-            resumeText={analysisResult.resumeText} jdText={analysisJdText} duties={interviewDuties} />
-          : <InterviewPreparation jobTitle={jobTitle} setJobTitle={setJobTitle} analysisContext={interviewAnalysisContext}
-            onGenerate={handleInterviewSubmit} result={interviewResult} />
+      {currentView === 'home' && (
+        <AnalysisInputView {...{
+          jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText,
+          setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength,
+          isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange,
+          handleJdLinkNext, handleFileInput, handleDrop, handleStartAnalysis, inputStep, handleSelectStep, includeInterview,
+          setIncludeInterview,
+        }} />
       )}
+      {currentView === 'result' && (
+        <AnalysisResultView
+          {...{ previewResult, resultRef, analysisProgress }}
+          runInfo={analysisRunInfo}
+          jobTitle={analysisJobTitle || '직접 붙여넣은 공고'}
+          hasResume={hasResumeSource}
+          fixing={{
+            status: sentenceTask.status,
+            edits: sentenceEdits,
+            message: sentenceTask.status === 'error' ? sentenceTask.message : undefined,
+            states: sentenceStates,
+            index: fixIndex,
+            applicable: new Set(sentenceLocations.map(({ index }) => index)),
+            startLabel: fixLabel ?? (sentenceEdits?.length ? '고친 이력서 보기' : undefined),
+            start: () => { if (fixLabel) void handleStartFixing(); else navigate('resume') },
+            select: setFixIndex,
+            decide: handleDecideSentence,
+            undo: () => { if (fixIndex !== null) setSentenceStates({ ...sentenceStates, [fixIndex]: undefined }) },
+            next: () => goToNextSentence(sentenceStates),
+            hasNext: Boolean(sentenceEdits && fixIndex !== null
+              && nextUndecided(sentenceEdits.length, sentenceStates, fixIndex) !== undefined),
+          }}
+          questions={interviewPreview?.questions}
+          onOpenQuestions={handleOpenQuestions}
+          onOpenCoverLetter={() => navigate('cover')}
+          onOpenResume={() => navigate('resume')}
+          onExport={handleExportResult}
+          onPrint={() => window.print()}
+          onNewAnalysis={handleNewAnalysis}
+          onGoHome={() => navigate('home')}
+        />
+      )}
+      {currentView === 'resume' && (
+        <ResumeCompareView resumeText={resultResumeText} edits={sentenceEdits} locations={sentenceLocations} states={sentenceStates}
+          fixLabel={fixLabel} onFix={() => void handleStartFixing()} onBack={() => navigate('result')}
+          onSelect={(index) => { navigate('result'); setFixIndex(index) }} />
+      )}
+      {/* 초안과 입력은 다른 화면을 보고 돌아와도 남아 있도록 숨겨만 둔다. 새 분석을 시작하면 비운다. */}
+      {resultResumeText && <div className="kept-view" hidden={currentView !== 'cover'} key={analysisProgress.runId}>
+        <CoverLetterSection resumeText={resultResumeText} onBack={() => navigate('result')} />
+      </div>}
+      {currentView === 'questions' && (
+        <InterviewQuestionsView result={orderedInterview} duties={interviewDuties} onBack={() => navigate('result')}
+          onGenerate={handleInterviewSubmit} onPractice={handleStartPractice} />
+      )}
+      {currentView === 'interview' && (interviewPreview?.questions.length
+        ? <InterviewWorkspace preview={interviewPreview} initialIndex={practiceStart} jobTitle={jobTitle.trim()}
+          resumeText={resultResumeText} jdText={analysisJdText} duties={interviewDuties} onBack={() => navigate('questions')} />
+        : <InterviewPreparation jobTitle={jobTitle} setJobTitle={setJobTitle} postingTitle={analysisJobTitle || '직접 붙여넣은 공고'}
+          match={analysisResult?.match?.result ?? undefined} onGenerate={handleInterviewSubmit} onBack={() => navigate('result')}
+          result={interviewResult} />)}
+      {currentView === 'inbox' && <AgentInboxView onUsePosting={handleUseAgentPosting} onBack={() => navigate('home')} />}
+      {currentView === 'admin' && <AiUsageDashboard onGoHome={() => navigate('home')} />}
     </AppShell>
   )
 }
@@ -424,6 +493,5 @@ function AppContent() {
 }
 
 export default function App() {
-  if (window.location.pathname === SENTENCE_WORKSPACE_PATH) return <SentenceWorkspace />
   return <AuthGate><AppContent /></AuthGate>
 }

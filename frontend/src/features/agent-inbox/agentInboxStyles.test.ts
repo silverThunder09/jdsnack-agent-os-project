@@ -50,13 +50,12 @@ describe('추천함 화면의 대비와 터치 영역', () => {
     expect(contrast(hexOf('--danger'), mix(hexOf('--status-error'), 0.08, WHITE))).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('AC-14 주요 버튼 글자가 차콜 배경에서 4.5:1 이상이다', () => {
+  it('AC-14 주요 버튼 글자가 파란 배경에서 4.5:1 이상이다', () => {
     expect(contrast(hexOf('--on-primary'), hexOf('--primary'))).toBeGreaterThanOrEqual(4.5)
   })
 
   it('AC-14 누를 수 있는 요소가 44px 이상의 최소 높이를 선언한다', () => {
     for (const selector of [
-      '.inbox-pill',
       '.inbox-icon-button',
       '.inbox-tab',
       '.inbox-select',

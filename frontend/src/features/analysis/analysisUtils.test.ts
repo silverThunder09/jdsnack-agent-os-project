@@ -24,9 +24,9 @@ describe('현재 결과 Markdown 내보내기 (AC-02 / TC-02)', () => {
     expect(markdown).not.toMatch(/합격 가능성|%/)
     expect(markdown).toContain([
       match.headline, '', '### 주요업무', '- API 운영 (해 봤음)', '  > API를 운영했습니다.', '  - 운영 기간을 적어 보세요.',
-      '- 배포 자동화 (비슷함)', '  > 빌드를 자동화했습니다.', '  - 배포 범위를 적어 보세요.',
+      '- 배포 자동화 (보완 필요)', '  > 빌드를 자동화했습니다.', '  - 배포 범위를 적어 보세요.',
       '- 보안 점검 (근거 없음)', '  - 점검 경험이 있다면 적어 보세요.', '', '### 우대사항',
-      '- Java (있음)', '  > Java를 사용했습니다.', '- CI/CD (일부)', '  > 빌드를 자동화했습니다.', '- Kafka (없음)',
+      '- Java (해 봤음)', '  > Java를 사용했습니다.', '- CI/CD (보완 필요)', '  > 빌드를 자동화했습니다.', '- Kafka (근거 없음)',
     ].join('\n'))
 
     const noItems = buildResultMarkdown({ ...match, headline: '공고에서 확인할 수 있는 주요업무가 없어요.', responsibilities: [], preferred: [] }, undefined)

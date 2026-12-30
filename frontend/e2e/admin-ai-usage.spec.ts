@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { textContrast } from './contrast'
 
 const adminUsage = {
   userRef: 'a1b2c3d4', role: 'ADMIN', joinedAt: '2026-12-01T10:00+09:00', todayUsedCount: 4, dailyLimit: 4,
@@ -71,7 +72,8 @@ test('관리자는 메뉴로 AI 비용 대시보드에 들어간다', async ({ p
   await mockAdminFlow(page, 'ADMIN')
   await page.goto('/')
 
-  await page.getByRole('button', { name: '관리자' }).click()
+  await page.getByRole('button', { name: '내 계정', exact: true }).click()
+  await page.getByRole('button', { name: /AI 사용량/ }).click()
 
   await expect(page).toHaveURL(/\/admin\/ai-usage$/)
   await expect(page.getByRole('heading', { name: 'AI 사용량', exact: true })).toBeVisible()
@@ -86,9 +88,10 @@ test('TC-02 관리자 화면에서 로그아웃하면 공개 홈과 루트 주�
   await page.goto('/admin/ai-usage')
   await expect(page.getByRole('heading', { name: 'AI 사용량', exact: true })).toBeVisible()
 
+  await page.getByRole('button', { name: '내 계정', exact: true }).click()
   await page.getByRole('button', { name: '로그아웃' }).click()
 
-  await expect(page.getByRole('button', { name: 'Google로 시작하기' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible()
   await expect(page).toHaveURL('/')
 })
 
@@ -146,7 +149,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
 
     const dimensions = await page.evaluate(() => {
       const main = document.querySelector('main')!
-      const header = document.querySelector('.saas-topbar')!
+      // 폰에서는 상단 메뉴 대신 화면 제목 줄이 위에 붙어 있다.
+      const header = document.querySelector(innerWidth < 640 ? '.phone-bar' : '.saas-topbar')!
       const before = header.getBoundingClientRect().top
       main.scrollTop = main.scrollHeight
       return {
@@ -165,35 +169,17 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
   })
 }
 
-async function textContrast(locator: Locator) {
-  return locator.evaluate((element) => {
-    const style = getComputedStyle(element)
-    const context = document.createElement('canvas').getContext('2d')!
-    const luminance = (color: string) => {
-      context.clearRect(0, 0, 1, 1)
-      context.fillStyle = color
-      context.fillRect(0, 0, 1, 1)
-      const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => {
-        const channel = value / 255
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-      })
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-    const text = luminance(style.color)
-    const background = luminance(style.backgroundColor)
-    return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)
-  })
-}
-
 test('일반 사용자는 관리자 메뉴가 없고 주소로 들어오면 권한 없음 안내를 본다', async ({ page }) => {
   await mockAdminFlow(page, 'USER')
   await page.goto('/')
   await expect(page.getByRole('button', { name: '새 분석' })).toBeVisible()
   await expect(page.getByRole('button', { name: '분석 기록' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '관리자' })).toHaveCount(0)
+  await page.getByRole('button', { name: '내 계정', exact: true }).click()
+  await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /AI 사용량/ })).toHaveCount(0)
 
   await page.goto('/admin/ai-usage')
-  await expect(page.getByRole('heading', { name: '관리자 권한이 필요합니다' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /관리자만\s*볼 수 있어요/ })).toBeVisible()
   await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toHaveCount(0)
 })
 
@@ -203,7 +189,7 @@ test('비로그인 상태로 관리자 주소에 들어오면 로그인 안내�
   }))
 
   await page.goto('/admin/ai-usage')
-  await expect(page.getByRole('button', { name: 'Google로 시작하기' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Google 계정으로 로그인' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'AI 사용량', exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'AI 품질 평가' })).toHaveCount(0)
 })

@@ -28,24 +28,7 @@ export function formatReceivedAt(value: string): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`
 }
 
-/** 목록 묶음 제목. 오늘·어제는 이름으로, 나머지는 날짜로 보여 준다. */
-export function dayLabel(value: string, today: Date = new Date()): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '날짜 없음'
-  const days = Math.round((startOfDay(today).getTime() - startOfDay(date).getTime()) / DAY_MS)
-  if (days === 0) return '오늘'
-  if (days === 1) return '어제'
-  if (date.getFullYear() === today.getFullYear()) return `${date.getMonth() + 1}월 ${date.getDate()}일`
-  return `${date.getFullYear()}년 ${date.getMonth() + 1}월 ${date.getDate()}일`
-}
-
-export function dayKey(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return 'none'
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
-/** 마감 칩. 마감일을 읽지 못한 공고는 `상시`로 보여 준다. */
+/** 남은 날. 마감일을 읽지 못한 공고는 `상시`로 보여 주고, 일주일 안이면 눈에 띄게 한다. */
 export function deadlineChip(posting: Pick<AgentPostingListItem, 'deadlineDate'>, today: Date = new Date()): DeadlineChip {
   if (!posting.deadlineDate) return { label: '상시', tone: 'neutral' }
   const deadline = parseLocalDate(posting.deadlineDate)
@@ -53,13 +36,7 @@ export function deadlineChip(posting: Pick<AgentPostingListItem, 'deadlineDate'>
   const days = Math.round((deadline.getTime() - startOfDay(today).getTime()) / DAY_MS)
   if (days < 0) return { label: '마감 지남', tone: 'past' }
   if (days === 0) return { label: '오늘 마감', tone: 'soon' }
-  return { label: `D-${days}`, tone: days <= 3 ? 'soon' : 'normal' }
-}
-
-/** 회사 첫 글자 칸. 회사명이 없으면 `회`를 쓴다. */
-export function companyInitial(companyName: string | null): string {
-  const trimmed = companyName?.trim()
-  return trimmed ? Array.from(trimmed)[0] : '회'
+  return { label: `${days}일 남음`, tone: days <= 7 ? 'soon' : 'normal' }
 }
 
 /**
@@ -81,32 +58,6 @@ export function sortPostings(
     if (!leftDate && rightDate) return 1
     return right.createdAt.localeCompare(left.createdAt)
   })
-}
-
-export interface PostingGroup {
-  key: string
-  label: string
-  items: AgentPostingListItem[]
-}
-
-/** 받은 날짜별 묶음. 들어온 순서를 지키면서 같은 날 공고를 한 묶음으로 모은다. */
-export function groupPostings(items: AgentPostingListItem[], today: Date = new Date()): PostingGroup[] {
-  const groups: PostingGroup[] = []
-  for (const item of items) {
-    const key = dayKey(item.createdAt)
-    const last = groups[groups.length - 1]
-    if (last && last.key === key) {
-      last.items.push(item)
-      continue
-    }
-    const existing = groups.find((group) => group.key === key)
-    if (existing) {
-      existing.items.push(item)
-      continue
-    }
-    groups.push({ key, label: dayLabel(item.createdAt, today), items: [item] })
-  }
-  return groups
 }
 
 /** 상태 필터 탭의 개수 문구. */

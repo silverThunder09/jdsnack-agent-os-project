@@ -1,49 +1,32 @@
 import type { MatchPreferred, MatchPreviewResult, MatchRequirement, MatchResponsibility } from '../../types/diagnosis'
 
-const responsibilityLabels: Record<MatchResponsibility['verdict'], string> = {
-  DONE: '해 봤음', SIMILAR: '비슷함', NO_EVIDENCE: '근거 없음',
+export type VerdictTone = 'ok' | 'mid' | 'no' | 'gray'
+export type Verdict = readonly [label: string, tone: VerdictTone]
+
+/** 화면, Markdown, 인쇄가 같은 말을 쓰도록 판정 이름을 한 곳에 둔다. */
+export const responsibilityVerdicts: Record<MatchResponsibility['verdict'], Verdict> = {
+  DONE: ['해 봤음', 'ok'], SIMILAR: ['보완 필요', 'mid'], NO_EVIDENCE: ['근거 없음', 'no'],
 }
-const preferredLabels: Record<MatchPreferred['verdict'], string> = {
-  MET: '있음', PARTIAL: '일부', NOT_MET: '없음',
+export const preferredVerdicts: Record<MatchPreferred['verdict'], Verdict> = {
+  MET: ['해 봤음', 'ok'], PARTIAL: ['보완 필요', 'mid'], NOT_MET: ['근거 없음', 'no'],
 }
-const requirementLabels: Record<MatchRequirement['status'], string> = {
-  MET: '충족', NOT_MET: '미충족', UNKNOWN: '판단 불가',
+export const requirementVerdicts: Record<MatchRequirement['status'], Verdict> = {
+  MET: ['충족', 'ok'], NOT_MET: ['미충족', 'no'], UNKNOWN: ['확인 필요', 'gray'],
 }
 
 type SectionItem = { text: string; verdict?: string; evidence?: string[]; advice?: string }
-
-export type MatchCount = { total: number; met?: number }
-
-export function matchResultCounts(match: MatchPreviewResult): Record<'responsibilities' | 'preferred' | 'requirements' | 'tech', MatchCount> {
-  const tech = match.techStack
-  const techTotal = tech ? tech.matched.length + tech.similar.length + tech.missing.length : 0
-  return {
-    responsibilities: match.responsibilities?.length
-      ? { total: match.responsibilities.length, met: match.responsibilities.filter(({ verdict }) => verdict === 'DONE').length }
-      : { total: match.jdSections?.responsibilities?.length ?? 0 },
-    preferred: match.preferred?.length
-      ? { total: match.preferred.length, met: match.preferred.filter(({ verdict }) => verdict === 'MET').length }
-      : { total: match.jdSections?.preferred?.length ?? 0 },
-    requirements: match.requirements?.length
-      ? { total: match.requirements.length, met: match.requirements.filter(({ status }) => status === 'MET').length }
-      : { total: match.jdSections?.requirements?.length ?? 0 },
-    tech: tech && techTotal
-      ? { total: techTotal, met: tech.matched.length }
-      : { total: match.jdSections?.techStack?.length ?? 0 },
-  }
-}
 
 export function jdSectionContent(match: MatchPreviewResult) {
   const sections = match.jdSections
   const basics = sections?.basics
   const responsibilities = match.responsibilities?.map(({ item, verdict, evidence, advice }) => ({
-    text: item, verdict: responsibilityLabels[verdict], evidence, advice,
+    text: item, verdict: responsibilityVerdicts[verdict][0], evidence, advice,
   }))
   const preferred = match.preferred?.map<SectionItem>(({ item, verdict, evidence }) => ({
-    text: item, verdict: preferredLabels[verdict], evidence,
+    text: item, verdict: preferredVerdicts[verdict][0], evidence,
   }))
   const requirements = match.requirements?.map<SectionItem>(({ item, status, evidence }) => ({
-    text: item, verdict: requirementLabels[status], evidence,
+    text: item, verdict: requirementVerdicts[status][0], evidence,
   }))
   const techStack = match.techStack
   const asItems = (items: string[] = []): SectionItem[] => items.map((text) => ({ text }))

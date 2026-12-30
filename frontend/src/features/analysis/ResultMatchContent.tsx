@@ -1,146 +1,153 @@
-import type { MatchPreviewResult } from '../../types/diagnosis'
+import { useState } from 'react'
+import { LineIcon } from '../../components/LineIcon'
+import type { InterviewQuestion, MatchPreviewResult, SentenceEdit } from '../../types/diagnosis'
 import { KeywordList } from './AnalysisPanels'
-import { jdSectionContent, type MatchCount } from './jdSectionContent'
+import { JdSectionDetails } from './JdSectionDetails'
+import { jdSectionContent, type Verdict } from './jdSectionContent'
+import type { ResultItem, ResultTab } from './resultItems'
 
-const verdicts = {
-  DONE: ['해 봤음', 'success'],
-  SIMILAR: ['비슷함', 'warning'],
-  NO_EVIDENCE: ['근거 없음', 'danger'],
-  MET: ['갖춤', 'success'],
-  PARTIAL: ['비슷함', 'warning'],
-  NOT_MET: ['근거 없음', 'danger'],
-} as const
-
-const requirements = {
-  MET: ['충족', 'success'],
-  NOT_MET: ['미충족', 'danger'],
-  UNKNOWN: ['판단 불가', 'warning'],
-} as const
-
-type DisplayItem = {
-  item: string
-  verdict?: readonly [label: string, tone: string]
-  evidence?: string[]
-  advice?: string
+export function VerdictChip({ verdict }: { verdict: Verdict }) {
+  return <span className={`chip chip--${verdict[1]}`}>{verdict[0]}</span>
 }
 
-export function MatchCountLabel({ count }: { count?: MatchCount }) {
-  if (!count) return null
-  if (count.met === undefined) return <small>{count.total}개</small>
-  return <small>
-    <span className="result-count--desktop">{count.met}/{count.total}</span>
-    <span className="result-count--phone">{count.total}개 중 {count.met}개</span>
-  </small>
+function itemNote({ verdict, evidence }: ResultItem, editCount: number): string | undefined {
+  if (editCount > 0) return `고칠 문장 ${editCount}개`
+  if (evidence.length) return `“${evidence[0]}”`
+  return verdict?.[1] === 'no' ? '이력서에서 찾지 못했어요' : undefined
 }
 
-function VerdictChip({ verdict }: { verdict: NonNullable<DisplayItem['verdict']> }) {
-  return <span className={`result-chip result-chip--${verdict[1]}`}>{verdict[0]}</span>
+export function ResultItemList({ items, selected, editCount, onSelect }: {
+  items: ResultItem[]
+  selected?: ResultItem
+  editCount: (item: ResultItem) => number
+  onSelect: (item: ResultItem) => void
+}) {
+  return (
+    <ul className="pick-list">
+      {items.map((entry) => {
+        const note = itemNote(entry, editCount(entry))
+        return (
+          <li key={entry.item}>
+            <button type="button" aria-current={selected === entry ? 'true' : undefined} onClick={() => onSelect(entry)}>
+              <span className="line-list__text"><strong>{entry.item}</strong>{note && <small>{note}</small>}</span>
+              {entry.verdict && <VerdictChip verdict={entry.verdict} />}
+              <span className="phone-only-inline"><LineIcon name="next" /></span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
 
-function Evidence({ evidence, showEmpty }: { evidence?: string[]; showEmpty?: boolean }) {
-  if (evidence?.length) return evidence.map((quote) => <q key={quote}>{quote}</q>)
-  return showEmpty ? <span className="result-muted">이력서에서 찾지 못했어요</span> : null
+export function ResultItemDetail({ tab, item, question, onPrepareAnswer }: {
+  tab: Exclude<ResultTab, 'requirements'>
+  item: ResultItem
+  question?: InterviewQuestion
+  onPrepareAnswer: () => void
+}) {
+  const missing = item.verdict?.[1] === 'no'
+  return (
+    <div className="result-detail">
+      {item.verdict && <VerdictChip verdict={item.verdict} />}
+      <h2 tabIndex={-1}>{item.item}</h2>
+      {item.evidence.length > 0 && <section>
+        <h3>{item.verdict?.[1] === 'mid' ? '지금 내 문장' : '이력서에서 찾은 문장'}</h3>
+        {item.evidence.map((quote) => <q key={quote}>{quote}</q>)}
+      </section>}
+      {missing && <section>
+        <h3>이력서에서 찾지 못했어요</h3>
+        <p>해 본 일이 있으면 맡은 역할과 결과를 이력서에 적어 주세요. 해 보지 않았다면 그대로 두셔도 돼요.</p>
+      </section>}
+      {item.advice && <section>
+        <h3>이렇게 해 보세요</h3>
+        <p>{item.advice}</p>
+      </section>}
+      {tab === 'preferred' && item.verdict && item.verdict[1] !== 'ok' && <p className="caption">우대사항은 없어도 지원할 수 있어요.</p>}
+      {question && <section>
+        <h3>면접에서 물어볼 수 있어요</h3>
+        <p className="result-detail__question">{question.question}</p>
+        <button type="button" className="link-button" onClick={onPrepareAnswer}>답변 준비하기</button>
+      </section>}
+    </div>
+  )
 }
 
-function ItemList({ items, empty }: { items: DisplayItem[]; empty: string }) {
-  if (!items.length) return <p className="result-muted">{empty}</p>
-  return <ul className="result-items">
-    {items.map(({ item, verdict, evidence }) => <li key={item}>
-      <strong>{item}</strong>
-      {verdict && <VerdictChip verdict={verdict} />}
-      {evidence?.length ? <div className="result-items__evidence"><Evidence evidence={evidence} /></div> : null}
-    </li>)}
-  </ul>
-}
-
-export function MatchItems({ kind, match }: { kind: 'responsibilities' | 'preferred'; match: MatchPreviewResult }) {
-  if (kind === 'preferred') {
-    const items = match.preferred?.length
-      ? match.preferred.map(({ item, verdict, evidence }) => ({ item, verdict: verdicts[verdict], evidence }))
-      : (match.jdSections?.preferred ?? []).map((item) => ({ item }))
-    return <>
-      <p className="result-muted">필수 요건은 다들 맞춰 와요. 여기서 차이가 나요.</p>
-      <ItemList items={items} empty="표시할 우대사항이 없어요." />
-    </>
-  }
-
-  if (!match.responsibilities?.length) {
-    return <ItemList
-      items={(match.jdSections?.responsibilities ?? []).map((item) => ({ item }))}
-      empty="표시할 주요업무가 없어요."
-    />
-  }
-
-  return <>
-    <p className="result-muted">회사가 실제로 맡길 일이에요. 업무마다 내 이력서의 근거 문장을 찾았어요.</p>
-    <table className="result-duties" role="table" aria-label="공고 주요업무 비교">
-      <thead role="rowgroup"><tr role="row">
-        <th scope="col" role="columnheader">공고 주요업무</th>
-        <th scope="col" role="columnheader">내 이력서 근거</th>
-        <th scope="col" role="columnheader">판정</th>
-      </tr></thead>
-      <tbody role="rowgroup">
-        {match.responsibilities.map(({ item, verdict, evidence, advice }) => <tr key={item} role="row">
-          <th scope="row" role="rowheader">{item}</th>
-          <td role="cell" className="result-duties__evidence">
-            <Evidence evidence={evidence} showEmpty />
-            {advice && <p>{advice}</p>}
-          </td>
-          <td role="cell"><VerdictChip verdict={verdicts[verdict]} /></td>
-        </tr>)}
-      </tbody>
-    </table>
-  </>
-}
-
-export function ConditionsPanel({ match, count }: { match: MatchPreviewResult; count?: MatchCount }) {
+export function RequirementsPanel({ match, items }: { match: MatchPreviewResult; items: ResultItem[] }) {
+  const [showMore, setShowMore] = useState(false)
   const { techGroups, conditions } = jdSectionContent(match)
   const techList = match.jdSections?.techStack ?? []
-  const items = match.requirements?.length
-    ? match.requirements.map(({ item, status, evidence }) => ({ item, verdict: requirements[status], evidence }))
-    : (match.jdSections?.requirements ?? []).map((item) => ({ item }))
-  const unknownExperience = match.experience?.status === 'UNKNOWN'
-
-  return <>
-    {!items.length && !techGroups.length && !techList.length && !conditions.length && !unknownExperience
-      && <p className="result-muted">표시할 조건과 기술 스택이 없어요.</p>}
-    {items.length > 0 && <section className="result-card">
-      <div className="result-card__head">
-        <h3>자격요건(필수)</h3>
-        {count?.met !== undefined && <span>{count.total}개 중 {count.met}개 충족</span>}
+  const experience = match.experience
+  return (
+    <div className="columns result-requirements">
+      <div className="columns__main">
+        {items.length > 0
+          ? <ul className="line-list line-list--open">
+            {items.map(({ item, verdict, evidence }) => <li key={item}>
+              <span className="line-list__text">{item}{evidence.length > 0 && <small>“{evidence[0]}”</small>}</span>
+              {verdict && <VerdictChip verdict={verdict} />}
+            </li>)}
+          </ul>
+          : <p className="page-sub">표시할 자격요건이 없어요.</p>}
+        {experience?.status === 'UNKNOWN' && <p className="caption">{experience.resumeMonths === null
+          ? '이력서에서 근무 기간을 찾지 못해서 경력은 판단하지 못했어요.'
+          : '경력 조건은 판단하지 못했어요.'}</p>}
+        {(techGroups.length > 0 || techList.length > 0) && <section className="result-block">
+          <h2>기술 스택</h2>
+          {techGroups.length ? <dl className="facts">
+            {techGroups.map(({ label, items: techs }) => <div key={label}><dt>{label}</dt><dd>{techs.join(', ')}</dd></div>)}
+          </dl> : <p>{techList.join(', ')}</p>}
+        </section>}
+        <section className="result-block">
+          <button type="button" className="link-button" aria-expanded={showMore} onClick={() => setShowMore(!showMore)}>
+            강점과 보완할 점 {showMore ? '접기' : '더 보기'}
+          </button>
+          {showMore && <MatchNotes match={match} />}
+        </section>
       </div>
-      <ItemList items={items} empty="" />
-    </section>}
-    {(techGroups.length > 0 || techList.length > 0) && <section className="result-card">
-      <h3>기술 스택</h3>
-      {techGroups.length ? <dl className="result-tech">
-        {techGroups.map(({ label, items }) => <div key={label}>
-          <dt>{label}</dt>
-          <dd><KeywordList items={items} /></dd>
-        </div>)}
-      </dl> : <KeywordList items={techList} />}
-    </section>}
-    {(conditions.length > 0 || unknownExperience) && <section className="result-card">
-      <h3>기본 조건</h3>
-      {conditions.length > 0 && <dl className="jd-conditions">
-        {conditions.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-      </dl>}
-      {unknownExperience && <p className="result-muted">경력 조건 판단 불가</p>}
-    </section>}
-    <section className="result-card result-phone-score" aria-label="분석 점수 요약">
-      <h3>적합도 점수</h3>
-      <strong>{match.matchingScore}점</strong>
-    </section>
-    <section className="result-card result-legacy-match">
-      <h3>공고 적합도 상세</h3>
-      <h4>강점</h4>
-      <ul>{match.strengths.map((item) => <li key={item}>{item}</li>)}</ul>
-      <h4>보완할 점</h4>
-      <ul>{match.gaps.map((item) => <li key={item}>{item}</li>)}</ul>
-      <h4>제안</h4>
-      <ul>{match.suggestions.map((item) => <li key={item}>{item}</li>)}</ul>
-      <h4>누락 키워드</h4>
-      <KeywordList items={match.missingKeywords} emptyMessage="누락 키워드가 없습니다." />
-    </section>
-  </>
+      {conditions.length > 0 && <aside className="columns__side result-block" aria-label="공고에 적힌 조건">
+        <h2>공고에 적힌 조건</h2>
+        <dl className="facts">
+          {conditions.map(({ label, value }) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      </aside>}
+    </div>
+  )
+}
+
+function MatchNotes({ match }: { match: MatchPreviewResult }) {
+  return (
+    <div className="result-notes">
+      {([['강점', match.strengths], ['보완할 점', match.gaps], ['제안', match.suggestions]] as const).map(([label, notes]) => (
+        notes.length > 0 && <section key={label}><h3>{label}</h3><ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul></section>
+      ))}
+      <section><h3>누락 키워드</h3><KeywordList items={match.missingKeywords} emptyMessage="누락 키워드가 없습니다." /></section>
+    </div>
+  )
+}
+
+/** 인쇄 전용. 고른 탭과 관계없이 받은 결과를 모두 담고, 화면에서는 숨긴다. */
+export function ResultPrint({ title, match, edits }: {
+  title: string
+  match?: MatchPreviewResult
+  edits?: SentenceEdit[]
+}) {
+  return (
+    <div className="result-print" hidden>
+      <h1>{title}</h1>
+      {match && <>
+        <JdSectionDetails match={match} />
+        <MatchNotes match={match} />
+      </>}
+      {edits && <section aria-label="문장 고치기">
+        <h2>문장 고치기</h2>
+        {edits.length === 0 && <p>고칠 문장이 없어요.</p>}
+        {edits.map((edit, index) => <dl key={index}>
+          <dt>지금 문장</dt><dd>{edit.original || '(내용 없음)'}</dd>
+          <dt>고친 문장</dt><dd>{edit.improved || '(내용 없음)'}</dd>
+          <dt>고친 이유</dt><dd>{edit.reason || '(내용 없음)'}</dd>
+        </dl>)}
+      </section>}
+    </div>
+  )
 }

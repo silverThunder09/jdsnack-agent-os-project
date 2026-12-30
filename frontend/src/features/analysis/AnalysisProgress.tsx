@@ -1,84 +1,61 @@
-import {
-  ANALYSIS_TASK_LABELS,
-  type AnalysisProgressState,
-  type AnalysisTaskKey,
-  type AnalysisProgressTask,
-} from './analysisProgressState'
+import { LineIcon } from '../../components/LineIcon'
+import type { AnalysisProgressState } from './analysisProgressState'
 
-const taskStatusLabels: Record<AnalysisProgressTask['status'], string> = {
-  pending: '대기 중',
-  running: '진행 중',
-  succeeded: '완료',
-  failed: '실패',
-  skipped: '실행되지 않음',
+/** 진행 목록 옆에 붙는 실제 값. 받지 못한 값은 표시하지 않는다. */
+export interface AnalysisRunInfo {
+  dutyCount?: number
+  resumeLength?: number
+  includeInterview?: boolean
 }
 
-const taskStatusIcons: Record<AnalysisProgressTask['status'], string> = {
-  pending: '·',
-  running: '…',
-  succeeded: '✓',
-  failed: '! ',
-  skipped: '–',
-}
+type StepState = 'done' | 'now' | 'wait'
 
-function overallTitle(state: AnalysisProgressState): string {
-  if (state.status === 'succeeded') return '분석이 완료되었습니다'
-  if (state.status === 'partial-failure') return '일부 분석을 완료하지 못했습니다'
-  if (state.status === 'failed') return '분석을 완료하지 못했습니다'
-  if (state.currentStage === 'preparing') return '이력서와 입력을 확인하고 있습니다'
-  return '분석을 진행하고 있습니다'
-}
+const stepStateLabels: Record<StepState, string> = { done: '완료', now: '진행 중', wait: '기다리는 중' }
 
-function overallMessage(state: AnalysisProgressState): string {
-  if (state.status === 'succeeded') return '분석을 마쳤습니다. 필요한 결과는 내보내기로 저장할 수 있습니다.'
-  if (state.tasks.resume?.code === 'AI_QUOTA_EXCEEDED') {
-    return state.tasks.resume.message ?? '오늘 사용할 수 있는 AI 분석 횟수를 초과했습니다. 다음 이용 가능 시각을 확인해 주세요.'
-  }
-  if (state.status === 'partial-failure') return '완료된 결과는 확인할 수 있습니다. 실패한 항목은 안내를 확인해 주세요.'
-  if (state.status === 'failed') return '이력서 분석을 완료하지 못했습니다. 입력을 확인한 뒤 새 분석을 시작해 주세요.'
-  if (state.currentStage === 'preparing') return '이력서 내용을 읽고 분석에 필요한 정보를 준비하고 있습니다.'
-  return 'JD 적합도를 비교하고 있습니다.'
-}
-
-function taskEntries(state: AnalysisProgressState): [AnalysisTaskKey, AnalysisProgressTask][] {
-  return Object.entries(state.tasks) as [AnalysisTaskKey, AnalysisProgressTask][]
-}
-
-export function AnalysisProgress({ state }: { state: AnalysisProgressState }) {
-  if (state.status === 'idle') return null
-
-  const isRunning = state.status === 'running'
+function RunningSteps({ info }: { info: AnalysisRunInfo }) {
+  const steps: { label: string; state: StepState; note?: string }[] = [
+    { label: '공고 읽기', state: 'done', note: info.dutyCount ? `주요업무 ${info.dutyCount}개` : undefined },
+    { label: '이력서 읽기', state: 'done', note: info.resumeLength ? `${info.resumeLength.toLocaleString('ko-KR')}자` : undefined },
+    { label: '주요업무마다 근거 찾기', state: 'now' },
+    ...(info.includeInterview ? [{ label: '면접 예상 질문 만들기', state: 'wait' as const }] : []),
+  ]
   return (
-    <section
-      className={`analysis-progress analysis-progress--${state.status}`}
-      aria-label="분석 진행 상태"
-      aria-live="polite"
-      aria-busy={isRunning}
-    >
-      <div className="analysis-progress__header">
-        <div>
-          <h2>{overallTitle(state)}</h2>
-          <p>{overallMessage(state)}</p>
-        </div>
-        <span className="analysis-progress__run-badge">{isRunning ? '진행 중' : state.status === 'succeeded' ? '완료' : '확인 필요'}</span>
-      </div>
+    <ol className="line-list analysis-progress__steps">
+      {steps.map(({ label, state, note }) => (
+        <li key={label} data-state={state}>
+          {state === 'done' ? <LineIcon name="check" strokeWidth={2.6} /> : <span className="analysis-progress__dot" aria-hidden="true" />}
+          <span className="line-list__text">{label}</span>
+          <small>{note ?? stepStateLabels[state]}</small>
+        </li>
+      ))}
+    </ol>
+  )
+}
 
-      {isRunning ? <div className="analysis-progress__bar" aria-hidden="true" /> : null}
+function failureMessage(state: AnalysisProgressState): string {
+  const resume = state.tasks.resume
+  if (resume?.status === 'failed') {
+    return resume.message ?? '이력서 분석을 완료하지 못했습니다. 입력을 확인한 뒤 새 분석을 시작해 주세요.'
+  }
+  return state.tasks.match?.message ?? '잠시 후 새 분석을 시작해 주세요.'
+}
 
-      <ol className="analysis-progress__tasks">
-        {taskEntries(state).map(([key, task]) => (
-          <li key={key} className={`analysis-progress__task analysis-progress__task--${task.status}`}>
-            <span className="analysis-progress__task-icon" aria-hidden="true">{taskStatusIcons[task.status]}</span>
-            <div className="analysis-progress__task-content">
-              <div className="analysis-progress__task-line">
-                <strong>{ANALYSIS_TASK_LABELS[key]}</strong>
-                <span>{taskStatusLabels[task.status]}</span>
-              </div>
-              {task.message && task.status !== 'running' && task.code !== 'AI_QUOTA_EXCEEDED' ? <p>{task.message}</p> : null}
-            </div>
-          </li>
-        ))}
-      </ol>
+export function AnalysisProgress({ state, info = {} }: { state: AnalysisProgressState; info?: AnalysisRunInfo }) {
+  if (state.status === 'idle' || state.status === 'succeeded') return null
+  const isRunning = state.status === 'running'
+
+  return (
+    <section className="analysis-progress" aria-label="분석 진행 상태" aria-live="polite" aria-busy={isRunning}>
+      {isRunning ? <>
+        <h1>이력서에서 <br className="phone-break" />근거를 찾고 있어요</h1>
+        <p className="page-sub">30초쯤 걸려요.</p>
+        <div className="analysis-progress__bar" role="progressbar" aria-label="분석 진행" />
+        <RunningSteps info={info} />
+        <p className="caption">이력서에 없는 경험은 ‘근거 없음’으로 알려 드려요.</p>
+      </> : <>
+        <h1>분석을 완료하지 못했습니다</h1>
+        <p className="page-sub">{failureMessage(state)}</p>
+      </>}
     </section>
   )
 }

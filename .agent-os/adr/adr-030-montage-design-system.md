@@ -2,7 +2,8 @@
 
 ```yaml
 id: adr-030-montage-design-system
-status: accepted
+status: superseded
+superseded_by: adr-061-confirmed-app-web-mockup
 risk: Medium
 author: Claude
 approved_by: 개발자 (2026-12-08 시안 확정, 2026-12-09 화면 높이 결정)
