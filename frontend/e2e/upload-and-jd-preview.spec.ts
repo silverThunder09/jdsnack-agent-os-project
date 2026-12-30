@@ -553,7 +553,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await expect(result.getByText('백엔드 엔지니어 채용')).toBeVisible()
     await expect(result).not.toContainText(/합격 가능성|채용 확률/)
     const main = page.getByRole('main')
-    const top = viewport.width < 640 ? page.locator('.phone-bar') : page.getByRole('banner')
+    const top = viewport.width < 640 ? page.locator('.phone-bar:visible') : page.getByRole('banner')
     const before = await top.boundingBox()
     expect(await main.evaluate((element) => {
       element.scrollTop = 300
