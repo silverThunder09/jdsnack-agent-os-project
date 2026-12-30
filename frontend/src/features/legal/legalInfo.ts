@@ -18,7 +18,7 @@ export interface LegalInfo {
 
 export const legalInfo: LegalInfo = {
   operatorName: 'JDSnack 운영팀',
-  contactEmail: null,
+  contactEmail: 'jeg9017@gmail.com',
   effectiveDate: null,
   serverCountry: null,
   databaseCountry: null,
