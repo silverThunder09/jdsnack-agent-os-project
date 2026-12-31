@@ -25,6 +25,7 @@ import java.util.Optional;
 import javax.net.ssl.SSLSession;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentCaptor.forClass;
@@ -806,6 +807,51 @@ class JdFetchServiceTest {
         assertTrue(result.jdText().contains("Spring Boot를 사용하여 서버 API"));
         assertTrue(result.jdText().contains("클라우드 서비스 운영 경험"));
         assertTrue(!result.jdText().contains("맞춤 공고 추천"));
+    }
+
+    @Test
+    @DisplayName("AC-03 / TC-03: 원티드 RSC 조각과 긴 문자열 참조에서 직무 본문을 추출한다")
+    void wantedAppRouterExtractsJobSectionsAndResolvesLongText() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, fixture("jd/fixtures/wanted-rsc.html"), URI.create(url)));
+
+        JdFetchResponse result = fetchService(http, new JdHtmlExtractor())
+                .fetch(USER_ID, new JdFetchRequest(url));
+
+        assertEquals("wanted", result.sourceSite());
+        assertEquals("static-html", result.fetchMode());
+        assertTrue(result.jdText().contains("주요업무\n• Spring Boot로 채용 플랫폼의 서버 API를 개발합니다."));
+        assertTrue(result.jdText().contains("• 배포 이후 장애 지표를 점검합니다.\n\n자격요건"));
+        assertTrue(result.jdText().contains("자격요건\n• Java 서비스 개발 경험이 필요합니다."));
+        assertTrue(result.jdText().contains("우대사항\n• 클라우드 서비스 운영 경험을 우대합니다."));
+        assertFalse(result.jdText().contains("$50"));
+        assertFalse(result.jdText().contains("$99"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"status, '\"active\"', '\"closed\"'", "hidden, false, true", "is_private, false, true"})
+    @DisplayName("AC-04 / TC-05: 원티드 RSC의 종료·숨김·비공개 공고를 거절한다")
+    void wantedAppRouterRejectsUnavailablePosting(String field, String currentValue, String unavailableValue)
+            throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        HttpClient http = mock(HttpClient.class);
+        String fieldPrefix = "\\\"" + field + "\\\":";
+        String html = fixture("jd/fixtures/wanted-rsc.html");
+        // The real initialData follows the length-prefixed text, which contains an unrelated
+        // active-looking model row. Change only the actual posting.
+        int posting = html.lastIndexOf(fieldPrefix + currentValue.replace("\"", "\\\""));
+        assertTrue(posting >= 0);
+        html = html.substring(0, posting) + html.substring(posting).replace(
+                fieldPrefix + currentValue.replace("\"", "\\\""),
+                fieldPrefix + unavailableValue.replace("\"", "\\\""));
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        ApiException error = assertThrows(ApiException.class, () ->
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
+        assertEquals(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, error.errorCode());
     }
 
     @Test

@@ -1,15 +1,12 @@
 package com.jdsnack.jd;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.MissingNode;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -22,7 +19,6 @@ import java.util.Locale;
  */
 final class WantedJdSourceAdapter {
 
-    private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ARTICLE_SELECTOR = "main article[class*=JobDescription], "
             + "section[class*=descriptionWrapper] article";
     /** Wanted initialData fields in the order the posting page shows them, with their section titles. */
@@ -38,9 +34,11 @@ final class WantedJdSourceAdapter {
 
     void verifyAvailable(String html) {
         Document document = Jsoup.parse(html);
-        JsonNode data = initialData(document);
-        if (data.isMissingNode()
-                || !"active".equalsIgnoreCase(data.path("status").asText(""))
+        verifyAvailable(document, WantedEmbeddedData.read(document).initialData());
+    }
+
+    private void verifyAvailable(Document document, JsonNode data) {
+        if (!"active".equalsIgnoreCase(data.path("status").asText(""))
                 || data.path("hidden").asBoolean(false)
                 || data.path("is_private").asBoolean(false)) {
             throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
@@ -51,16 +49,16 @@ final class WantedJdSourceAdapter {
         }
     }
 
-    JdFetchResponse extract(String html, String sourceUrl, JdHtmlExtractor qualityValidator) {
-        Document document = Jsoup.parse(html, sourceUrl);
-        verifyAvailable(html);
+    JdFetchResponse extract(Document document, String sourceUrl, JdHtmlExtractor qualityValidator) {
+        WantedEmbeddedData data = WantedEmbeddedData.read(document);
+        verifyAvailable(document, data.initialData());
         String title = JdHtmlExtractor.normalize(document.title());
         if (title.isBlank()) {
             Element heading = document.selectFirst("h1");
             title = heading == null ? "채용공고" : JdHtmlExtractor.normalize(heading.text());
         }
 
-        String embeddedText = fromEmbeddedData(initialData(document));
+        String embeddedText = fromEmbeddedData(data);
         String articleText = fromArticle(document);
         String text = selectMoreComplete(embeddedText, articleText, qualityValidator);
         if (text.isBlank()) {
@@ -119,13 +117,10 @@ final class WantedJdSourceAdapter {
         return JdHtmlExtractor.normalize(article.text());
     }
 
-    private String fromEmbeddedData(JsonNode data) {
-        if (data.isMissingNode()) {
-            return "";
-        }
+    private String fromEmbeddedData(WantedEmbeddedData data) {
         List<String> sections = new ArrayList<>();
         for (String[] section : EMBEDDED_SECTIONS) {
-            appendSection(sections, section[1], data.path(section[0]).asText(""));
+            appendSection(sections, section[1], data.section(section[0]));
         }
         return String.join("\n\n", sections);
     }
@@ -140,18 +135,6 @@ final class WantedJdSourceAdapter {
         }
         if (!lines.isEmpty()) {
             sections.add(name + "\n" + String.join("\n", lines));
-        }
-    }
-
-    private JsonNode initialData(Document document) {
-        Element script = document.selectFirst("script#__NEXT_DATA__");
-        if (script == null) {
-            return MissingNode.getInstance();
-        }
-        try {
-            return JSON.readTree(script.data()).path("props").path("pageProps").path("initialData");
-        } catch (IOException | IllegalArgumentException exception) {
-            return MissingNode.getInstance();
         }
     }
 }

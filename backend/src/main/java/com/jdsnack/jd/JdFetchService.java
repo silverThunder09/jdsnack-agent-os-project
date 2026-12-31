@@ -1,7 +1,6 @@
 package com.jdsnack.jd;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
@@ -50,8 +49,6 @@ public class JdFetchService {
     private static final Pattern SHARED_JD_URL = Pattern.compile("(?iU)(?:^|[\\s<>\"])(https?://[^\\s<>\"]*)");
     private static final Pattern MOBILE_JOBKOREA_DETAIL_PATH =
             Pattern.compile("(?i)/Recruit/GI_Read(?:/([^/]+))?/?");
-    private static final Pattern RSC_PUSH =
-            Pattern.compile("(?s)\\s*self\\.__next_f\\.push\\s*\\((\\[.*])\\)\\s*;?\\s*");
     private static final Pattern RSC_SRC = Pattern.compile("\"src\"\\s*:\\s*(\"(?:[^\"\\\\]++|\\\\.)*+\")");
     private static final ObjectMapper JSON = new ObjectMapper();
     private final HttpClient httpClient;
@@ -333,23 +330,7 @@ public class JdFetchService {
         if (postingId.isBlank()) {
             return Optional.empty();
         }
-        StringBuilder payload = new StringBuilder();
-        for (Element script : document.select("script:not([src])")) {
-            Matcher push = RSC_PUSH.matcher(script.data());
-            if (!push.matches()) {
-                continue;
-            }
-            try {
-                JsonNode segment = JSON.readTree(push.group(1));
-                if (segment.path(0).isIntegralNumber() && segment.path(0).intValue() == 1
-                        && segment.path(1).isTextual()) {
-                    payload.append(segment.path(1).textValue());
-                }
-            } catch (JsonProcessingException ignored) {
-                // Next.js emits JSON-encoded chunks. Ignore other JavaScript arguments.
-            }
-        }
-        Matcher source = RSC_SRC.matcher(payload);
+        Matcher source = RSC_SRC.matcher(NextJsRscPayload.collect(document));
         while (source.find()) {
             try {
                 String src = Parser.unescapeEntities(JSON.readValue(source.group(1), String.class), true);
