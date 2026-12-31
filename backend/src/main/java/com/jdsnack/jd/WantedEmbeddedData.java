@@ -109,12 +109,10 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
         pending.push(row);
         while (!pending.isEmpty() && matches.size() < 2) {
             JsonNode node = pending.pop();
-            if ("$".equals(node.path(0).asText())) {
-                JsonNode initialData = node.path(3).path("initialData");
-                JsonNode id = initialData.path("id");
-                if ((id.isIntegralNumber() || id.isTextual()) && postingId.equals(id.asText())) {
-                    matches.add(initialData);
-                }
+            JsonNode initialData = node.path("initialData");
+            JsonNode id = initialData.path("id");
+            if ((id.isIntegralNumber() || id.isTextual()) && postingId.equals(id.asText())) {
+                matches.add(initialData);
             }
             for (JsonNode child : node) {
                 if (child.isContainerNode()) {

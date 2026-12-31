@@ -42,11 +42,12 @@ import static org.mockito.Mockito.when;
 
 class JdFetchServiceTest {
     private static final String USER_ID = "jd-test-user";
-    private static final String WANTED_RSC_POSTING = """
-            ["$","$L54",null,{"initialData":{"id":404273,"status":"active","hidden":false,"is_private":false,
+    private static final String WANTED_RSC_PROPS = """
+            {"initialData":{"id":404273,"status":"active","hidden":false,"is_private":false,
             "main_tasks":"Spring Boot로 채용 플랫폼의 서버 API를 개발하고 관계형 데이터베이스 조회 성능을 개선합니다.",
-            "requirements":"Java 서비스 개발 경험과 운영 환경의 장애 대응 경험이 필요합니다."}}]"""
+            "requirements":"Java 서비스 개발 경험과 운영 환경의 장애 대응 경험이 필요합니다."}}"""
             .replace("\n", "");
+    private static final String WANTED_RSC_POSTING = "[\"$\",\"$L54\",null," + WANTED_RSC_PROPS + "]";
 
     private final AiUsageQuotaService quotaService = mock(AiUsageQuotaService.class);
     private final JdFetchLogRecorder recorder = mock(JdFetchLogRecorder.class);
@@ -912,6 +913,38 @@ class JdFetchServiceTest {
         assertTrue(jdText.contains("자격요건\nJava 서비스 개발 경험과 운영 환경의 장애 대응 경험이 필요합니다."));
     }
 
+    @Test
+    @DisplayName("AC-03 / TC-03: 원티드 RSC 초기화와 본문 호출이 한 스크립트에 있어도 수집한다")
+    void wantedAppRouterReadsPostingAfterBootstrapInOneScript() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String html = "<script>(self.__next_f=self.__next_f||[]).push([0]);\n"
+                + rscPush("4a:" + WANTED_RSC_POSTING + "\n") + "</script>";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        JdFetchResponse result = fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url));
+
+        assertEquals("static-html", result.fetchMode());
+        assertTrue(result.jdText().contains("주요업무\nSpring Boot로 채용 플랫폼의 서버 API를 개발하고"));
+    }
+
+    @Test
+    @DisplayName("AC-03 / TC-03: 일반 중첩 객체가 직접 가진 원티드 공고를 수집한다")
+    void wantedAppRouterReadsPostingInPlainNestedObject() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String row = "4a:{\"children\":[{\"props\":" + WANTED_RSC_PROPS + "}]}\n";
+        String html = "<script>" + rscPush(row) + "</script>";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        JdFetchResponse result = fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url));
+
+        assertEquals("wanted", result.sourceSite());
+        assertTrue(result.jdText().contains("자격요건\nJava 서비스 개발 경험과 운영 환경의 장애 대응 경험이 필요합니다."));
+    }
+
     @ParameterizedTest
     @CsvSource({"status, '\"active\"', '\"closed\"'", "hidden, false, true", "is_private, false, true"})
     @DisplayName("AC-04 / TC-05: 원티드 RSC의 종료·숨김·비공개 공고를 거절한다")
@@ -957,6 +990,22 @@ class JdFetchServiceTest {
         String url = "https://www.wanted.co.kr/wd/404273";
         String nestedRow = "5b:" + rowShape.formatted(WANTED_RSC_POSTING) + "\n";
         String html = fixture("jd/fixtures/wanted-rsc.html") + "<script>" + rscPush(nestedRow) + "</script>";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        ApiException error = assertThrows(ApiException.class, () ->
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
+        assertEquals(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, error.errorCode());
+    }
+
+    @Test
+    @DisplayName("AC-04 / TC-05: 일반 중첩 객체에 같은 ID의 마감 공고가 함께 있으면 거절한다")
+    void wantedAppRouterRejectsClosedDuplicateInPlainNestedObject() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String closedProps = WANTED_RSC_PROPS.replace("\"status\":\"active\"", "\"status\":\"closed\"");
+        String rows = "4a:" + WANTED_RSC_POSTING + "\n5b:{\"children\":[{\"props\":" + closedProps + "}]}\n";
+        String html = "<script>" + rscPush(rows) + "</script>";
         HttpClient http = mock(HttpClient.class);
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, html, URI.create(url)));

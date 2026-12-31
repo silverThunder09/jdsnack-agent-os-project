@@ -12,6 +12,9 @@ import java.util.regex.Pattern;
 
 final class NextJsRscPayload {
 
+    private static final Pattern BOOTSTRAP = Pattern.compile(
+            "\\s*\\(\\s*self\\.__next_f\\s*=\\s*self\\.__next_f\\s*\\|\\|\\s*\\[\\s*\\]\\s*\\)"
+                    + "\\.push\\s*\\(\\s*\\[\\s*0\\s*\\]\\s*\\)\\s*;?");
     private static final Pattern PUSH_START = Pattern.compile("\\s*self\\.__next_f\\.push\\s*\\(\\s*(?=\\[)");
     private static final Pattern PUSH_END = Pattern.compile("\\s*\\)\\s*;?\\s*");
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -28,9 +31,11 @@ final class NextJsRscPayload {
     }
 
     private static String collectScript(String source) {
+        Matcher bootstrap = BOOTSTRAP.matcher(source);
+        int firstPush = bootstrap.lookingAt() ? bootstrap.end() : 0;
         Matcher start = PUSH_START.matcher(source);
         Matcher end = PUSH_END.matcher(source);
-        if (!start.lookingAt()) {
+        if (!start.region(firstPush, source.length()).lookingAt()) {
             return "";
         }
 
