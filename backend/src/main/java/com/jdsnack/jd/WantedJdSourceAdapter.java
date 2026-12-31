@@ -7,6 +7,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,9 +33,17 @@ final class WantedJdSourceAdapter {
     };
     private static final String SECTION_SELECTOR = "div[class*=JobDescription__paragraph__]:not([class*=wrapper])";
 
-    void verifyAvailable(String html) {
+    static String postingId(URI uri) {
+        String path = uri.getRawPath();
+        if (path == null || !path.matches("/wd/[1-9]\\d*/?")) {
+            return "";
+        }
+        return path.substring(4, path.endsWith("/") ? path.length() - 1 : path.length());
+    }
+
+    void verifyAvailable(String html, String postingId) {
         Document document = Jsoup.parse(html);
-        verifyAvailable(document, WantedEmbeddedData.read(document).initialData());
+        verifyAvailable(document, WantedEmbeddedData.read(document, postingId).initialData());
     }
 
     private void verifyAvailable(Document document, JsonNode data) {
@@ -50,7 +59,7 @@ final class WantedJdSourceAdapter {
     }
 
     JdFetchResponse extract(Document document, String sourceUrl, JdHtmlExtractor qualityValidator) {
-        WantedEmbeddedData data = WantedEmbeddedData.read(document);
+        WantedEmbeddedData data = WantedEmbeddedData.read(document, postingId(URI.create(sourceUrl)));
         verifyAvailable(document, data.initialData());
         String title = JdHtmlExtractor.normalize(document.title());
         if (title.isBlank()) {

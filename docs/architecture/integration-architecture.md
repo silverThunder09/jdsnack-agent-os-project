@@ -23,7 +23,7 @@
 
 ## 원티드 공고 수집
 
-원티드 어댑터는 `__NEXT_DATA__` 또는 App Router의 RSC 조각에서 공고의 `initialData`를 읽어 모집 상태를 확인합니다. 긴 본문은 RSC의 길이 지정 문자열 조각에서 복원합니다. 공고 데이터와 서버 렌더링 본문 중 품질 기준을 통과한 더 완전한 본문을 사용합니다. [수집 계약과 회귀 시나리오](../../.agent-os/archive/specs/2026-11-27-wanted-jd-adapter/test-scenarios.md)
+원티드 어댑터는 `__NEXT_DATA__` 또는 App Router의 RSC 조각에서 공고의 `initialData`를 읽어 모집 상태를 확인합니다. RSC에서는 요청 URL의 공고 ID와 일치하는 데이터가 한 건일 때만 수집을 진행합니다. 긴 본문은 RSC 문자열 행의 UTF-8 바이트 길이만큼 읽어 복원합니다. 공고 데이터와 서버 렌더링 본문 중 품질 기준을 통과한 더 완전한 본문을 사용합니다. [수집 계약과 회귀 시나리오](../../.agent-os/archive/specs/2026-11-27-wanted-jd-adapter/test-scenarios.md)
 
 ## JD 이미지 OCR
 

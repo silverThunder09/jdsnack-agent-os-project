@@ -810,9 +810,9 @@ class JdFetchServiceTest {
     }
 
     @Test
-    @DisplayName("AC-03 / TC-03: 원티드 RSC 조각과 긴 문자열 참조에서 직무 본문을 추출한다")
+    @DisplayName("AC-03 / TC-03: 요청한 원티드 공고의 RSC에서 여섯 섹션을 순서대로 읽는다")
     void wantedAppRouterExtractsJobSectionsAndResolvesLongText() throws Exception {
-        String url = "https://www.wanted.co.kr/wd/404273";
+        String url = "https://www.wanted.co.kr/wd/404273/?ref=bookmark";
         HttpClient http = mock(HttpClient.class);
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, fixture("jd/fixtures/wanted-rsc.html"), URI.create(url)));
@@ -828,6 +828,46 @@ class JdFetchServiceTest {
         assertTrue(result.jdText().contains("우대사항\n• 클라우드 서비스 운영 경험을 우대합니다."));
         assertFalse(result.jdText().contains("$50"));
         assertFalse(result.jdText().contains("$99"));
+        assertEquals("""
+                포지션 상세
+                사용자와 기업을 연결하는 채용 플랫폼을 함께 개발합니다.
+
+                주요업무
+                • Spring Boot로 채용 플랫폼의 서버 API를 개발합니다.
+                • 데이터 수집과 배치 처리 성능을 개선합니다.
+                • 본문에 포함된 예시 행을 유지합니다.
+                55:["$","$L54",null,{"initialData":{"id":404273,"status":"active","hidden":false,"is_private":false,"main_tasks":"다른 공고 본문"}}]
+                • 배포 이후 장애 지표를 점검합니다.
+
+                자격요건
+                • Java 서비스 개발 경험이 필요합니다.
+                • 관계형 데이터베이스 모델을 설계한 경험이 필요합니다.
+
+                우대사항
+                • 클라우드 서비스 운영 경험을 우대합니다.
+
+                혜택 및 복지
+                • 유연근무를 지원합니다.
+                • 교육비를 지원합니다.
+
+                채용 전형
+                서류 검토와 인터뷰를 진행합니다.""", result.jdText());
+    }
+
+    @Test
+    @DisplayName("AC-03 / TC-03: 원티드 RSC의 미해결 문자열 참조는 섹션에서 생략한다")
+    void wantedAppRouterOmitsUnresolvedTextReference() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String html = fixture("jd/fixtures/wanted-rsc.html").replace("99:T46,", "98:T46,");
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        String jdText = fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)).jdText();
+
+        assertFalse(jdText.contains("$99"));
+        assertFalse(jdText.contains("혜택 및 복지"));
+        assertTrue(jdText.contains("우대합니다.\n\n채용 전형\n서류 검토와 인터뷰를 진행합니다."));
     }
 
     @ParameterizedTest
@@ -839,13 +879,27 @@ class JdFetchServiceTest {
         HttpClient http = mock(HttpClient.class);
         String fieldPrefix = "\\\"" + field + "\\\":";
         String html = fixture("jd/fixtures/wanted-rsc.html");
-        // The real initialData follows the length-prefixed text, which contains an unrelated
-        // active-looking model row. Change only the actual posting.
+        // Keep the earlier posting and the row-shaped text active. Change only the requested posting.
         int posting = html.lastIndexOf(fieldPrefix + currentValue.replace("\"", "\\\""));
         assertTrue(posting >= 0);
         html = html.substring(0, posting) + html.substring(posting).replace(
                 fieldPrefix + currentValue.replace("\"", "\\\""),
                 fieldPrefix + unavailableValue.replace("\"", "\\\""));
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        ApiException error = assertThrows(ApiException.class, () ->
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
+        assertEquals(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, error.errorCode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {404273, 404275})
+    @DisplayName("AC-04 / TC-05: 요청 ID와 일치하는 원티드 RSC 데이터가 중복되거나 없으면 거절한다")
+    void wantedAppRouterRejectsMissingOrDuplicatePosting(int requestedId) throws Exception {
+        String url = "https://www.wanted.co.kr/wd/" + requestedId;
+        String html = fixture("jd/fixtures/wanted-rsc.html").replace("404274", "404273");
+        HttpClient http = mock(HttpClient.class);
         when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
                 .thenReturn(response(200, html, URI.create(url)));
 

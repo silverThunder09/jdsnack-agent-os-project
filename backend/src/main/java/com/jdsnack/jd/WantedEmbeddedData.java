@@ -19,11 +19,11 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
 
     private static final ObjectReader JSON = new ObjectMapper().reader()
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private static final Pattern ROW = Pattern.compile("([0-9a-f]+):(?:(T)|(?=\\[))");
-    private static final Pattern TEXT_LENGTH = Pattern.compile("([0-9a-f]+),");
     private static final Pattern TEXT_REFERENCE = Pattern.compile("\\$([0-9a-f]+)");
+    private static final WantedEmbeddedData NO_RSC_POSTING =
+            new WantedEmbeddedData(MissingNode.getInstance(), Map.of(), true);
 
-    static WantedEmbeddedData read(Document document) {
+    static WantedEmbeddedData read(Document document, String postingId) {
         Element script = document.selectFirst("script#__NEXT_DATA__");
         if (script != null) {
             JsonNode legacyData = readJson(script.data()).path("props").path("pageProps").path("initialData");
@@ -31,7 +31,7 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
                 return new WantedEmbeddedData(legacyData, Map.of(), false);
             }
         }
-        return fromRsc(NextJsRscPayload.collect(document));
+        return postingId.isEmpty() ? NO_RSC_POSTING : fromRsc(NextJsRscPayload.collect(document), postingId);
     }
 
     String section(String field) {
@@ -46,52 +46,70 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
         return reference.matches() ? textRows.getOrDefault(reference.group(1), "") : value;
     }
 
-    private static WantedEmbeddedData fromRsc(String payload) {
+    private static WantedEmbeddedData fromRsc(String payload, String postingId) {
         byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
         Map<String, String> textRows = new HashMap<>();
         JsonNode initialData = MissingNode.getInstance();
         int offset = 0;
         while (offset < bytes.length) {
+            int idEnd = hexEnd(bytes, offset);
+            boolean hasRowHeader = idEnd > offset && idEnd + 1 < bytes.length && bytes[idEnd] == ':';
+            int bodyStart = idEnd + 1;
+            if (hasRowHeader && bytes[bodyStart] == 'T') {
+                int lengthStart = bodyStart + 1;
+                int lengthEnd = hexEnd(bytes, lengthStart);
+                if (lengthEnd == lengthStart || lengthEnd == bytes.length || bytes[lengthEnd] != ',') {
+                    return NO_RSC_POSTING;
+                }
+                int textLength;
+                try {
+                    textLength = Integer.parseInt(
+                            new String(bytes, lengthStart, lengthEnd - lengthStart, StandardCharsets.US_ASCII), 16);
+                } catch (NumberFormatException exception) {
+                    return NO_RSC_POSTING;
+                }
+                int textStart = lengthEnd + 1;
+                if (textLength > bytes.length - textStart) {
+                    return NO_RSC_POSTING;
+                }
+                // Flight T rows use a hexadecimal UTF-8 byte length and may contain newlines.
+                String rowId = new String(bytes, offset, idEnd - offset, StandardCharsets.US_ASCII);
+                textRows.put(rowId, new String(bytes, textStart, textLength, StandardCharsets.UTF_8));
+                offset = textStart + textLength;
+                continue;
+            }
+
             int lineEnd = offset;
             while (lineEnd < bytes.length && bytes[lineEnd] != '\n') {
                 lineEnd++;
             }
-            String line = new String(bytes, offset, lineEnd - offset, StandardCharsets.UTF_8);
-            Matcher row = ROW.matcher(line);
-            if (!row.lookingAt()) {
-                offset = lineEnd + 1;
-                continue;
-            }
-            if (row.group(2) != null) {
-                Matcher length = TEXT_LENGTH.matcher(line).region(row.end(), line.length());
-                if (!length.lookingAt()) {
-                    break;
-                }
-                int textStart = offset + length.end();
-                long textLength;
-                try {
-                    textLength = Long.parseLong(length.group(1), 16);
-                } catch (NumberFormatException exception) {
-                    break;
-                }
-                if (textLength > bytes.length - textStart) {
-                    break;
-                }
-                // Flight T rows use a hexadecimal UTF-8 byte length and may contain newlines.
-                offset = textStart + (int) textLength;
-                textRows.put(row.group(1), new String(bytes, textStart, (int) textLength, StandardCharsets.UTF_8));
-                continue;
-            }
-            if (initialData.isMissingNode()) {
-                JsonNode element = readJson(line.substring(row.end()));
+            if (hasRowHeader && bytes[bodyStart] == '[') {
+                JsonNode element = readJson(new String(bytes, bodyStart, lineEnd - bodyStart, StandardCharsets.UTF_8));
                 JsonNode props = element.path(3).path("initialData");
-                if ("$".equals(element.path(0).asText()) && props.isObject()) {
+                JsonNode id = props.path("id");
+                if ("$".equals(element.path(0).asText()) && (id.isIntegralNumber() || id.isTextual())
+                        && postingId.equals(id.asText())) {
+                    if (!initialData.isMissingNode()) {
+                        return NO_RSC_POSTING;
+                    }
                     initialData = props;
                 }
             }
             offset = lineEnd + 1;
         }
         return new WantedEmbeddedData(initialData, textRows, true);
+    }
+
+    private static int hexEnd(byte[] bytes, int start) {
+        int end = start;
+        while (end < bytes.length) {
+            byte value = bytes[end];
+            if (!(value >= '0' && value <= '9') && !(value >= 'a' && value <= 'f')) {
+                break;
+            }
+            end++;
+        }
+        return end;
     }
 
     private static JsonNode readJson(String value) {

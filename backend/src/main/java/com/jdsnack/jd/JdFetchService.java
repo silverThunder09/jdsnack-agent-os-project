@@ -140,7 +140,7 @@ public class JdFetchService {
             FetchedHtml page = fetchHtml(buildPageRequest(uri));
             fetchedPages.add(page);
             if ("wanted".equals(sourceSite)) {
-                wantedAdapter.verifyAvailable(page.html());
+                wantedAdapter.verifyAvailable(page.html(), WantedJdSourceAdapter.postingId(uri));
             }
             if ("jobkorea".equals(sourceSite)) {
                 Optional<JdFetchResponse> detailResponse =
@@ -552,8 +552,8 @@ public class JdFetchService {
             return false;
         }
         return !"wanted".equals(sourceSiteFor(origin))
-                || !wantedPostingId(uri).isBlank()
-                && wantedPostingId(uri).equals(wantedPostingId(origin));
+                || !WantedJdSourceAdapter.postingId(uri).isEmpty()
+                && WantedJdSourceAdapter.postingId(uri).equals(WantedJdSourceAdapter.postingId(origin));
     }
 
     private boolean isSafeJdUri(URI uri) {
@@ -655,7 +655,7 @@ public class JdFetchService {
             if (!isSupportedHost(host)) {
                 throw new ApiException(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE);
             }
-            if (isWantedHost(host) && !isWantedPostingPath(uri)) {
+            if (isWantedHost(host) && WantedJdSourceAdapter.postingId(uri).isEmpty()) {
                 throw new ApiException(ErrorCode.INVALID_JD_URL);
             }
 
@@ -808,18 +808,6 @@ public class JdFetchService {
         }
         String normalized = host.toLowerCase(Locale.ROOT);
         return normalized.equals("www.wanted.co.kr") || normalized.equals("wanted.co.kr");
-    }
-
-    private boolean isWantedPostingPath(URI uri) {
-        return !wantedPostingId(uri).isBlank();
-    }
-
-    private String wantedPostingId(URI uri) {
-        String path = uri.getRawPath();
-        if (path == null || !path.matches("/wd/[1-9]\\d*/?")) {
-            return "";
-        }
-        return path.substring(4, path.endsWith("/") ? path.length() - 1 : path.length());
     }
 
     private boolean isSaraminHost(String host) {
