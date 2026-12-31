@@ -1,5 +1,7 @@
 package com.jdsnack.jd;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jdsnack.analysis.AiUsageQuotaService;
 import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
@@ -40,6 +42,11 @@ import static org.mockito.Mockito.when;
 
 class JdFetchServiceTest {
     private static final String USER_ID = "jd-test-user";
+    private static final String WANTED_RSC_POSTING = """
+            ["$","$L54",null,{"initialData":{"id":404273,"status":"active","hidden":false,"is_private":false,
+            "main_tasks":"Spring Boot로 채용 플랫폼의 서버 API를 개발하고 관계형 데이터베이스 조회 성능을 개선합니다.",
+            "requirements":"Java 서비스 개발 경험과 운영 환경의 장애 대응 경험이 필요합니다."}}]"""
+            .replace("\n", "");
 
     private final AiUsageQuotaService quotaService = mock(AiUsageQuotaService.class);
     private final JdFetchLogRecorder recorder = mock(JdFetchLogRecorder.class);
@@ -870,6 +877,41 @@ class JdFetchServiceTest {
         assertTrue(jdText.contains("우대합니다.\n\n채용 전형\n서류 검토와 인터뷰를 진행합니다."));
     }
 
+    @Test
+    @DisplayName("AC-03 / TC-03: 원티드 RSC의 경로 참조는 생략하고 이스케이프된 경로 문자열은 보존한다")
+    void wantedAppRouterDistinguishesPathReferenceFromEscapedText() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String html = fixture("jd/fixtures/wanted-rsc.html")
+                .replace("$99", "$50:main_tasks")
+                .replace("서류 검토와 인터뷰를 진행합니다.", "$$50:main_tasks");
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        String jdText = fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)).jdText();
+
+        assertFalse(jdText.contains("혜택 및 복지"));
+        assertTrue(jdText.endsWith("우대합니다.\n\n채용 전형\n$50:main_tasks"));
+    }
+
+    @Test
+    @DisplayName("AC-03 / TC-03: 한 스크립트의 연속 호출로 나뉜 중첩 원티드 공고를 복원한다")
+    void wantedAppRouterReadsNestedPostingAcrossPushesInOneScript() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String row = "5b:{\"children\":[" + WANTED_RSC_POSTING + "]}\n";
+        int split = row.indexOf("Spring Boot");
+        String html = "<script>" + rscPush(row.substring(0, split)) + ";\n"
+                + "self.__next_f.push([2,null]); " + rscPush(row.substring(split)) + "</script>";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        String jdText = fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)).jdText();
+
+        assertTrue(jdText.contains("주요업무\nSpring Boot로 채용 플랫폼의 서버 API를 개발하고"));
+        assertTrue(jdText.contains("자격요건\nJava 서비스 개발 경험과 운영 환경의 장애 대응 경험이 필요합니다."));
+    }
+
     @ParameterizedTest
     @CsvSource({"status, '\"active\"', '\"closed\"'", "hidden, false, true", "is_private, false, true"})
     @DisplayName("AC-04 / TC-05: 원티드 RSC의 종료·숨김·비공개 공고를 거절한다")
@@ -906,6 +948,41 @@ class JdFetchServiceTest {
         ApiException error = assertThrows(ApiException.class, () ->
                 fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
         assertEquals(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, error.errorCode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[%s]", "{\"children\":%s}"})
+    @DisplayName("AC-04 / TC-05: 배열이나 객체 안에 요청 ID의 두 번째 원티드 공고가 있으면 거절한다")
+    void wantedAppRouterRejectsNestedDuplicatePosting(String rowShape) throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String nestedRow = "5b:" + rowShape.formatted(WANTED_RSC_POSTING) + "\n";
+        String html = fixture("jd/fixtures/wanted-rsc.html") + "<script>" + rscPush(nestedRow) + "</script>";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        ApiException error = assertThrows(ApiException.class, () ->
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
+        assertEquals(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, error.errorCode());
+    }
+
+    @Test
+    @DisplayName("AC-04 / TC-05: 한 스크립트의 두 번째 호출에 요청 ID의 중복 원티드 공고가 있으면 거절한다")
+    void wantedAppRouterRejectsDuplicatePostingInSecondPushOfOneScript() throws Exception {
+        String url = "https://www.wanted.co.kr/wd/404273";
+        String html = "<script>" + rscPush("4a:" + WANTED_RSC_POSTING + "\n") + "; "
+                + rscPush("5b:" + WANTED_RSC_POSTING + "\n") + "</script>";
+        HttpClient http = mock(HttpClient.class);
+        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenReturn(response(200, html, URI.create(url)));
+
+        ApiException error = assertThrows(ApiException.class, () ->
+                fetchService(http, new JdHtmlExtractor()).fetch(USER_ID, new JdFetchRequest(url)));
+        assertEquals(ErrorCode.JD_FETCH_UNSUPPORTED_SOURCE, error.errorCode());
+    }
+
+    private static String rscPush(String payload) throws JsonProcessingException {
+        return "self.__next_f.push(" + new ObjectMapper().writeValueAsString(List.of(1, payload)) + ")";
     }
 
     @Test

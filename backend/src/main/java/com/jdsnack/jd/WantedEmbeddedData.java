@@ -10,7 +10,11 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -19,7 +23,7 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
 
     private static final ObjectReader JSON = new ObjectMapper().reader()
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private static final Pattern TEXT_REFERENCE = Pattern.compile("\\$([0-9a-f]+)");
+    private static final Pattern TEXT_REFERENCE = Pattern.compile("\\$([0-9a-f]+)(:.*)?", Pattern.DOTALL);
     private static final WantedEmbeddedData NO_RSC_POSTING =
             new WantedEmbeddedData(MissingNode.getInstance(), Map.of(), true);
 
@@ -43,13 +47,16 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
             return value.substring(1);
         }
         Matcher reference = TEXT_REFERENCE.matcher(value);
-        return reference.matches() ? textRows.getOrDefault(reference.group(1), "") : value;
+        if (!reference.matches()) {
+            return value;
+        }
+        return reference.group(2) == null ? textRows.getOrDefault(reference.group(1), "") : "";
     }
 
     private static WantedEmbeddedData fromRsc(String payload, String postingId) {
         byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
         Map<String, String> textRows = new HashMap<>();
-        JsonNode initialData = MissingNode.getInstance();
+        List<JsonNode> matchingPostings = new ArrayList<>(2);
         int offset = 0;
         while (offset < bytes.length) {
             int idEnd = hexEnd(bytes, offset);
@@ -83,21 +90,38 @@ record WantedEmbeddedData(JsonNode initialData, Map<String, String> textRows, bo
             while (lineEnd < bytes.length && bytes[lineEnd] != '\n') {
                 lineEnd++;
             }
-            if (hasRowHeader && bytes[bodyStart] == '[') {
-                JsonNode element = readJson(new String(bytes, bodyStart, lineEnd - bodyStart, StandardCharsets.UTF_8));
-                JsonNode props = element.path(3).path("initialData");
-                JsonNode id = props.path("id");
-                if ("$".equals(element.path(0).asText()) && (id.isIntegralNumber() || id.isTextual())
-                        && postingId.equals(id.asText())) {
-                    if (!initialData.isMissingNode()) {
-                        return NO_RSC_POSTING;
-                    }
-                    initialData = props;
+            if (hasRowHeader && (bytes[bodyStart] == '[' || bytes[bodyStart] == '{')) {
+                JsonNode row = readJson(new String(bytes, bodyStart, lineEnd - bodyStart, StandardCharsets.UTF_8));
+                collectMatchingPostings(row, postingId, matchingPostings);
+                if (matchingPostings.size() > 1) {
+                    return NO_RSC_POSTING;
                 }
             }
             offset = lineEnd + 1;
         }
-        return new WantedEmbeddedData(initialData, textRows, true);
+        return matchingPostings.isEmpty()
+                ? NO_RSC_POSTING
+                : new WantedEmbeddedData(matchingPostings.get(0), textRows, true);
+    }
+
+    private static void collectMatchingPostings(JsonNode row, String postingId, List<JsonNode> matches) {
+        Deque<JsonNode> pending = new ArrayDeque<>();
+        pending.push(row);
+        while (!pending.isEmpty() && matches.size() < 2) {
+            JsonNode node = pending.pop();
+            if ("$".equals(node.path(0).asText())) {
+                JsonNode initialData = node.path(3).path("initialData");
+                JsonNode id = initialData.path("id");
+                if ((id.isIntegralNumber() || id.isTextual()) && postingId.equals(id.asText())) {
+                    matches.add(initialData);
+                }
+            }
+            for (JsonNode child : node) {
+                if (child.isContainerNode()) {
+                    pending.push(child);
+                }
+            }
+        }
     }
 
     private static int hexEnd(byte[] bytes, int start) {
