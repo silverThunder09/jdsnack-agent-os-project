@@ -187,7 +187,7 @@ function Get-ReviewRecord {
         $record.runId -ne $runId -or $record.runAttempt -ne $attempt -or
         $record.headSha -notmatch $shaPattern -or $record.baseSha -notmatch $shaPattern -or
         $record.kind -cnotin @('model', 'reused') -or $record.decision -cne 'PASS' -or [string]$record.score -notmatch '^[45]$' -or
-        $record.reviewerBackend -cnotin @('claude', 'codex')) {
+        $record.reviewerBackend -cnotin @('claude', 'codex', 'codex-fallback')) {
         throw 'A completed review has no reusable PASS for this PR.'
     }
 
