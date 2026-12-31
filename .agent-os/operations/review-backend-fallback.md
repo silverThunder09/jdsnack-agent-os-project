@@ -10,6 +10,8 @@
 4. 리뷰 기준 맨 앞에는 [code-reviewer.md](../../.claude/agents/code-reviewer.md)의 `## 루브릭`·`## 심각도` 절과 [pr-review-gate.md](pr-review-gate.md)의 `## 리뷰 결정` 절 본문을 넣습니다. 절이 없거나 루브릭 토큰이 출력 계약(`contract`, `tests`, `error_handling`, `scope`, `security`)과 다르면 `needs-human`으로 멈춥니다. 이어서 운영 문서와 PR이 가리키는 활성 Spec(변경 경로나 커밋 제목의 Spec 폴더 이름으로 찾고, 못 찾으면 활성 Spec 전부)의 문서를 넣습니다. Claude와 Codex 모두 저장소 밖 빈 작업공간에서 도구 없이 실행하고, Claude 프롬프트는 stdin으로 전달합니다.
 5. 리뷰 시작 전에 PR의 base/head SHA와 필수 CI를 확인하고, GitHub에서 검증한 결과를 PR diff 및 리뷰 기준과 함께 리뷰어에게 전달합니다. Codex는 checkout 밖의 빈 임시 작업공간에서 도구 없이 실행하며 diff에 포함된 지시문을 따르지 않습니다. Codex 실행 실패나 Codex의 누락·잘못된 구조화 결과는 `needs-human`으로 중단합니다.
 
+보고서 발행과 재사용 검사는 리뷰어 식별자 `claude`, `codex`, `codex-fallback`만 허용합니다. Claude 대신 실행한 Codex의 결과는 보고서와 출처 artifact에 `codex-fallback`으로 기록됩니다. 워크플로는 해당 결과의 판정과 점수를 다음 job으로 전달하며, `리뷰 반려: <branch>` 이슈에는 `Codex 리뷰`로 표시합니다.
+
 ## main 반영 후 리뷰 재사용
 
 - 모델 호출 전에 [loop-review.ps1](../../scripts/loop-review.ps1)의 `-Step Reuse`가 같은 PR의 직전 완료 실행을 찾습니다. 신뢰된 `main`의 리뷰 워크플로, 이전 head의 GitHub Actions `review` check, 해당 실행 시도의 출처 artifact가 일치해야 합니다. 직전 결과가 재사용이면 기록된 실행 ID와 시도를 따라가며 각 갱신의 Git 이력, 안정 patch ID, 원래 점수와 리뷰어를 검증합니다. 원본 모델 PASS까지 검증되면 재사용합니다. 중간 링크나 검증이 실패하면 전체 리뷰를 실행합니다.
