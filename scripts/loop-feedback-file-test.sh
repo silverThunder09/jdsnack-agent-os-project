@@ -30,16 +30,20 @@ jq -r '.body' <<<"$issue" | grep -Fq '(`codex/current-T1`)의 자동 리뷰가 `
 
 # 1b. The issue names the reviewer that ran, from the report's backend line
 # (PowerShell writes the report with a BOM and CRLF line ends).
-printf '\xef\xbb\xbf# Review Result\r\n\r\n- reviewer backend: claude\r\n- decision: REQUEST_CHANGES\r\n' > "$TEST_ROOT/review-claude.md"
-set_state "{$pulls,\"issues\":[]}"
-bash "$ROOT_DIR/scripts/loop-feedback.sh" file --pr 400 --report "$TEST_ROOT/review-claude.md" \
-  --decision REQUEST_CHANGES --score 3 --run-url https://example.test/run/1 >/dev/null
-jq -r '.issues[0].body' "$FAKE_GH_STATE" | grep -Fq '의 Claude 리뷰가 `REQUEST_CHANGES` 3/5로' || fail 'a Claude review must be named Claude'
-sed -i 's/backend: claude/backend: codex/' "$TEST_ROOT/review-claude.md"
-set_state "{$pulls,\"issues\":[]}"
-bash "$ROOT_DIR/scripts/loop-feedback.sh" file --pr 400 --report "$TEST_ROOT/review-claude.md" \
-  --decision REQUEST_CHANGES --score 3 --run-url https://example.test/run/1 >/dev/null
-jq -r '.issues[0].body' "$FAKE_GH_STATE" | grep -Fq '의 Codex 리뷰가' || fail 'a Codex fallback review must be named Codex'
+for backend in claude codex codex-fallback codex-other; do
+  case "$backend" in
+    claude) expected='Claude 리뷰' ;;
+    codex|codex-fallback) expected='Codex 리뷰' ;;
+    *) expected='자동 리뷰' ;;
+  esac
+  printf '\xef\xbb\xbf# Review Result\r\n\r\n- reviewer backend: %s\r\n- decision: REQUEST_CHANGES\r\n- score: 2/5\r\n' "$backend" > "$TEST_ROOT/review-backend.md"
+  set_state "{$pulls,\"issues\":[]}"
+  out="$(bash "$ROOT_DIR/scripts/loop-feedback.sh" file --pr 400 --report "$TEST_ROOT/review-backend.md" \
+    --decision REQUEST_CHANGES --score 2 --run-url https://example.test/run/1)"
+  [ "$(jq -r '.status' <<<"$out")" = created ] || fail "$backend rejection: $out"
+  [ "$(jq -r '.issues[0].title' "$FAKE_GH_STATE")" = '리뷰 반려: codex/current-T1' ] || fail "$backend issue title"
+  jq -r '.issues[0].body' "$FAKE_GH_STATE" | grep -Fq "의 $expected"'가 `REQUEST_CHANGES` 2/5로' || fail "$backend reviewer label"
+done
 set_state "{$pulls,\"issues\":[$(jq -c '.issues[0]' <<<"{\"issues\":[$issue]}")]}"
 
 # 2. A rejection while the issue is still open adds a comment instead of a duplicate.
