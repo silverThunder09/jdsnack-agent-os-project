@@ -10,6 +10,7 @@ documents:
     - .agent-os/product/spec-backlog.md
     - .agent-os/product/spec-queue.json
   technical_adr:
+    - .agent-os/adr/adr-062-repair-main-merge-conflicts.md
     - .agent-os/adr/adr-019-postgresql-service-storage.md
     - .agent-os/adr/adr-015-oauth-provider.md
     - .agent-os/adr/adr-016-jd-source-adapter.md
