@@ -77,6 +77,9 @@ case "${EXECUTOR_MODE:-ok}" in
     printf '%s\n' local_preflight_failed > "$JDSNACK_LOOP_FAILURE_FILE"
     echo 'Invalid traceability row: - REQ-01 / AC-01 / TC-01: usage limit'
     exit 20 ;;
+  repair_conflict_unresolved)
+    printf '%s\n' repair_conflict_unresolved > "$JDSNACK_LOOP_FAILURE_FILE"
+    exit 20 ;;
   preflight_passed)
     printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE.validated"
     printf 'feat(current): 게시 전에 확인한 제목\n' > "$JDSNACK_PR_BODY_FILE.title"
@@ -242,6 +245,15 @@ run_worker
 status_of 30 | grep -q 'PR: https://github.com/fixture/repo/pull/7' || fail 'repair status must link the PR'
 grep -q 'issue_title=리뷰 반려: codex/current-T1' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair title must reach executor'
 grep -q '"status":"dispatch_repair"' "$JDSNACK_LOOP_HOME"/logs/item-30-*.log || fail 'repair decision must reach executor'
+
+# Issue #717: an unresolved repair stays open with the reason on the status line.
+failed_repair_payload="${repair_payload//30/32}"
+set_state "{\"issues\":[{\"number\":32,\"title\":\"리뷰 반려: codex/current-T1\",\"body\":\"fix it\",\"labels\":[\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
+ \"comments\":[{\"id\":1,\"issue\":32,\"body\":\"$(marker "$failed_repair_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}]}"
+EXECUTOR_MODE=repair_conflict_unresolved run_worker
+[ "$(labels_of 32)" = '["loop:failed","needs-human"]' ] || fail 'unresolved repair must need human attention'
+[ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'unresolved repair must stay open'
+[ "$(status_of 32 | sed -n '2p')" = '**자율 루프 워커** · 수리 브랜치에 해결되지 않은 main 충돌 (종료 코드 20) · 슬롯 1' ] || fail 'status headline must give the repair failure and slot'
 
 # 2b-ci. issue-508 TC-01: a required CI failure rejection is repaired on the same
 #        branch through the existing repair path and links the same PR.
