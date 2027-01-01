@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { stubPhoneWidth } from './test/phone'
-import type { AnalysisResult } from './types/diagnosis'
+import type { AnalysisResult, SentenceEdit } from './types/diagnosis'
 
 const validJdText =
   'Spring Boot 기반 REST API 개발과 운영 경험이 필요하며, 테스트 자동화와 협업 경험을 중요하게 봅니다.'
@@ -74,7 +74,7 @@ function analysisPayload(overrides: Partial<AnalysisResult> & { analysisQuality?
   })
 }
 
-function sentencePayload(sentenceEdits = edits) {
+function sentencePayload(sentenceEdits: SentenceEdit[] = edits) {
   return mockJsonResponse({ success: true, data: { edits: sentenceEdits } })
 }
 
@@ -112,7 +112,7 @@ async function startAnalysis(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: '분석 시작' }))
 }
 
-async function openSentences(user: ReturnType<typeof userEvent.setup>, expectedEdits = edits) {
+async function openSentences(user: ReturnType<typeof userEvent.setup>, expectedEdits: SentenceEdit[] = edits) {
   vi.mocked(globalThis.fetch).mockResolvedValueOnce(sentencePayload(expectedEdits))
   await user.click(await screen.findByRole('button', { name: '문장 고치기' }))
   if (expectedEdits.length) await screen.findByRole('region', { name: '문장 고치기' })
@@ -886,6 +886,42 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '이력서' }))
     expect(screen.getByRole('heading', { name: '내 이력서' })).toBeVisible()
     expect(vi.mocked(globalThis.fetch).mock.calls.filter(([url]) => url === '/api/analysis/sentence')).toHaveLength(1)
+  })
+
+  it('#702 빈칸을 모두 채워야 문장을 반영하고, 채운 값으로 고친 이력서와 인쇄 문장을 만든다', async () => {
+    const user = userEvent.setup()
+    const improved = '테스트 자동화로 [어떤 오류]를 배포 전에 찾았습니다.'
+    const sentenceEdits = [{
+      ...edits[0], improved, blanks: [{ start: 9, end: 16, label: '어떤 오류' }], unverifiedWords: ['찾았습니다'],
+    }]
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload())
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await startAnalysis(user)
+    await openSentences(user, sentenceEdits)
+
+    const card = within(screen.getByRole('region', { name: '문장 고치기' }))
+    const apply = card.getByRole('button', { name: '반영하고 마치기' })
+    expect(card.getByText('이력서에 없는 말이 있어요: 찾았습니다')).toBeVisible()
+    const printed = () => document.querySelector('.result-print')
+    expect(printed()).toHaveTextContent('빈칸을 채우지 않은 문장 1개는 뺐어요.')
+    expect(printed()).not.toHaveTextContent('[어떤 오류]')
+    expect(apply).toBeDisabled()
+    await user.type(card.getByRole('textbox', { name: '어떤 오류' }), ' ')
+    expect(apply).toBeDisabled()
+    await user.type(card.getByRole('textbox', { name: '어떤 오류' }), '권한 누락')
+    await user.click(apply)
+
+    const filled = '테스트 자동화로 권한 누락을 배포 전에 찾았습니다.'
+    const revised = within(screen.getByRole('region', { name: '고친 이력서' }))
+    await user.click(revised.getByRole('button', { name: filled }))
+    const applied = within(screen.getByRole('region', { name: '문장 고치기' }))
+    expect(applied.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(applied.getByText(filled)).toBeVisible()
+    expect(printed()).toHaveTextContent(filled)
+    expect(printed()).not.toHaveTextContent('뺐어요')
+    await user.click(applied.getByRole('button', { name: '반영 취소' }))
+    expect(applied.getByRole('textbox', { name: '어떤 오류' })).toHaveValue(' 권한 누락')
   })
 
   it('JD 적합도 결과가 없으면 분석 근거 없이 기존 방식으로 면접 질문을 생성한다', async () => {

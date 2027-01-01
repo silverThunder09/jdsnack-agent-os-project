@@ -8,6 +8,37 @@
 
 유효한 분석 요청은 JD 적합도 한 번을 시작합니다. ATS 진단과 독립 키워드 분석, 문장 첨삭은 실행 대상에서 제외합니다. 업로드 파일은 서버의 요청용 임시 파일로 처리되며 요청 종료 시 정리됩니다.
 
+## 문장 첨삭 빈칸과 이력서 대조
+
+`data.edits`의 각 문장은 `original`, `improved`, `reason`을 담습니다. 아래 두 필드는 값이 있을 때만 있고, 없으면 `improved`는 완성된 문장입니다. 결정 배경은 [ADR-063](../../.agent-os/adr/adr-063-sentence-grounding.md)를 따릅니다.
+
+- `blanks`: 사용자가 채울 자리의 배열입니다. 각 항목은 `start`, `end`, `label`이고, `improved.slice(start, end)`는 `[label]`과 같습니다. 위치는 UTF-16 단위이며 앞에서부터 순서대로입니다.
+- `unverifiedWords`: 이력서에서 찾지 못한 우리말을 최대 6개까지 담습니다. 문장을 막지 않는 참고 값입니다.
+
+```json
+{
+  "original": "배포 후 오류 로그를 확인해 원인을 찾았습니다.",
+  "improved": "배포 후 [어떤 오류]가 났을 때 로그로 [원인]을 찾았습니다.",
+  "reason": "무엇을 찾았는지 드러나지 않아요.",
+  "blanks": [
+    { "start": 5, "end": 12, "label": "어떤 오류" },
+    { "start": 23, "end": 27, "label": "원인" }
+  ]
+}
+```
+
+모델은 이력서에 없는 사실이 필요하면 문장에 `{{안내 문구}}`를 남깁니다. 서버는 이를 빈칸으로 바꾼 뒤 나머지 문장을 이력서 본문과 대조해, 이력서에 없는 숫자는 `실제 숫자`, 없는 영문 기술 이름은 `실제로 쓴 기술` 빈칸으로 바꿉니다. 숫자에 단위가 있으면 단위까지 비교합니다. AI를 추가로 부르지 않습니다. 구 프론트는 `[안내 문구]`가 든 문장을 그대로 표시합니다.
+
+| 수용 기준 (#702) | 검증 시나리오 |
+| --- | --- |
+| AC-01 이력서에 없는 수치와 기술이 완성된 문장으로 나가지 않는다 | TC-01 없는 숫자, 단위만 다른 숫자, 없는 기술이 빈칸이 되는지 확인합니다. TC-02 이력서에 있는 숫자와 기술은 표기가 조금 달라도 그대로인지 확인합니다. |
+| AC-02 모델이 비운 자리의 위치와 안내 문구를 준다 | TC-03 빈 안내 문구, 긴 안내 문구, 깨진 표시를 포함해 위치와 문구를 확인합니다. |
+| AC-03 이력서에 없는 우리말을 알린다 | TC-04 비교 테스트에서 나온 두 표현을 넣어 알리는 말을 확인합니다. |
+| AC-04 채우지 않은 빈칸이 있으면 반영되지 않는다 | TC-05 빈칸과 공백만 있을 때 반영 버튼이 잠기고, 채우면 조사까지 맞춰 반영되는지 확인합니다. |
+| AC-05 빈칸이 없는 문장은 기존 형식으로 동작한다 | TC-06 추가 필드가 응답에서 빠지고 기존 화면 테스트가 통과하는지 확인합니다. |
+
+TC-01~04·06은 [SentenceGroundingTest](../../backend/src/test/java/com/jdsnack/sentence/SentenceGroundingTest.java), TC-05는 [sentenceEdits.test.ts](../../frontend/src/features/analysis/sentenceEdits.test.ts)와 [App.test.tsx](../../frontend/src/App.test.tsx)에서 검증합니다.
+
 ## 추론 수준
 
 Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보내 기능별 추론 깊이를 정합니다. 추론 수준은 코드나 기본 설정에 값을 두지 않고 운영·로컬 환경 변수 `JDSNACK_GEMINI_THINKING_LEVEL_MATCH`(JD 적합도)·`JDSNACK_GEMINI_THINKING_LEVEL_SENTENCE`(문장 첨삭)·`JDSNACK_GEMINI_THINKING_LEVEL_INTERVIEW`(면접 질문·답변 피드백)로만 정합니다. `low`·`medium`·`high`·`xhigh`를 받고, 값을 비우거나 모르는 값이면 파라미터를 보내지 않아 모델 기본값으로 동작합니다. Gemini 2.5 이전 모델은 이 파라미터를 오류로 처리하므로 모델 이름이 `gemini-3`·`gemini-4`로 시작할 때만 보냅니다. [Thinking 수준과 모델별 지원 값](https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking)

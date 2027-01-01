@@ -12,7 +12,10 @@ import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { CoverLetterSection } from './features/analysis/CoverLetterSection'
 import { ResumeCompareView } from './features/analysis/ResumeCompareView'
-import { locateSentenceEdits, nextUndecided, type SentenceEditState, type SentenceEditStates } from './features/analysis/sentenceEdits'
+import {
+  exportSentences, fillSentence, locateSentenceEdits, nextUndecided,
+  type SentenceEditState, type SentenceEditStates, type SentenceFills,
+} from './features/analysis/sentenceEdits'
 import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { InterviewQuestionsView } from './features/analysis/InterviewQuestionsView'
 import { orderInterviewQuestions } from './features/analysis/interviewQuestions'
@@ -101,6 +104,7 @@ function AuthenticatedApp() {
   const [analysisJdUrl, setAnalysisJdUrl] = useState('')
   const [sentenceTask, setSentenceTask] = useState<SentenceTask>({ status: 'idle' })
   const [sentenceStates, setSentenceStates] = useState<SentenceEditStates>({})
+  const [sentenceFills, setSentenceFills] = useState<SentenceFills>({})
   const [fixIndex, setFixIndex] = useState<number | null>(null)
   const sentenceLoad = useRef<Promise<SentenceEdit[]> | null>(null)
   const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useJdFetch()
@@ -119,6 +123,10 @@ function AuthenticatedApp() {
     : interviewResult), [interviewResult])
   const interviewPreview = orderedInterview.interviewPreview
   const sentenceEdits = sentenceTask.status === 'success' ? sentenceTask.edits : undefined
+  const filledEdits = useMemo(() => sentenceEdits?.map((edit, index) => (
+    { ...edit, improved: fillSentence(edit, sentenceFills[index]) }
+  )), [sentenceEdits, sentenceFills])
+  const exportedSentences = useMemo(() => sentenceEdits && exportSentences(sentenceEdits, sentenceFills), [sentenceEdits, sentenceFills])
   const resultResumeText = analysisResult?.resumeText ?? ''
   const sentenceLocations = useMemo(() => locateSentenceEdits(resultResumeText, sentenceEdits ?? []), [resultResumeText, sentenceEdits])
   const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
@@ -160,9 +168,8 @@ function AuthenticatedApp() {
 
   const handleExportResult = () => {
     const match = previewResult.matchPreview
-    const sentence = sentenceTask.status === 'success' ? { edits: sentenceTask.edits } : undefined
-    if (!match && !sentence) return
-    const blob = new Blob([buildResultMarkdown(match, sentence)], { type: 'text/markdown;charset=utf-8' })
+    if (!match && !exportedSentences) return
+    const blob = new Blob([buildResultMarkdown(match, exportedSentences)], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -302,6 +309,7 @@ function AuthenticatedApp() {
   function resetSentence() {
     setSentenceTask({ status: 'idle' })
     setSentenceStates({})
+    setSentenceFills({})
     setFixIndex(null)
     sentenceLoad.current = null
   }
@@ -400,6 +408,13 @@ function AuthenticatedApp() {
     else setFixIndex(next)
   }
 
+  const handleFillSentence = (blankIndex: number, value: string) => {
+    if (fixIndex === null) return
+    const values = Array.from(sentenceEdits?.[fixIndex]?.blanks ?? [], (_, index) => (
+      index === blankIndex ? value : sentenceFills[fixIndex]?.[index] ?? ''))
+    setSentenceFills({ ...sentenceFills, [fixIndex]: values })
+  }
+
   const handleDecideSentence = (state: SentenceEditState) => {
     if (fixIndex === null) return
     const states = { ...sentenceStates, [fixIndex]: state }
@@ -446,6 +461,8 @@ function AuthenticatedApp() {
           fixing={{
             status: sentenceTask.status,
             edits: sentenceEdits,
+            exported: exportedSentences,
+            fills: sentenceFills,
             message: sentenceTask.status === 'error' ? sentenceTask.message : undefined,
             states: sentenceStates,
             index: fixIndex,
@@ -453,6 +470,7 @@ function AuthenticatedApp() {
             startLabel: fixLabel ?? (sentenceEdits?.length ? '고친 이력서 보기' : undefined),
             start: () => { if (fixLabel) void handleStartFixing(); else navigate('resume') },
             select: setFixIndex,
+            fill: handleFillSentence,
             decide: handleDecideSentence,
             undo: () => { if (fixIndex !== null) setSentenceStates({ ...sentenceStates, [fixIndex]: undefined }) },
             next: () => goToNextSentence(sentenceStates),
@@ -470,7 +488,7 @@ function AuthenticatedApp() {
         />
       )}
       {currentView === 'resume' && (
-        <ResumeCompareView resumeText={resultResumeText} edits={sentenceEdits} locations={sentenceLocations} states={sentenceStates}
+        <ResumeCompareView resumeText={resultResumeText} edits={filledEdits} locations={sentenceLocations} states={sentenceStates}
           fixLabel={fixLabel} onFix={() => void handleStartFixing()} onBack={() => navigate('result')}
           onSelect={(index) => { navigate('result'); setFixIndex(index) }} />
       )}
