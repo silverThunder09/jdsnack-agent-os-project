@@ -11,6 +11,7 @@ const fixtureDocx = path.resolve(currentDir, 'fixtures/resume-fixture.docx')
 const imageOnlyPdf = path.resolve(currentDir, 'fixtures/resume-image-only.pdf')
 const shortDocx = path.resolve(currentDir, 'fixtures/resume-short.docx')
 const shortResumeWarning = '파일에서 텍스트를 충분히 읽지 못했습니다. 텍스트가 포함된 파일로 바꾸거나 이력서 내용을 직접 붙여넣어 주세요.'
+const aiNotice = '생성형 AI(Google Gemini)가 만든 내용이 들어 있습니다.'
 const analysisQuality = { score: 96, evaluatorVersion: 'quality-v1', metrics: [] }
 const matchSummary = 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.'
 const qualityText = /AI (분석 품질|품질 평가)|quality-v1|96점|96\/100/
@@ -463,6 +464,7 @@ for (const above of [false, true]) {
     await result.getByRole('button', { name: '내보내기' }).click()
     const markdown = await readFile(await (await downloadEvent).path(), 'utf8')
     expect(markdown).toContain(assessments.headline)
+    expect(markdown).toContain(`> ${aiNotice}`)
     expect(markdown).toContain('- API 운영 (해 봤음)\n  > REST API를 운영했습니다.\n  - 운영 기간을 적어 보세요.')
     expect(markdown).toContain('### 우대사항\n- 테스트 자동화 (해 봤음)\n  > 테스트를 자동화했습니다.')
     expect(markdown).toContain(warning)
@@ -472,7 +474,7 @@ for (const above of [false, true]) {
 
     await page.emulateMedia({ media: 'print' })
     const print = result.locator('.result-print')
-    for (const text of [warning, 'REST API를 운영했습니다.', '운영 기간을 적어 보세요.', 'JPA ↔ MyBatis', '(충족)']) {
+    for (const text of [aiNotice, warning, 'REST API를 운영했습니다.', '운영 기간을 적어 보세요.', 'JPA ↔ MyBatis', '(충족)']) {
       await expect(print.getByText(text, { exact: true })).toBeVisible()
     }
     await expect(print.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
