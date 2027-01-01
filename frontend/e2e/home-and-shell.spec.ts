@@ -143,7 +143,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 
       '이력서가 저장되나요?', 'AI가 안 한 경험을 지어내기도 하나요?', '돈이 드나요?', '어떤 공고를 넣을 수 있나요?', '이력서는 어떤 파일로 올리나요?',
     ])
     await expect(stored).toBeVisible()
-    await main.getByText('이력서가 저장되나요?').focus()
+    await main.locator('summary').first().focus()
     await page.keyboard.press('Enter')
     await expect(stored).toBeHidden()
     await main.getByText('돈이 드나요?').click()

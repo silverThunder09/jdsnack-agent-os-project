@@ -146,7 +146,8 @@ describe('새로운 분석 시작 페이지', () => {
     expect(screen.getByLabelText('공고 링크')).toBeVisible()
     expect(screen.getByRole('button', { name: '다음' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '분석 시작' })).not.toBeInTheDocument()
-    expect(screen.getByRole('main')).not.toHaveTextContent(/RESUME ANALYSIS|\p{Extended_Pictographic}/u)
+    // 푸터의 저작권 기호 ©도 유니코드에서는 그림 문자로 분류된다.
+    expect(screen.getByRole('main')).not.toHaveTextContent(/RESUME ANALYSIS|(?!©)\p{Extended_Pictographic}/u)
   })
 
   it('#669 TC-01 이전 품질 시안 주소에서도 새 분석 화면을 표시한다', async () => {
