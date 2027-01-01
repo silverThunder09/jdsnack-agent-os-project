@@ -91,6 +91,8 @@ async function mockFixtureFlow(
         data: {
           authenticated: true,
           user: { id: 'e2e-user', email: 'e2e@example.com', displayName: 'E2E 사용자' },
+          dailyAnalysisLimit: 5,
+          remainingAnalysisCount: 4,
         },
       }),
     })
@@ -99,7 +101,7 @@ async function mockFixtureFlow(
   await page.route('**/api/analysis/resume-file-check', async (route) => {
     const upload = route.request().postData() ?? ''
     const lowText = /filename="resume-(image-only\.pdf|short\.docx)"/.test(upload)
-    await route.fulfill({ json: { success: true, data: lowText ? { status: 'LOW_EXTRACTABLE_TEXT' } : { status: 'READY', textLength: 86 } } })
+    await route.fulfill({ json: { success: true, data: lowText ? { status: 'LOW_EXTRACTABLE_TEXT' } : { status: 'READY', textLength: 86, pageCount: 1 } } })
   })
 
   await page.route('**/api/analysis', async (route) => {
@@ -255,7 +257,11 @@ test('TC-05·10·11 데스크톱 두 단계의 입력 보존, 키보드 포커�
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: '파일 고르기' }).press('Enter')
   await (await chooser).setFiles(fixturePdf)
-  await expect(page.getByText('86자 읽음')).toBeVisible()
+  await expect(page.getByText('1쪽, 86자 읽음')).toBeVisible()
+  const remaining = page.getByRole('banner').getByText('오늘 4번 남음')
+  await expect(remaining).toBeInViewport({ ratio: 1 })
+  expect(await textContrast(remaining)).toBeGreaterThanOrEqual(4.5)
+  await expect(page.getByText('30초쯤 걸리고, 오늘 남은 4번 중 1번을 써요')).toBeVisible()
   await expect(page.getByText('이력서는 분석에만 쓰고 저장하지 않아요')).toBeVisible()
   await expect(startButton).toBeEnabled()
   await expect(startButton).toBeInViewport({ ratio: 1 })

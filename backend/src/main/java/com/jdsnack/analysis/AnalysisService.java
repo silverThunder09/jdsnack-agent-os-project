@@ -4,6 +4,7 @@ import com.jdsnack.common.ApiException;
 import com.jdsnack.common.ErrorCode;
 import com.jdsnack.diagnose.DiagnoseService;
 import com.jdsnack.diagnose.ResumeExtractionService;
+import com.jdsnack.diagnose.ResumeExtractionService.ExtractedResume;
 import com.jdsnack.match.MatchPreviewRequest;
 import com.jdsnack.match.MatchPreviewService;
 import com.jdsnack.sentence.SentencePreviewRequest;
@@ -50,7 +51,7 @@ public class AnalysisService {
 
     public AnalysisResponse analyzeFile(String userId, AnalysisRequest request, MultipartFile file) {
         validate(request);
-        return analyze(userId, request, "FILE", extractAndValidateResume(file));
+        return analyze(userId, request, "FILE", extractAndValidateResume(file).text());
     }
 
     /**
@@ -83,19 +84,21 @@ public class AnalysisService {
 
     public ResumeFileCheckResponse checkResumeFile(MultipartFile file) {
         try {
-            String resumeText = extractAndValidateResume(file);
-            return new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.READY, resumeText.length());
+            ExtractedResume resume = extractAndValidateResume(file);
+            return new ResumeFileCheckResponse(
+                    ResumeFileCheckResponse.Status.READY, resume.text().length(), resume.pageCount());
         } catch (ApiException exception) {
             return switch (exception.errorCode()) {
                 case EMPTY_RESUME, TEXT_TOO_SHORT ->
-                        new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.LOW_EXTRACTABLE_TEXT, null);
+                        new ResumeFileCheckResponse(ResumeFileCheckResponse.Status.LOW_EXTRACTABLE_TEXT, null, null);
                 default -> throw exception;
             };
         }
     }
 
-    private String extractAndValidateResume(MultipartFile file) {
-        return diagnoseService.validate(resumeExtractionService.extractText(file));
+    private ExtractedResume extractAndValidateResume(MultipartFile file) {
+        ExtractedResume resume = resumeExtractionService.extract(file);
+        return new ExtractedResume(diagnoseService.validate(resume.text()), resume.pageCount());
     }
 
     private void validate(AnalysisRequest request) {
