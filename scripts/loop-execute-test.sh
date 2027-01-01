@@ -222,6 +222,13 @@ case " $* " in
     case "${CLAUDE_FIXTURE_IMPL_FAILURE:-}" in
       quota) echo 'Claude AI usage limit reached|4102444800'; exit 1 ;;
       login) echo 'Not logged in · Please run /login'; exit 1 ;;
+      session-limit) echo "You've hit your session limit · resets 3pm"; exit 1 ;;
+      weekly-limit) echo "You've hit your weekly limit · resets Mon"; exit 1 ;;
+      five-hour-limit) echo '5-hour limit reached ∙ resets 1pm'; exit 1 ;;
+      embedded-limit)
+        printf '%s\n' "The CLI prints: You've hit your weekly limit · resets Mon" \
+          'const message = "5-hour limit reached ∙ resets 1pm";' 'Error: Claude implementation crashed'
+        exit 42 ;;
       other) echo 'Error: Claude implementation crashed' >&2; exit 42 ;;
     esac
     printf 'claude implemented\n' > "$PWD/claude-impl.txt"
@@ -829,7 +836,7 @@ seed_conflicting_repair() {
   rejected_sha="$(git -C "$repair_seed" rev-parse HEAD)"
 }
 
-for issue in 402 403 404 405 407 408 409 410 411; do seed_conflicting_repair "$issue"; done
+for issue in 402 403 404 405 407 408 409 410 411 412 413 414 415; do seed_conflicting_repair "$issue"; done
 printf 'main change\n' > "$runner_repo/backend/repair-conflict.txt"
 git -C "$runner_repo" commit -qam 'main changed the same line'
 git -C "$runner_repo" push -q origin main
@@ -874,7 +881,11 @@ assert_repair_failed repair_conflict_model_failed
 # quota diagnostics must not turn a later Claude execution error into a block.
 for scenario in '408 quota quota 1 repair_conflict_model_limit' \
                 '409 login login 1 repair_conflict_model_limit' \
-                '410 quota other 20 repair_conflict_model_failed'; do
+                '410 quota other 20 repair_conflict_model_failed' \
+                '412 quota session-limit 1 repair_conflict_model_limit' \
+                '413 quota weekly-limit 1 repair_conflict_model_limit' \
+                '414 quota five-hour-limit 1 repair_conflict_model_limit' \
+                '415 quota embedded-limit 20 repair_conflict_model_failed'; do
   read -r issue codex_failure claude_failure expected reason <<< "$scenario"
   repair_branch="codex/repair-$issue"
   rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
