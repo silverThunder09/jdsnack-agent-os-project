@@ -836,7 +836,7 @@ seed_conflicting_repair() {
   rejected_sha="$(git -C "$repair_seed" rev-parse HEAD)"
 }
 
-for issue in 402 403 404 405 407 408 409 410 411 412 413 414 415; do seed_conflicting_repair "$issue"; done
+for issue in 402 403 404 405 407 408 409 410 411 416 417 418 419; do seed_conflicting_repair "$issue"; done
 printf 'main change\n' > "$runner_repo/backend/repair-conflict.txt"
 git -C "$runner_repo" commit -qam 'main changed the same line'
 git -C "$runner_repo" push -q origin main
@@ -882,10 +882,10 @@ assert_repair_failed repair_conflict_model_failed
 for scenario in '408 quota quota 1 repair_conflict_model_limit' \
                 '409 login login 1 repair_conflict_model_limit' \
                 '410 quota other 20 repair_conflict_model_failed' \
-                '412 quota session-limit 1 repair_conflict_model_limit' \
-                '413 quota weekly-limit 1 repair_conflict_model_limit' \
-                '414 quota five-hour-limit 1 repair_conflict_model_limit' \
-                '415 quota embedded-limit 20 repair_conflict_model_failed'; do
+                '416 quota session-limit 1 repair_conflict_model_limit' \
+                '417 quota weekly-limit 1 repair_conflict_model_limit' \
+                '418 quota five-hour-limit 1 repair_conflict_model_limit' \
+                '419 quota embedded-limit 20 repair_conflict_model_failed'; do
   read -r issue codex_failure claude_failure expected reason <<< "$scenario"
   repair_branch="codex/repair-$issue"
   rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
