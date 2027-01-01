@@ -62,6 +62,13 @@ export function fillSentence({ improved, blanks = [] }: SentenceEdit, values: st
   }, improved.slice(0, blanks[0]?.start))
 }
 
+/** 내보내기와 인쇄에 담을 문장. 빈칸이 남은 문장은 완성된 문장이 아니라서 빼고 개수만 센다. */
+export function exportSentences(edits: SentenceEdit[], fills: SentenceFills): { edits: SentenceEdit[]; unfilledCount: number } {
+  const filled = edits.flatMap((edit, index) => (
+    isSentenceFilled(edit, fills[index]) ? [{ ...edit, improved: fillSentence(edit, fills[index]) }] : []))
+  return { edits: filled, unfilledCount: edits.length - filled.length }
+}
+
 function segments(resumeText: string, locations: SentenceLocation[], textOf: (location: SentenceLocation) => string): ResumeSegment[] {
   const result: ResumeSegment[] = []
   let offset = 0

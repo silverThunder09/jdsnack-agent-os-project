@@ -13,7 +13,7 @@ import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { CoverLetterSection } from './features/analysis/CoverLetterSection'
 import { ResumeCompareView } from './features/analysis/ResumeCompareView'
 import {
-  fillSentence, locateSentenceEdits, nextUndecided,
+  exportSentences, fillSentence, locateSentenceEdits, nextUndecided,
   type SentenceEditState, type SentenceEditStates, type SentenceFills,
 } from './features/analysis/sentenceEdits'
 import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
@@ -126,6 +126,7 @@ function AuthenticatedApp() {
   const filledEdits = useMemo(() => sentenceEdits?.map((edit, index) => (
     { ...edit, improved: fillSentence(edit, sentenceFills[index]) }
   )), [sentenceEdits, sentenceFills])
+  const exportedSentences = useMemo(() => sentenceEdits && exportSentences(sentenceEdits, sentenceFills), [sentenceEdits, sentenceFills])
   const resultResumeText = analysisResult?.resumeText ?? ''
   const sentenceLocations = useMemo(() => locateSentenceEdits(resultResumeText, sentenceEdits ?? []), [resultResumeText, sentenceEdits])
   const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
@@ -167,9 +168,8 @@ function AuthenticatedApp() {
 
   const handleExportResult = () => {
     const match = previewResult.matchPreview
-    const sentence = filledEdits ? { edits: filledEdits } : undefined
-    if (!match && !sentence) return
-    const blob = new Blob([buildResultMarkdown(match, sentence)], { type: 'text/markdown;charset=utf-8' })
+    if (!match && !exportedSentences) return
+    const blob = new Blob([buildResultMarkdown(match, exportedSentences)], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -461,7 +461,7 @@ function AuthenticatedApp() {
           fixing={{
             status: sentenceTask.status,
             edits: sentenceEdits,
-            filledEdits,
+            exported: exportedSentences,
             fills: sentenceFills,
             message: sentenceTask.status === 'error' ? sentenceTask.message : undefined,
             states: sentenceStates,

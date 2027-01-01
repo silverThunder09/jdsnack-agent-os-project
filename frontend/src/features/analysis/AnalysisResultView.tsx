@@ -9,7 +9,7 @@ import { interviewQuestionDuty } from './interviewQuestions'
 import { RequirementsPanel, ResultItemDetail, ResultItemList, ResultPrint } from './ResultMatchContent'
 import { resultHeading, resultItems, type ResultItem, type ResultTab } from './resultItems'
 import { SentenceFix } from './SentenceFix'
-import type { SentenceEditState, SentenceEditStates, SentenceFills } from './sentenceEdits'
+import type { exportSentences, SentenceEditState, SentenceEditStates, SentenceFills } from './sentenceEdits'
 import './AnalysisResultView.css'
 
 const resultTabs: { id: ResultTab; label: string }[] = [
@@ -21,8 +21,8 @@ const resultTabs: { id: ResultTab; label: string }[] = [
 export interface SentenceFixing {
   status: 'idle' | 'loading' | 'success' | 'error'
   edits?: SentenceEdit[]
-  /** 채운 빈칸을 넣은 문장. 인쇄에 쓴다. */
-  filledEdits?: SentenceEdit[]
+  /** 인쇄에 담을 문장. 빈칸이 남은 문장은 빠져 있다. */
+  exported?: ReturnType<typeof exportSentences>
   fills: SentenceFills
   message?: string
   states: SentenceEditStates
@@ -245,7 +245,8 @@ export function AnalysisResultView({
         {fixNotice}
         {startButton && <div className="dock">{startButton}</div>}
       </>}
-      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={fixing.filledEdits} />
+      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={fixing.exported?.edits}
+        unfilledCount={fixing.exported?.unfilledCount} />
     </section>
   )
 }

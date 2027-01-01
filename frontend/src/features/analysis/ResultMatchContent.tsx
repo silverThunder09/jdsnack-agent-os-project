@@ -127,10 +127,12 @@ function MatchNotes({ match }: { match: MatchPreviewResult }) {
 }
 
 /** 인쇄 전용. 고른 탭과 관계없이 받은 결과를 모두 담고, 화면에서는 숨긴다. */
-export function ResultPrint({ title, match, edits }: {
+export function ResultPrint({ title, match, edits, unfilledCount = 0 }: {
   title: string
   match?: MatchPreviewResult
   edits?: SentenceEdit[]
+  /** 빈칸이 남아 뺀 문장 수. */
+  unfilledCount?: number
 }) {
   return (
     <div className="result-print" hidden>
@@ -141,12 +143,13 @@ export function ResultPrint({ title, match, edits }: {
       </>}
       {edits && <section aria-label="문장 고치기">
         <h2>문장 고치기</h2>
-        {edits.length === 0 && <p>고칠 문장이 없어요.</p>}
+        {edits.length === 0 && !unfilledCount && <p>고칠 문장이 없어요.</p>}
         {edits.map((edit, index) => <dl key={index}>
           <dt>지금 문장</dt><dd>{edit.original || '(내용 없음)'}</dd>
           <dt>고친 문장</dt><dd>{edit.improved || '(내용 없음)'}</dd>
           <dt>고친 이유</dt><dd>{edit.reason || '(내용 없음)'}</dd>
         </dl>)}
+        {unfilledCount > 0 && <p>빈칸을 채우지 않은 문장 {unfilledCount}개는 뺐어요.</p>}
       </section>}
     </div>
   )
