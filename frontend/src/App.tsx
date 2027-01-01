@@ -11,6 +11,7 @@ import { useResumeFileCheck } from './hooks/useResumeFileCheck'
 import { AnalysisInputView } from './features/analysis/AnalysisInputView'
 import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { CoverLetterSection } from './features/analysis/CoverLetterSection'
+import { ExampleResultView } from './features/analysis/ExampleResultView'
 import { ResumeCompareView } from './features/analysis/ResumeCompareView'
 import {
   exportSentences, fillSentence, locateSentenceEdits, nextUndecided,
@@ -448,9 +449,10 @@ function AuthenticatedApp() {
           resumeFilePages, remainingAnalysisCount,
           isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange,
           handleJdLinkNext, handleFileInput, handleDrop, handleStartAnalysis, inputStep, handleSelectStep, includeInterview,
-          setIncludeInterview,
+          setIncludeInterview, onOpenExample: () => navigate('example'),
         }} />
       )}
+      {currentView === 'example' && <ExampleResultView onStart={() => navigate('home')} />}
       {currentView === 'result' && (
         <AnalysisResultView
           {...{ previewResult, resultRef, analysisProgress }}
