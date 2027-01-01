@@ -22,6 +22,8 @@ import { InterviewQuestionsView } from './features/analysis/InterviewQuestionsVi
 import { orderInterviewQuestions } from './features/analysis/interviewQuestions'
 import { AgentInboxView } from './features/agent-inbox/AgentInboxView'
 import { AiUsageDashboard } from './features/admin/AiUsageDashboard'
+import { LegalPage } from './features/legal/LegalPage'
+import { legalPathOf } from './features/legal/legalDocuments'
 import { ApiContractError, analyzeResume, previewSentence } from './services/api'
 import {
   buildResultMarkdown,
@@ -521,5 +523,7 @@ function AppContent() {
 }
 
 export default function App() {
+  const legalPath = legalPathOf(window.location.pathname)
+  if (legalPath) return <LegalPage path={legalPath} />
   return <AuthGate><AppContent /></AuthGate>
 }

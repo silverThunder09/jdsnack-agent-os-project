@@ -28,7 +28,7 @@ export function PublicHome() {
           {status === 'loading'
             ? <p className="public-home__checking" aria-live="polite">로그인 상태를 확인하고 있어요</p>
             : <GoogleLoginButton onClick={startLogin} />}
-          <p className="caption">로그인하면 서비스 이용약관과 개인정보 처리방침에 동의하게 돼요</p>
+          <p className="caption">로그인하면 서비스 <a href="/terms">이용약관</a>과 <a href="/privacy">개인정보 처리방침</a>에 동의하게 돼요</p>
         </div>
         <section className="public-home__example" aria-label="분석 결과 예시">
           <h2>이런 결과를 받아요 (예시)</h2>

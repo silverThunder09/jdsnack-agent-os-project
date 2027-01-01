@@ -13,6 +13,7 @@ React SPA의 [`App.tsx`](../../frontend/src/App.tsx)는 인증 경계와 기능�
 - [`services/`](../../frontend/src/services/)는 백엔드 API를 호출하고, [`types/`](../../frontend/src/types/)는 API 계약에 맞춰 타입을 정의합니다.
 - 전역 스타일은 [`index.css`](../../frontend/src/index.css), 앱 스타일은 [`App.css`](../../frontend/src/App.css)에 둡니다. 기능별 스타일은 해당 컴포넌트와 같은 디렉터리에 둡니다.
 - 폰(640px 미만)과 웹의 차이는 CSS로 처리하고, 요소의 순서나 구성이 달라 CSS로 바꿀 수 없을 때만 `usePhone`을 씁니다.
+- [`features/legal/`](../../frontend/src/features/legal/)은 로그인 없이 `/terms`와 `/privacy` 주소로 열리는 이용약관과 개인정보 처리방침을 담당합니다.
 
 ## 하네스 규칙
 

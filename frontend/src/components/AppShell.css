@@ -149,7 +149,8 @@
 
 .account-menu__list li + li { border-top: 1px solid var(--line); }
 
-.account-menu__list button {
+.account-menu__list button,
+.account-menu__list a {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -161,6 +162,7 @@
   background: none;
   font-size: var(--size-support);
   text-align: left;
+  text-decoration: none;
 }
 
 .saas-content {
@@ -199,6 +201,7 @@
 
 .public-home__login { grid-area: login; margin-top: 32px; }
 .public-home__login .caption { margin-top: 12px; }
+.public-home__login .caption a { text-underline-offset: 3px; }
 .public-home__error { margin: 0 0 12px; color: var(--danger); font-weight: 600; }
 .public-home__checking { margin: 0; min-height: 56px; padding-top: 14px; color: var(--muted); }
 
@@ -302,7 +305,9 @@
   .account-page .account-menu__list small { display: block; }
   .account-page__label { margin: 28px 0 8px; color: var(--muted); font-size: var(--size-label); }
   .account-page__label + .account-menu__list { margin-top: 0; }
-  .account-page__logout { align-self: flex-end; min-height: 44px; margin-top: auto; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--size-label); text-decoration: underline; text-underline-offset: 3px; }
+  .account-page__footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-top: auto; padding-top: 24px; }
+  .account-page__footer > * { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--size-label); text-decoration: none; }
+  .account-page__footer > button { text-decoration: underline; text-underline-offset: 3px; }
 
   .public-home { display: flex; flex-direction: column; padding-top: 32px; }
   .public-home h1 { font-size: 32px; line-height: 42px; }
