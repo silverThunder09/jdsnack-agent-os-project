@@ -173,7 +173,7 @@ class AgentInboxControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.duplicate").value(true))
                 .andExpect(jsonPath("$.data.posting.companyName").value("JDSnack"))
-                .andExpect(jsonPath("$.data.posting.deadline").value("2026-12-31"));
+                .andExpect(jsonPath("$.data.posting.deadline").value("2099-12-31"));
 
         mockMvc.perform(get(POSTINGS_PATH).session(session))
                 .andExpect(status().isOk())
@@ -361,7 +361,7 @@ class AgentInboxControllerTest {
         body.put("title", title);
         body.put("companyName", "JDSnack");
         body.put("sourceUrl", sourceUrl);
-        body.put("deadline", "2026-12-31");
+        body.put("deadline", "2099-12-31");
         body.put("description", "Spring Boot 기반 API 개발");
         return body;
     }
@@ -717,7 +717,7 @@ class AgentInboxControllerTest {
         body.put("title", title);
         body.put("companyName", "JDSnack");
         body.put("sourceUrl", sourceUrl);
-        body.put("deadline", "2026-12-31");
+        body.put("deadline", "2099-12-31");
         body.put("description", "Spring Boot 기반 API 개발");
         return body;
     }
