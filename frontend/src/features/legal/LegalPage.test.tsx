@@ -33,6 +33,15 @@ describe('이용약관과 개인정보 처리방침 (#700)', () => {
     expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['/terms', '서비스는 생성형 인공지능(Google Gemini)에 기반하여 운용됩니다.'],
+    ['/privacy', '「개인정보 보호법」 제15조 제1항 제4호에 따라 동의 없이 처리합니다.'],
+  ])('%s 문서에 법으로 알려야 하는 문장을 넣는다', (path, sentence) => {
+    window.history.replaceState({}, '', path)
+    render(<App />)
+    expect(screen.getByRole('article')).toHaveTextContent(sentence)
+  })
+
   it('비어 있는 운영 정보는 무엇을 확인해야 하는지 보여 주고, 채운 값은 그대로 보여 준다', () => {
     Object.assign(legalInfo, { operatorName: null, contactEmail: null })
     window.history.replaceState({}, '', '/privacy')
