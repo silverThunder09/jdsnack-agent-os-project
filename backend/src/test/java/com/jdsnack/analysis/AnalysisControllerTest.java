@@ -218,7 +218,7 @@ class AnalysisControllerTest {
             var result = mockMvc.perform(multipart(FILE_CHECK_PATH).file(file).session(session))
                     .andExpect(status().isOk())
                     .andExpect(header().string("Cache-Control", "no-store"))
-                    .andExpect(jsonPath("$.data", aMapWithSize(length < 50 ? 1 : 2)))
+                    .andExpect(jsonPath("$.data", aMapWithSize(length < 50 ? 1 : pdf ? 3 : 2)))
                     .andExpect(jsonPath("$.data.status").value(length < 50 ? "LOW_EXTRACTABLE_TEXT" : "READY"));
             if (length < 50) {
                 result.andExpect(jsonPath("$.data.textLength").doesNotHaveJsonPath());
@@ -226,6 +226,23 @@ class AnalysisControllerTest {
                 result.andExpect(jsonPath("$.data.textLength").value(length));
             }
         }
+        assertUnusedAnalysis();
+    }
+
+    @Test // #702: PDF는 실제 쪽수를 주고, DOCX는 정확한 쪽수를 알 수 없어 주지 않는다.
+    void fileCheckReportsPageCountForPdfOnly() throws Exception {
+        for (int pages : new int[]{1, 2, 3}) {
+            var pdf = new MockMultipartFile("resumeFile", "resume.pdf", "application/pdf",
+                    TestResumeSamples.createPdfBytes(RESUME_TEXT, pages));
+            mockMvc.perform(multipart(FILE_CHECK_PATH).file(pdf).session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.textLength").value(RESUME_TEXT.length()))
+                    .andExpect(jsonPath("$.data.pageCount").value(pages));
+        }
+        mockMvc.perform(multipart(FILE_CHECK_PATH).file(resumeFile(false, RESUME_TEXT)).session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.textLength").value(RESUME_TEXT.length()))
+                .andExpect(jsonPath("$.data.pageCount").doesNotHaveJsonPath());
         assertUnusedAnalysis();
     }
 
@@ -420,6 +437,30 @@ class AnalysisControllerTest {
                 .andExpect(jsonPath("$.data.dailyAnalysisLimit").value(2));
     }
 
+    @Test // #702: 세션 조회는 남은 횟수를 읽기만 하고, 분석 한 번에 1씩 줄어 0에서 멈춘다.
+    void sessionReportsRemainingAnalysesWithoutUsingThem() throws Exception {
+        for (int read = 0; read < 2; read++) {
+            assertRemainingAnalyses(2);
+        }
+        assertThat(count("ai_usage_quota")).isZero();
+
+        for (int remaining : new int[]{1, 0, 0}) {
+            mockMvc.perform(post(ANALYSIS_PATH).session(session).contentType(MediaType.APPLICATION_JSON)
+                    .content(textInput(RESUME_TEXT)));
+            assertRemainingAnalyses(remaining);
+        }
+        assertThat(quotaUsedCount()).isEqualTo(2);
+    }
+
+    @Test
+    void anonymousSessionOmitsRemainingAnalyses() throws Exception {
+        mockMvc.perform(get("/api/auth/session"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.authenticated").value(false))
+                .andExpect(jsonPath("$.data.dailyAnalysisLimit").value(2))
+                .andExpect(jsonPath("$.data.remainingAnalysisCount").doesNotHaveJsonPath());
+    }
+
     @Test
     void invalidInputsAndUnauthenticatedRequestsDoNotUseQuota() throws Exception {
         mockMvc.perform(post(ANALYSIS_PATH).contentType(MediaType.APPLICATION_JSON).content(textInput(RESUME_TEXT)))
@@ -542,6 +583,12 @@ class AnalysisControllerTest {
         verifyNoInteractions(sentenceService, atsService);
         assertThat(quotaUsedCount()).isEqualTo(1);
         assertNoAnalysisRecords();
+    }
+
+    private void assertRemainingAnalyses(int remaining) throws Exception {
+        mockMvc.perform(get("/api/auth/session").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.remainingAnalysisCount").value(remaining));
     }
 
     private int quotaUsedCount() {

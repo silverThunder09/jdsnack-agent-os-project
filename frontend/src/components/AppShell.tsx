@@ -10,7 +10,7 @@ interface AppShellProps {
   currentView?: AppView
   /** 지금은 열 수 없는 메뉴와 그 이유. 흐리게 보여 주고 눌러도 이동하지 않는다. */
   lockedViews?: Partial<Record<AppView, string>>
-  account?: { name?: string | null; dailyAnalysisLimit?: number }
+  account?: { name?: string | null; dailyAnalysisLimit?: number; remainingAnalysisCount?: number }
   showAdminMenu?: boolean
   onNavigate?: (view: AppView) => void
   onLogout?: () => void
@@ -40,6 +40,7 @@ export function AppShell({
   const content = useRef<HTMLElement>(null)
   const activeView = menuView(currentView)
   const name = account?.name?.trim()
+  const remaining = account?.remainingAnalysisCount
   const initial = name ? [...name][0] : '나'
 
   useEffect(() => { if (content.current) content.current.scrollTop = 0 }, [currentView])
@@ -89,7 +90,9 @@ export function AppShell({
       {phone && <span className="account-avatar account-avatar--large" aria-hidden="true">{initial}</span>}
       <div>
         <strong>{name || '내 계정'}</strong>
-        {account?.dailyAnalysisLimit !== undefined && <span>하루 분석 {account.dailyAnalysisLimit}번까지</span>}
+        {account?.dailyAnalysisLimit !== undefined && <span>{remaining === undefined
+          ? `하루 분석 ${account.dailyAnalysisLimit}번까지`
+          : `오늘 분석 ${account.dailyAnalysisLimit}번 중 ${remaining}번 남음`}</span>}
       </div>
     </div>
   )
@@ -125,6 +128,7 @@ export function AppShell({
               })}
             </nav>
           )}
+          {onNavigate && remaining !== undefined && <span className="saas-topbar__remaining">오늘 {remaining}번 남음</span>}
           {onNavigate && (
             <button ref={menuButton} type="button" className="account-button" aria-label="내 계정"
               aria-expanded={isMenuOpen} aria-controls={isMenuOpen ? `${id}-menu` : undefined}

@@ -91,6 +91,8 @@ async function mockFixtureFlow(
         data: {
           authenticated: true,
           user: { id: 'e2e-user', email: 'e2e@example.com', displayName: 'E2E 사용자' },
+          dailyAnalysisLimit: 5,
+          remainingAnalysisCount: 4,
         },
       }),
     })
@@ -99,7 +101,7 @@ async function mockFixtureFlow(
   await page.route('**/api/analysis/resume-file-check', async (route) => {
     const upload = route.request().postData() ?? ''
     const lowText = /filename="resume-(image-only\.pdf|short\.docx)"/.test(upload)
-    await route.fulfill({ json: { success: true, data: lowText ? { status: 'LOW_EXTRACTABLE_TEXT' } : { status: 'READY', textLength: 86 } } })
+    await route.fulfill({ json: { success: true, data: lowText ? { status: 'LOW_EXTRACTABLE_TEXT' } : { status: 'READY', textLength: 86, pageCount: 1 } } })
   })
 
   await page.route('**/api/analysis', async (route) => {
@@ -255,7 +257,11 @@ test('TC-05·10·11 데스크톱 두 단계의 입력 보존, 키보드 포커�
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: '파일 고르기' }).press('Enter')
   await (await chooser).setFiles(fixturePdf)
-  await expect(page.getByText('86자 읽음')).toBeVisible()
+  await expect(page.getByText('1쪽, 86자 읽음')).toBeVisible()
+  const remaining = page.getByRole('banner').getByText('오늘 4번 남음')
+  await expect(remaining).toBeInViewport({ ratio: 1 })
+  expect(await textContrast(remaining)).toBeGreaterThanOrEqual(4.5)
+  await expect(page.getByText('30초쯤 걸리고, 오늘 남은 4번 중 1번을 써요')).toBeVisible()
   await expect(page.getByText('이력서는 분석에만 쓰고 저장하지 않아요')).toBeVisible()
   await expect(startButton).toBeEnabled()
   await expect(startButton).toBeInViewport({ ratio: 1 })
@@ -653,6 +659,41 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await card.getByRole('button', { name: '반영 취소' }).click()
     await expect(card.getByRole('button', { name: '반영하고 마치기' })).toBeVisible()
     expect(await page.evaluate(() => [{ ...localStorage }, { ...sessionStorage }])).toEqual([{}, {}])
+  })
+}
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`#702 ${viewport.width}px에서 빈칸을 채워 문장을 반영한다`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    const improved = '배포 후 [어떤 오류]가 났을 때 로그로 [원인]을 찾았습니다.'
+    const original = '배포 후 로그를 확인했습니다.'
+    await mockFixtureFlow(page, undefined, assessments, {
+      resumeText: `${original} 서비스 운영 기록을 정리하고 테스트를 자동화한 경험이 있습니다.`,
+      edits: [{
+        original, improved, reason: '무엇을 찾았는지 드러나지 않아요.', responsibility: 'API 운영',
+        blanks: ['[어떤 오류]', '[원인]'].map((blank) => (
+          { start: improved.indexOf(blank), end: improved.indexOf(blank) + blank.length, label: blank.slice(1, -1) })),
+        unverifiedWords: ['찾았습니다'],
+      }],
+    })
+    await page.goto('/')
+    await pasteJdAndUpload(page)
+    await start(page)
+    const card = await openSentences(page)
+    const apply = card.getByRole('button', { name: '반영하고 마치기' })
+    const error = card.getByRole('textbox', { name: '어떤 오류' })
+    await expect(apply).toBeDisabled()
+    expect(await textContrast(error)).toBeGreaterThanOrEqual(4.5)
+    expect(await textContrast(card.getByText(/이력서에 없는 말이 있어요/))).toBeGreaterThanOrEqual(4.5)
+    // 긴 값을 넣어도 칸이 문장 상자 밖으로 나가지 않는다.
+    await error.fill('예약이 몰리는 시간마다 조회 응답이 늦어지는 문제가 반복되는 오류')
+    const [box, input] = [await card.locator('.sentence-fix__improved').boundingBox(), await error.boundingBox()]
+    expect(input!.x + input!.width).toBeLessThanOrEqual(box!.x + box!.width)
+    await expectNoPageScroll(page)
+    await error.fill('조회 지연')
+    await card.getByRole('textbox', { name: '원인' }).fill('빠진 인덱스')
+    await apply.click()
+    await expect(page.getByText('배포 후 조회 지연이 났을 때 로그로 빠진 인덱스를 찾았습니다.')).toBeVisible()
   })
 }
 

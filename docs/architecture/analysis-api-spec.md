@@ -2,11 +2,42 @@
 
 로그인한 사용자는 `POST /api/analysis`로 분석을 실행합니다. 텍스트 입력은 JSON 본문으로 보내고, PDF·DOCX는 `resumeFile`과 JSON 형식의 `input` 파트를 사용합니다. `jdText`는 두 요청 형식에 필요하고 `jdUrl`은 선택입니다. JSON 요청에는 `resumeText`도 필요합니다. 구버전 클라이언트에서 보낸 `options`는 무시합니다. 파일 요청에서 `resumeFile`이나 `input` 파트가 없으면 `400 INVALID_REQUEST`를 반환합니다.
 
-유효한 분석 요청은 자기소개서 초안(`/api/analysis/cover-letter`, 문항 묶음당 1회)과 공유하는 계정별 분석 한도를 한 번 예약합니다. 기본값은 5회입니다. 초과 시 제공자 호출 전에 `429 AI_QUOTA_EXCEEDED`와 `metadata.quotaType=ANALYSIS`, `limit`, `remaining=0`, `resetAt`(다음 서울 자정), `retryAfter`를 반환합니다. `GET /api/auth/session`은 로그인 여부와 무관하게 `data.dailyAnalysisLimit`에 현재 상한을 제공합니다. [AI 한도 계약](../../.agent-os/archive/specs/2026-12-12-issue-463/api-spec.md)
+유효한 분석 요청은 자기소개서 초안(`/api/analysis/cover-letter`, 문항 묶음당 1회)과 공유하는 계정별 분석 한도를 한 번 예약합니다. 기본값은 5회입니다. 초과 시 제공자 호출 전에 `429 AI_QUOTA_EXCEEDED`와 `metadata.quotaType=ANALYSIS`, `limit`, `remaining=0`, `resetAt`(다음 서울 자정), `retryAfter`를 반환합니다. `GET /api/auth/session`은 로그인 여부와 무관하게 `data.dailyAnalysisLimit`에 현재 상한을, 로그인한 응답에는 `data.remainingAnalysisCount`에 오늘 남은 횟수를 제공합니다. [남은 횟수 계약](auth-api-spec.md#702-오늘-남은-분석-횟수) · [AI 한도 계약](../../.agent-os/archive/specs/2026-12-12-issue-463/api-spec.md)
 
 성공 응답의 `data`는 `resumeText`와 `match`로 구성됩니다. `match`의 `{result, error}`로 JD 적합도 성공 결과와 실패 원인을 전달하고, 누락 키워드는 `match.result.missingKeywords`에 포함됩니다. 문장 첨삭은 분석 응답에 담지 않고 사용자가 `문장 첨삭` 화면을 열 때 `POST /api/analysis/sentence`로 따로 요청합니다. 이 엔드포인트는 `resumeText`·`jdText`·`jdUrl`(선택)을 받고 성공 시 `data.edits`를 반환합니다. 서버는 같은 사용자가 방금 실행한 분석의 이력서·공고 지문을 30분간 기억해, 그 안에 같은 입력으로 들어온 문장 첨삭 요청은 일일 한도를 다시 쓰지 않고 처리하며, 이미 만든 결과가 있으면 AI를 호출하지 않고 돌려줍니다. 지문이 다르거나 30분이 지나면 문장 첨삭 요청이 분석과 같은 일일 한도를 한 번 예약합니다.
 
 유효한 분석 요청은 JD 적합도 한 번을 시작합니다. ATS 진단과 독립 키워드 분석, 문장 첨삭은 실행 대상에서 제외합니다. 업로드 파일은 서버의 요청용 임시 파일로 처리되며 요청 종료 시 정리됩니다.
+
+## 문장 첨삭 빈칸과 이력서 대조
+
+`data.edits`의 각 문장은 `original`, `improved`, `reason`을 담습니다. 아래 두 필드는 값이 있을 때만 있고, 없으면 `improved`는 완성된 문장입니다. 결정 배경은 [ADR-063](../../.agent-os/adr/adr-063-sentence-grounding.md)를 따릅니다.
+
+- `blanks`: 사용자가 채울 자리의 배열입니다. 각 항목은 `start`, `end`, `label`이고, `improved.slice(start, end)`는 `[label]`과 같습니다. 위치는 UTF-16 단위이며 앞에서부터 순서대로입니다.
+- `unverifiedWords`: 이력서에서 찾지 못한 우리말을 최대 6개까지 담습니다. 문장을 막지 않는 참고 값입니다.
+
+```json
+{
+  "original": "배포 후 오류 로그를 확인해 원인을 찾았습니다.",
+  "improved": "배포 후 [어떤 오류]가 났을 때 로그로 [원인]을 찾았습니다.",
+  "reason": "무엇을 찾았는지 드러나지 않아요.",
+  "blanks": [
+    { "start": 5, "end": 12, "label": "어떤 오류" },
+    { "start": 23, "end": 27, "label": "원인" }
+  ]
+}
+```
+
+모델은 이력서에 없는 사실이 필요하면 문장에 `{{안내 문구}}`를 남깁니다. 서버는 이를 빈칸으로 바꾼 뒤 나머지 문장을 이력서 본문과 대조해, 이력서에 없는 숫자는 `실제 숫자`, 없는 영문 기술 이름은 `실제로 쓴 기술` 빈칸으로 바꿉니다. 숫자에 단위가 있으면 단위까지 비교합니다. AI를 추가로 부르지 않습니다. 구 프론트는 `[안내 문구]`가 든 문장을 그대로 표시합니다.
+
+| 수용 기준 (#702) | 검증 시나리오 |
+| --- | --- |
+| AC-01 이력서에 없는 수치와 기술이 완성된 문장으로 나가지 않는다 | TC-01 없는 숫자, 단위만 다른 숫자, 없는 기술이 빈칸이 되는지 확인합니다. TC-02 이력서에 있는 숫자와 기술은 표기가 조금 달라도 그대로인지 확인합니다. |
+| AC-02 모델이 비운 자리의 위치와 안내 문구를 준다 | TC-03 빈 안내 문구, 긴 안내 문구, 깨진 표시를 포함해 위치와 문구를 확인합니다. |
+| AC-03 이력서에 없는 우리말을 알린다 | TC-04 비교 테스트에서 나온 두 표현을 넣어 알리는 말을 확인합니다. |
+| AC-04 채우지 않은 빈칸이 있으면 반영되지 않는다 | TC-05 빈칸과 공백만 있을 때 반영 버튼이 잠기고, 채우면 조사까지 맞춰 반영되는지 확인합니다. |
+| AC-05 빈칸이 없는 문장은 기존 형식으로 동작한다 | TC-06 추가 필드가 응답에서 빠지고 기존 화면 테스트가 통과하는지 확인합니다. |
+
+TC-01~04·06은 [SentenceGroundingTest](../../backend/src/test/java/com/jdsnack/sentence/SentenceGroundingTest.java), TC-05는 [sentenceEdits.test.ts](../../frontend/src/features/analysis/sentenceEdits.test.ts)와 [App.test.tsx](../../frontend/src/App.test.tsx)에서 검증합니다.
 
 ## 추론 수준
 
@@ -38,7 +69,7 @@ Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보�
 
 로그인한 사용자는 `POST /api/analysis/resume-file-check`로 `resumeFile` 파트만 보내 분석 전에 파일을 확인할 수 있습니다. 분석 제출과 같은 추출기와 검증기로 최대 10MiB의 PDF·DOCX에서 본문을 추출하고, 양끝 공백을 제거한 뒤 길이를 확인합니다. HTTP 200 응답의 `data.status`는 50~10,000자인 경우 `READY`, 본문이 비었거나 50자 미만이면 `LOW_EXTRACTABLE_TEXT`입니다. 파일 누락·형식·크기·읽기·최대 길이 오류는 기존 오류 코드로 반환합니다.
 
-파일 확인은 상태와 `READY`일 때의 `data.textLength`(검증된 본문의 글자 수)를 반환합니다. 원문 반환, AI 호출, 한도 차감, 이력 기록은 없습니다. 파일로 분석을 제출할 때는 서버가 다시 추출·검증한 뒤 한도와 분석을 처리합니다.
+파일 확인은 상태와 `READY`일 때의 `data.textLength`(검증된 본문의 글자 수)를 반환합니다. PDF이면 `data.pageCount`(문서의 실제 쪽수)도 반환합니다. DOCX는 파일만으로 실제 쪽수를 정확히 알 수 없어 `pageCount`를 넣지 않습니다. 원문 반환, AI 호출, 한도 차감, 이력 기록은 없습니다. 파일로 분석을 제출할 때는 서버가 다시 추출·검증한 뒤 한도와 분석을 처리합니다.
 
 ## 자기소개서 초안
 
@@ -52,4 +83,4 @@ Gemini 3·4 모델에는 `generationConfig.thinkingConfig.thinkingLevel`을 보�
 
 Vercel과 Railway를 따로 배포할 때는 백엔드 API를 먼저 배포한 후 프론트를 배포합니다. 배포 중 이전 프론트가 보내는 요청도 서버에서 기본 분석을 실행합니다.
 
-`AnalysisControllerTest`는 텍스트·파일 분석, JD 적합도 실패 처리, 한도 차단, 문장 첨삭 이어 쓰기와 캐시·한도, 폐기 경로의 404와 기존 데이터 보존, DB 비저장, 파일 확인의 길이 경계와 오류·인증을 검증합니다. `CoverLetterControllerTest`·`CoverLetterComposerTest`·`GeminiCoverLetterProviderTest`는 자기소개서 초안의 입력 검증, 한도, 원문 조합, 길이 경계, 호출 로그를 확인합니다. `GeminiGenerationConfigTest`와 각 provider 테스트는 모델별 `thinkingLevel` 전송과 JD 매칭 프롬프트의 `jdSections` 축소를 확인합니다. 프론트 앱과 브라우저 테스트는 파일 확인과 복구, 단일 분석 요청, 문장 첨삭 지연 요청, 결과 표시 및 내보내기를 확인합니다.
+`AnalysisControllerTest`는 텍스트·파일 분석, JD 적합도 실패 처리, 한도 차단, 문장 첨삭 이어 쓰기와 캐시·한도, 폐기 경로의 404와 기존 데이터 보존, DB 비저장, 파일 확인의 길이 경계와 쪽수, 오류·인증을 검증합니다. `CoverLetterControllerTest`·`CoverLetterComposerTest`·`GeminiCoverLetterProviderTest`는 자기소개서 초안의 입력 검증, 한도, 원문 조합, 길이 경계, 호출 로그를 확인합니다. `GeminiGenerationConfigTest`와 각 provider 테스트는 모델별 `thinkingLevel` 전송과 JD 매칭 프롬프트의 `jdSections` 축소를 확인합니다. 프론트 앱과 브라우저 테스트는 파일 확인과 복구, 단일 분석 요청, 문장 첨삭 지연 요청, 결과 표시 및 내보내기를 확인합니다.

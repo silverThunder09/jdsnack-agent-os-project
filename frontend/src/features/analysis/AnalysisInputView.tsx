@@ -19,6 +19,9 @@ interface AnalysisInputViewProps {
   isCheckingResumeFile: boolean
   isResumeFileReady: boolean
   resumeFileTextLength?: number
+  /** PDF만 받는다. DOCX는 정확한 쪽수를 알 수 없다. */
+  resumeFilePages?: number
+  remainingAnalysisCount?: number
   isDragging: boolean
   setIsDragging: Dispatch<SetStateAction<boolean>>
   readiness: AnalysisReadiness
@@ -90,7 +93,7 @@ function JobSummary({ jdFetchState, jdText, onChange, onEditText }: {
 
 export function AnalysisInputView({
   jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile,
-  isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError,
+  isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, resumeFilePages, remainingAnalysisCount, isDragging, setIsDragging, readiness, formError,
   isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdLinkNext, handleFileInput, handleDrop,
   handleStartAnalysis, inputStep, handleSelectStep, includeInterview, setIncludeInterview,
   onOpenExample,
@@ -221,7 +224,10 @@ export function AnalysisInputView({
   const usesText = resumeInputTab === 'text'
   const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
   const fileMeta = isCheckingResumeFile || !resumeFile ? '' : isResumeFileReady && resumeFileTextLength !== undefined
-    ? `${resumeFileTextLength.toLocaleString('ko-KR')}자 읽음` : formatFileSize(resumeFile.size)
+    ? `${resumeFilePages ? `${resumeFilePages}쪽, ` : ''}${resumeFileTextLength.toLocaleString('ko-KR')}자 읽음` : formatFileSize(resumeFile.size)
+  const startNote = remainingAnalysisCount === undefined ? '30초쯤 걸리고, 분석 1번을 써요'
+    : remainingAnalysisCount > 0 ? `30초쯤 걸리고, 오늘 남은 ${remainingAnalysisCount}번 중 1번을 써요`
+      : '오늘 분석을 모두 썼어요. 한국 시간 자정이 지나면 다시 할 수 있어요'
   const openWriting = () => { setIsWritingResume(true); setResumeInputTab('text') }
 
   return (
@@ -282,7 +288,7 @@ export function AnalysisInputView({
       <div className="dock dock--note" role="group" aria-label="분석 시작">
         <button type="button" className="cta-button" disabled={Boolean(readiness.jd || readiness.resume)}
           onClick={() => void handleStartAnalysis()}>분석 시작</button>
-        <p className="caption">30초쯤 걸리고, 분석 1번을 써요</p>
+        <p className="caption">{startNote}</p>
       </div>
     </section>
   )

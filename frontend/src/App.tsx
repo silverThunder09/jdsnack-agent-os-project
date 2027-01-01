@@ -13,7 +13,10 @@ import { AnalysisResultView } from './features/analysis/AnalysisResultView'
 import { CoverLetterSection } from './features/analysis/CoverLetterSection'
 import { ExampleResultView } from './features/analysis/ExampleResultView'
 import { ResumeCompareView } from './features/analysis/ResumeCompareView'
-import { locateSentenceEdits, nextUndecided, type SentenceEditState, type SentenceEditStates } from './features/analysis/sentenceEdits'
+import {
+  exportSentences, fillSentence, locateSentenceEdits, nextUndecided,
+  type SentenceEditState, type SentenceEditStates, type SentenceFills,
+} from './features/analysis/sentenceEdits'
 import { InterviewPreparation, InterviewWorkspace } from './features/analysis/InterviewWorkspace'
 import { InterviewQuestionsView } from './features/analysis/InterviewQuestionsView'
 import { orderInterviewQuestions } from './features/analysis/interviewQuestions'
@@ -77,7 +80,7 @@ function getInterviewContext(match: AnalysisResult['match'] | undefined): Interv
 }
 
 function AuthenticatedApp() {
-  const { user, dailyAnalysisLimit, logout } = useAuthGate()
+  const { user, dailyAnalysisLimit, remainingAnalysisCount, refreshRemaining, logout } = useAuthGate()
   const [currentView, setCurrentView] = useState<AppView>(initialView)
   const [inputStep, setInputStep] = useState<AnalysisInputStep>(1)
   const [jdTab, setJdTab] = useState<JdTab>('link')
@@ -102,6 +105,7 @@ function AuthenticatedApp() {
   const [analysisJdUrl, setAnalysisJdUrl] = useState('')
   const [sentenceTask, setSentenceTask] = useState<SentenceTask>({ status: 'idle' })
   const [sentenceStates, setSentenceStates] = useState<SentenceEditStates>({})
+  const [sentenceFills, setSentenceFills] = useState<SentenceFills>({})
   const [fixIndex, setFixIndex] = useState<number | null>(null)
   const sentenceLoad = useRef<Promise<SentenceEdit[]> | null>(null)
   const { fetchJd, isFetchingJd, jdFetchState, resetJdFetchState } = useJdFetch()
@@ -120,6 +124,10 @@ function AuthenticatedApp() {
     : interviewResult), [interviewResult])
   const interviewPreview = orderedInterview.interviewPreview
   const sentenceEdits = sentenceTask.status === 'success' ? sentenceTask.edits : undefined
+  const filledEdits = useMemo(() => sentenceEdits?.map((edit, index) => (
+    { ...edit, improved: fillSentence(edit, sentenceFills[index]) }
+  )), [sentenceEdits, sentenceFills])
+  const exportedSentences = useMemo(() => sentenceEdits && exportSentences(sentenceEdits, sentenceFills), [sentenceEdits, sentenceFills])
   const resultResumeText = analysisResult?.resumeText ?? ''
   const sentenceLocations = useMemo(() => locateSentenceEdits(resultResumeText, sentenceEdits ?? []), [resultResumeText, sentenceEdits])
   const resultFor = (key: Exclude<AnalysisTaskKey, 'resume'>): ResultState => {
@@ -140,6 +148,7 @@ function AuthenticatedApp() {
   const isCheckingResumeFile = resumeInputTab === 'file' && fileCheck.status === 'checking'
   const isResumeFileReady = fileCheck.status === 'ready'
   const resumeFileTextLength = fileCheck.status === 'ready' ? fileCheck.textLength : undefined
+  const resumeFilePages = fileCheck.status === 'ready' ? fileCheck.pageCount : undefined
   if (resumeInputTab === 'file' && fileCheck.message) readiness.resume = fileCheck.message
 
   useEffect(() => {
@@ -160,9 +169,8 @@ function AuthenticatedApp() {
 
   const handleExportResult = () => {
     const match = previewResult.matchPreview
-    const sentence = sentenceTask.status === 'success' ? { edits: sentenceTask.edits } : undefined
-    if (!match && !sentence) return
-    const blob = new Blob([buildResultMarkdown(match, sentence)], { type: 'text/markdown;charset=utf-8' })
+    if (!match && !exportedSentences) return
+    const blob = new Blob([buildResultMarkdown(match, exportedSentences)], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -249,6 +257,7 @@ function AuthenticatedApp() {
     setAnalysisRunInfo({
       dutyCount: jdFetchState.result?.sectionCounts?.responsibilities,
       resumeLength: resumeInputTab === 'file' ? resumeFileTextLength : resumeText.trim().length,
+      resumePages: resumeInputTab === 'file' ? resumeFilePages : undefined,
       includeInterview,
     })
     setAnalysisJdText(trimmedJd)
@@ -294,12 +303,14 @@ function AuthenticatedApp() {
       }
     } finally {
       analysisRunStarted.current = false
+      void refreshRemaining()
     }
   }
 
   function resetSentence() {
     setSentenceTask({ status: 'idle' })
     setSentenceStates({})
+    setSentenceFills({})
     setFixIndex(null)
     sentenceLoad.current = null
   }
@@ -365,6 +376,8 @@ function AuthenticatedApp() {
       throw new Error(message)
     })
     sentenceLoad.current = request
+    // 분석 뒤 30분이 지난 요청은 분석 횟수를 쓴다.
+    void request.catch(() => {}).then(refreshRemaining)
     return request
   }
 
@@ -396,6 +409,13 @@ function AuthenticatedApp() {
     else setFixIndex(next)
   }
 
+  const handleFillSentence = (blankIndex: number, value: string) => {
+    if (fixIndex === null) return
+    const values = Array.from(sentenceEdits?.[fixIndex]?.blanks ?? [], (_, index) => (
+      index === blankIndex ? value : sentenceFills[fixIndex]?.[index] ?? ''))
+    setSentenceFills({ ...sentenceFills, [fixIndex]: values })
+  }
+
   const handleDecideSentence = (state: SentenceEditState) => {
     if (fixIndex === null) return
     const states = { ...sentenceStates, [fixIndex]: state }
@@ -415,7 +435,7 @@ function AuthenticatedApp() {
 
   return (
     <AppShell
-      account={{ name: user?.displayName, dailyAnalysisLimit }}
+      account={{ name: user?.displayName, dailyAnalysisLimit, remainingAnalysisCount }}
       currentView={currentView}
       lockedViews={lockedViews}
       showAdminMenu={user?.role === 'ADMIN'}
@@ -426,6 +446,7 @@ function AuthenticatedApp() {
         <AnalysisInputView {...{
           jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab: handleResumeInputTabChange, resumeText,
           setResumeText: handleResumeTextChange, resumeFile, isCheckingResumeFile, isResumeFileReady, resumeFileTextLength,
+          resumeFilePages, remainingAnalysisCount,
           isDragging, setIsDragging, readiness, formError, isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange,
           handleJdLinkNext, handleFileInput, handleDrop, handleStartAnalysis, inputStep, handleSelectStep, includeInterview,
           setIncludeInterview, onOpenExample: () => navigate('example'),
@@ -436,11 +457,14 @@ function AuthenticatedApp() {
         <AnalysisResultView
           {...{ previewResult, resultRef, analysisProgress }}
           runInfo={analysisRunInfo}
+          remainingAnalysisCount={remainingAnalysisCount}
           jobTitle={analysisJobTitle || '직접 붙여넣은 공고'}
           hasResume={hasResumeSource}
           fixing={{
             status: sentenceTask.status,
             edits: sentenceEdits,
+            exported: exportedSentences,
+            fills: sentenceFills,
             message: sentenceTask.status === 'error' ? sentenceTask.message : undefined,
             states: sentenceStates,
             index: fixIndex,
@@ -448,6 +472,7 @@ function AuthenticatedApp() {
             startLabel: fixLabel ?? (sentenceEdits?.length ? '고친 이력서 보기' : undefined),
             start: () => { if (fixLabel) void handleStartFixing(); else navigate('resume') },
             select: setFixIndex,
+            fill: handleFillSentence,
             decide: handleDecideSentence,
             undo: () => { if (fixIndex !== null) setSentenceStates({ ...sentenceStates, [fixIndex]: undefined }) },
             next: () => goToNextSentence(sentenceStates),
@@ -465,13 +490,14 @@ function AuthenticatedApp() {
         />
       )}
       {currentView === 'resume' && (
-        <ResumeCompareView resumeText={resultResumeText} edits={sentenceEdits} locations={sentenceLocations} states={sentenceStates}
+        <ResumeCompareView resumeText={resultResumeText} edits={filledEdits} locations={sentenceLocations} states={sentenceStates}
           fixLabel={fixLabel} onFix={() => void handleStartFixing()} onBack={() => navigate('result')}
           onSelect={(index) => { navigate('result'); setFixIndex(index) }} />
       )}
       {/* 초안과 입력은 다른 화면을 보고 돌아와도 남아 있도록 숨겨만 둔다. 새 분석을 시작하면 비운다. */}
       {resultResumeText && <div className="kept-view" hidden={currentView !== 'cover'} key={analysisProgress.runId}>
-        <CoverLetterSection resumeText={resultResumeText} onBack={() => navigate('result')} />
+        <CoverLetterSection resumeText={resultResumeText} onBack={() => navigate('result')}
+          onRequestEnd={() => void refreshRemaining()} />
       </div>}
       {currentView === 'questions' && (
         <InterviewQuestionsView result={orderedInterview} duties={interviewDuties} onBack={() => navigate('result')}

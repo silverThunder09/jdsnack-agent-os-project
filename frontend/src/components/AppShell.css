@@ -81,6 +81,15 @@
 .saas-nav-item:hover + .saas-nav__tip,
 .saas-nav-item:focus + .saas-nav__tip { visibility: visible; }
 
+.saas-topbar__remaining {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--size-label);
+  white-space: nowrap;
+}
+
+.saas-topbar__remaining + .account-button { margin-left: 0; }
+
 .account-button {
   display: grid;
   place-items: center;
@@ -245,6 +254,7 @@
   .saas-topbar { border-bottom: 0; }
   .saas-topbar__inner { gap: 12px; }
   .saas-brand { font-size: 18px; }
+  .saas-topbar__remaining + .account-button { margin-left: -8px; }
   .account-avatar:not(.account-avatar--large) { width: 30px; height: 30px; font-size: 13px; }
 
   /* 위아래에 붙은 줄이 포커스 받은 요소를 가리지 않게 스크롤 여백을 둔다. */

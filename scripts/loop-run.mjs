@@ -703,6 +703,10 @@ export class Runner {
     switch (reason) {
       case 'staged_diff_check_failed': headline = `실패: 커밋 전 공백 검사 (종료 코드 ${exitCode})`; break;
       case 'main_merge_conflict': headline = `main 변경과 충돌 (종료 코드 ${exitCode})`; break;
+      case 'repair_main_merge_failed': headline = `수리 브랜치에 main 병합 실패 (종료 코드 ${exitCode})`; break;
+      case 'repair_conflict_unresolved': headline = `수리 브랜치에 해결되지 않은 main 충돌 (종료 코드 ${exitCode})`; break;
+      case 'repair_conflict_model_failed': headline = `main 충돌 해결 중 구현 모델 실행 실패 (종료 코드 ${exitCode})`; break;
+      case 'repair_main_advanced': headline = `수리 중 main이 계속 갱신되어 재병합 한도 초과 (종료 코드 ${exitCode})`; break;
       case 'main_validation_failed': headline = `main 반영 후 테스트 실패 (종료 코드 ${exitCode})`; break;
       case 'local_preflight_failed': headline = `실패: 게시 전 PR 계약 또는 문서 하네스 검사 (종료 코드 ${exitCode})`; break;
       case 'codex_execution_failed': headline = `실패: Codex 실행 오류 (종료 코드 ${exitCode})`; break;

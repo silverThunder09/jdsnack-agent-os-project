@@ -7,7 +7,7 @@ const RECOVERY_MESSAGE = '파일을 다시 선택하거나 이력서 내용을 �
 
 type FileCheckState =
   | { status: 'idle'; message: null }
-  | { status: 'ready'; message: null; textLength?: number }
+  | { status: 'ready'; message: null; textLength?: number; pageCount?: number }
   | { status: 'checking' | 'error'; message: string }
 
 function checkErrorMessage(error: unknown) {
@@ -36,7 +36,7 @@ export function useResumeFileCheck() {
     void checkResumeFile(file, controller.signal).then((result) => {
       if (controller.signal.aborted) return
       setState(result.status === 'READY'
-        ? { status: 'ready', message: null, textLength: result.textLength }
+        ? { status: 'ready', message: null, textLength: result.textLength, pageCount: result.pageCount }
         : { status: 'error', message: LOW_TEXT_MESSAGE })
     }, (error: unknown) => {
       if (controller.signal.aborted) return

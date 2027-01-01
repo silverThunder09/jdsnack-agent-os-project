@@ -10,12 +10,15 @@ import { RequirementsPanel, ResultItemDetail, ResultItemList, ResultPrint } from
 import { resultHeading, resultItems, type ResultItem, type ResultTab } from './resultItems'
 import { ResultTabs } from './ResultTabs'
 import { SentenceFix } from './SentenceFix'
-import type { SentenceEditState, SentenceEditStates } from './sentenceEdits'
+import type { exportSentences, SentenceEditState, SentenceEditStates, SentenceFills } from './sentenceEdits'
 import './AnalysisResultView.css'
 
 export interface SentenceFixing {
   status: 'idle' | 'loading' | 'success' | 'error'
   edits?: SentenceEdit[]
+  /** 인쇄에 담을 문장. 빈칸이 남은 문장은 빠져 있다. */
+  exported?: ReturnType<typeof exportSentences>
+  fills: SentenceFills
   message?: string
   states: SentenceEditStates
   /** 지금 고치고 있는 문장. 없으면 결과를 읽는 중이다. */
@@ -26,6 +29,7 @@ export interface SentenceFixing {
   startLabel?: string
   start: () => void
   select: (index: number | null) => void
+  fill: (blankIndex: number, value: string) => void
   decide: (state: SentenceEditState) => void
   undo: () => void
   next: () => void
@@ -36,6 +40,7 @@ interface AnalysisResultViewProps {
   previewResult: ResultState
   analysisProgress: AnalysisProgressState
   runInfo: AnalysisRunInfo
+  remainingAnalysisCount?: number
   jobTitle: string
   resultRef: RefObject<HTMLElement | null>
   hasResume: boolean
@@ -51,7 +56,7 @@ interface AnalysisResultViewProps {
 }
 
 export function AnalysisResultView({
-  previewResult, analysisProgress, runInfo, jobTitle, resultRef, hasResume, fixing, questions,
+  previewResult, analysisProgress, runInfo, remainingAnalysisCount, jobTitle, resultRef, hasResume, fixing, questions,
   onOpenQuestions, onOpenCoverLetter, onOpenResume, onExport, onPrint, onNewAnalysis, onGoHome,
 }: AnalysisResultViewProps) {
   const phone = usePhone()
@@ -114,6 +119,7 @@ export function AnalysisResultView({
   </>
   const fixCard = edit && fixIndex !== null && edits && (
     <SentenceFix edit={edit} index={fixIndex} total={edits.length} verdict={selected?.verdict}
+      values={fixing.fills[fixIndex]} onFill={fixing.fill}
       state={fixing.states[fixIndex]} canApply={fixing.applicable.has(fixIndex) && Boolean(edit.improved.trim())}
       hasNext={fixing.hasNext} onDecide={fixing.decide} onUndo={fixing.undo} onNext={fixing.next} />
   )
@@ -143,7 +149,7 @@ export function AnalysisResultView({
     { label: '이력서', note: '지금 이력서와 고친 이력서를 봐요', show: hasResume, onClick: onOpenResume },
     { label: '내보내기', show: canExport, onClick: onExport },
     { label: '인쇄', show: canExport, onClick: onPrint },
-    { label: '다른 공고로 새 분석', show: true, onClick: onNewAnalysis },
+    { label: '다른 공고로 새 분석', note: remainingAnalysisCount === undefined ? undefined : `오늘 ${remainingAnalysisCount}번 남음`, show: true, onClick: onNewAnalysis },
   ].filter(({ show }) => show)
   const heading = match && items
     ? resultHeading(activeTab, items[activeTab], match)
@@ -206,7 +212,8 @@ export function AnalysisResultView({
         {fixNotice}
         {startButton && <div className="dock">{startButton}</div>}
       </>}
-      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={edits} />
+      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={fixing.exported?.edits}
+        unfilledCount={fixing.exported?.unfilledCount} />
     </section>
   )
 }
