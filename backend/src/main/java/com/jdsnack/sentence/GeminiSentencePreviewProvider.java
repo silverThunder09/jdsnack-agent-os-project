@@ -153,6 +153,10 @@ public class GeminiSentencePreviewProvider implements SentencePreviewProvider {
                 - return at most 8 edits
                 - every edit must include original, improved, and reason
                 - keep the original facts; do not invent experience or metrics
+                - use only facts, technologies and numbers written in the Resume Text; the JD Text is never evidence of what the candidate did
+                - do not add a role or behavior the resume does not state, such as leading, initiating or collaborating with other teams
+                - when a stronger sentence needs a fact the resume does not have, leave a blank for the candidate as {{short Korean hint}} inside improved, for example "배포 후 {{어떤 오류}}가 났을 때 로그로 {{원인}}을 찾아 고쳤습니다."
+                - use at most 3 blanks per edit, and none when the resume already has the facts
                 - make reasons concise and practical in Korean
                 - return JSON only
 

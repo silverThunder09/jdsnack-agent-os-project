@@ -11,6 +11,7 @@ const fixtureDocx = path.resolve(currentDir, 'fixtures/resume-fixture.docx')
 const imageOnlyPdf = path.resolve(currentDir, 'fixtures/resume-image-only.pdf')
 const shortDocx = path.resolve(currentDir, 'fixtures/resume-short.docx')
 const shortResumeWarning = '파일에서 텍스트를 충분히 읽지 못했습니다. 텍스트가 포함된 파일로 바꾸거나 이력서 내용을 직접 붙여넣어 주세요.'
+const aiNotice = '생성형 AI(Google Gemini)가 만든 내용이 들어 있습니다.'
 const analysisQuality = { score: 96, evaluatorVersion: 'quality-v1', metrics: [] }
 const matchSummary = 'Spring Boot와 테스트 자동화 키워드는 잘 맞지만 배포 경험 근거를 더 드러내면 좋습니다.'
 const qualityText = /AI (분석 품질|품질 평가)|quality-v1|96점|96\/100/
@@ -463,6 +464,7 @@ for (const above of [false, true]) {
     await result.getByRole('button', { name: '내보내기' }).click()
     const markdown = await readFile(await (await downloadEvent).path(), 'utf8')
     expect(markdown).toContain(assessments.headline)
+    expect(markdown).toContain(`> ${aiNotice}`)
     expect(markdown).toContain('- API 운영 (해 봤음)\n  > REST API를 운영했습니다.\n  - 운영 기간을 적어 보세요.')
     expect(markdown).toContain('### 우대사항\n- 테스트 자동화 (해 봤음)\n  > 테스트를 자동화했습니다.')
     expect(markdown).toContain(warning)
@@ -472,7 +474,7 @@ for (const above of [false, true]) {
 
     await page.emulateMedia({ media: 'print' })
     const print = result.locator('.result-print')
-    for (const text of [warning, 'REST API를 운영했습니다.', '운영 기간을 적어 보세요.', 'JPA ↔ MyBatis', '(충족)']) {
+    for (const text of [aiNotice, warning, 'REST API를 운영했습니다.', '운영 기간을 적어 보세요.', 'JPA ↔ MyBatis', '(충족)']) {
       await expect(print.getByText(text, { exact: true })).toBeVisible()
     }
     await expect(print.getByRole('heading', { level: 1, name: assessments.headline })).toBeVisible()
@@ -659,6 +661,41 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await card.getByRole('button', { name: '반영 취소' }).click()
     await expect(card.getByRole('button', { name: '반영하고 마치기' })).toBeVisible()
     expect(await page.evaluate(() => [{ ...localStorage }, { ...sessionStorage }])).toEqual([{}, {}])
+  })
+}
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`#702 ${viewport.width}px에서 빈칸을 채워 문장을 반영한다`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    const improved = '배포 후 [어떤 오류]가 났을 때 로그로 [원인]을 찾았습니다.'
+    const original = '배포 후 로그를 확인했습니다.'
+    await mockFixtureFlow(page, undefined, assessments, {
+      resumeText: `${original} 서비스 운영 기록을 정리하고 테스트를 자동화한 경험이 있습니다.`,
+      edits: [{
+        original, improved, reason: '무엇을 찾았는지 드러나지 않아요.', responsibility: 'API 운영',
+        blanks: ['[어떤 오류]', '[원인]'].map((blank) => (
+          { start: improved.indexOf(blank), end: improved.indexOf(blank) + blank.length, label: blank.slice(1, -1) })),
+        unverifiedWords: ['찾았습니다'],
+      }],
+    })
+    await page.goto('/')
+    await pasteJdAndUpload(page)
+    await start(page)
+    const card = await openSentences(page)
+    const apply = card.getByRole('button', { name: '반영하고 마치기' })
+    const error = card.getByRole('textbox', { name: '어떤 오류' })
+    await expect(apply).toBeDisabled()
+    expect(await textContrast(error)).toBeGreaterThanOrEqual(4.5)
+    expect(await textContrast(card.getByText(/이력서에 없는 말이 있어요/))).toBeGreaterThanOrEqual(4.5)
+    // 긴 값을 넣어도 칸이 문장 상자 밖으로 나가지 않는다.
+    await error.fill('예약이 몰리는 시간마다 조회 응답이 늦어지는 문제가 반복되는 오류')
+    const [box, input] = [await card.locator('.sentence-fix__improved').boundingBox(), await error.boundingBox()]
+    expect(input!.x + input!.width).toBeLessThanOrEqual(box!.x + box!.width)
+    await expectNoPageScroll(page)
+    await error.fill('조회 지연')
+    await card.getByRole('textbox', { name: '원인' }).fill('빠진 인덱스')
+    await apply.click()
+    await expect(page.getByText('배포 후 조회 지연이 났을 때 로그로 빠진 인덱스를 찾았습니다.')).toBeVisible()
   })
 }
 

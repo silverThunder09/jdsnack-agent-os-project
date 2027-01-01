@@ -397,3 +397,9 @@
 - 결정: 리뷰 반려 수리에서 모델이 충돌 파일을 수정하고, 실행기가 병합 커밋과 테스트를 맡습니다. 게시 전 main이 전진하면 최대 세 번 더 합쳐 검증한 뒤 같은 PR 브랜치에 푸시합니다.
 - 상태: `accepted` (2026-12-31 Issue #717)
 - 상세: [adr-062-repair-main-merge-conflicts](../adr/adr-062-repair-main-merge-conflicts.md)
+
+## ADR-063 첨삭 문장을 이력서와 대조하고 빈칸은 사용자가 채우기
+
+- 결정: 이력서에 없는 숫자와 영문 기술 이름은 서버가 빈칸으로 바꾸고, 이력서에 없는 우리말은 문장 옆에 알립니다. 빈칸을 모두 채워야 고친 이력서에 반영합니다.
+- 상태: `accepted` (2026-12-30 Issue #702)
+- 상세: [adr-063-sentence-grounding](../adr/adr-063-sentence-grounding.md)

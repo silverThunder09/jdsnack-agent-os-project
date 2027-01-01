@@ -52,7 +52,15 @@ class AnalysisFixtureModeControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validRequest()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.edits.length()").value(2));
+                .andExpect(jsonPath("$.data.edits.length()").value(2))
+                // #702: 이력서에 없는 기술은 완성된 문장으로 나가지 않고 빈칸이 된다.
+                .andExpect(jsonPath("$.data.edits[0].improved").value(
+                        "Spring Boot 기반 [실제로 쓴 기술] API를 설계하고 테스트 자동화를 적용해 배포 안정성을 높였습니다."))
+                .andExpect(jsonPath("$.data.edits[0].blanks[0].start").value(15))
+                .andExpect(jsonPath("$.data.edits[0].blanks[0].end").value(25))
+                .andExpect(jsonPath("$.data.edits[0].unverifiedWords").isArray())
+                .andExpect(jsonPath("$.data.edits[1].blanks[0].label").value("함께 정한 내용"))
+                .andExpect(jsonPath("$.data.edits[1].blanks[1].label").value("달라진 점"));
     }
 
     @Test // AC-07 / TC-10

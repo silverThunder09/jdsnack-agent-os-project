@@ -82,11 +82,14 @@ function jdSectionsMarkdown(match: MatchPreviewResult): string[] {
   ]
 }
 
+/** 밖으로 내보내는 결과물에 붙이는 생성형 AI 표시. */
+export const AI_RESULT_NOTICE = '생성형 AI(Google Gemini)가 만든 내용이 들어 있습니다.'
+
 export function buildResultMarkdown(
   match: MatchPreviewResult | undefined,
-  sentence: SentencePreviewResult | undefined,
+  sentence: (SentencePreviewResult & { unfilledCount?: number }) | undefined,
 ): string {
-  const sections = ['# JDSnack 분석 결과', '']
+  const sections = ['# JDSnack 분석 결과', '', `> ${AI_RESULT_NOTICE}`, '']
   if (match) {
     sections.push(
       `## JD 적합도 점수: ${match.matchingScore}점`, '',
@@ -102,10 +105,11 @@ export function buildResultMarkdown(
   }
   if (sentence) {
     sections.push('## 문장 첨삭', '')
-    if (!sentence.edits.length) sections.push('첨삭할 문장이 없습니다.', '')
+    if (!sentence.edits.length && !sentence.unfilledCount) sections.push('첨삭할 문장이 없습니다.', '')
     sentence.edits.forEach((edit, index) => sections.push(
       `### 첨삭 ${index + 1}`, `- 원문: ${edit.original}`, `- 개선문: ${edit.improved}`, `- 개선 사유: ${edit.reason}`, '',
     ))
+    if (sentence.unfilledCount) sections.push(`빈칸을 채우지 않은 문장 ${sentence.unfilledCount}개는 뺐습니다.`, '')
   }
   return sections.join('\n')
 }

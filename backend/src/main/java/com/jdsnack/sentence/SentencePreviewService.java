@@ -35,7 +35,9 @@ public class SentencePreviewService {
 
     public SentencePreviewResponse preview(SentencePreviewRequest request) {
         validateRequest(request);
-        return selectProvider().preview(request);
+        SentencePreviewResponse response = selectProvider().preview(request);
+        SentenceGrounding grounding = new SentenceGrounding(request.resumeSource().value());
+        return new SentencePreviewResponse(response.edits().stream().map(grounding::check).toList());
     }
 
     private void validateRequest(SentencePreviewRequest request) {

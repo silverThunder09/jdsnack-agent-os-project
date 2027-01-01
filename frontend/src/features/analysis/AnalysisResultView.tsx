@@ -1,26 +1,25 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { LineIcon } from '../../components/LineIcon'
 import { PhoneBar } from '../../components/PhoneBar'
 import { usePhone } from '../../hooks/usePhone'
 import type { InterviewQuestion, ResultState, SentenceEdit } from '../../types/diagnosis'
 import { AnalysisProgress, type AnalysisRunInfo } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
+import { AI_RESULT_NOTICE } from './analysisUtils'
 import { interviewQuestionDuty } from './interviewQuestions'
 import { RequirementsPanel, ResultItemDetail, ResultItemList, ResultPrint } from './ResultMatchContent'
 import { resultHeading, resultItems, type ResultItem, type ResultTab } from './resultItems'
+import { ResultTabs } from './ResultTabs'
 import { SentenceFix } from './SentenceFix'
-import type { SentenceEditState, SentenceEditStates } from './sentenceEdits'
+import type { exportSentences, SentenceEditState, SentenceEditStates, SentenceFills } from './sentenceEdits'
 import './AnalysisResultView.css'
-
-const resultTabs: { id: ResultTab; label: string }[] = [
-  { id: 'responsibilities', label: '주요업무' },
-  { id: 'preferred', label: '우대사항' },
-  { id: 'requirements', label: '자격요건' },
-]
 
 export interface SentenceFixing {
   status: 'idle' | 'loading' | 'success' | 'error'
   edits?: SentenceEdit[]
+  /** 인쇄에 담을 문장. 빈칸이 남은 문장은 빠져 있다. */
+  exported?: ReturnType<typeof exportSentences>
+  fills: SentenceFills
   message?: string
   states: SentenceEditStates
   /** 지금 고치고 있는 문장. 없으면 결과를 읽는 중이다. */
@@ -31,6 +30,7 @@ export interface SentenceFixing {
   startLabel?: string
   start: () => void
   select: (index: number | null) => void
+  fill: (blankIndex: number, value: string) => void
   decide: (state: SentenceEditState) => void
   undo: () => void
   next: () => void
@@ -64,7 +64,6 @@ export function AnalysisResultView({
   const viewId = useId()
   const [chosenTab, setChosenTab] = useState<ResultTab>('responsibilities')
   const [openItem, setOpenItem] = useState<string | null>(null)
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const detailRef = useRef<HTMLDivElement>(null)
   const match = previewResult.matchPreview
   const { edits, index: fixIndex } = fixing
@@ -110,21 +109,6 @@ export function AnalysisResultView({
     fixing.select(editsFor(entry)[0] ?? null)
   }
 
-  function moveTab(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const length = resultTabs.length
-    const destinations: Record<string, number> = {
-      ArrowRight: (index + 1) % length,
-      ArrowLeft: (index + length - 1) % length,
-      Home: 0,
-      End: length - 1,
-    }
-    const next = destinations[event.key]
-    if (next === undefined) return
-    event.preventDefault()
-    chooseTab(resultTabs[next].id)
-    tabRefs.current[next]?.focus()
-  }
-
   const canExport = Boolean(match || edits)
   const startButton = hasResume && fixing.startLabel && (
     <button type="button" className="cta-button" disabled={fixing.status === 'loading'} onClick={fixing.start}>{fixing.startLabel}</button>
@@ -136,6 +120,7 @@ export function AnalysisResultView({
   </>
   const fixCard = edit && fixIndex !== null && edits && (
     <SentenceFix edit={edit} index={fixIndex} total={edits.length} verdict={selected?.verdict}
+      values={fixing.fills[fixIndex]} onFill={fixing.fill}
       state={fixing.states[fixIndex]} canApply={fixing.applicable.has(fixIndex) && Boolean(edit.improved.trim())}
       hasNext={fixing.hasNext} onDecide={fixing.decide} onUndo={fixing.undo} onNext={fixing.next} />
   )
@@ -187,19 +172,7 @@ export function AnalysisResultView({
         <span className="chip chip--gray">확인 필요</span> {match.experience.warning}
       </p>}
       {match && items ? <>
-        <div className="tabs" role="tablist" aria-label="공고 적합도 결과">
-          {resultTabs.map(({ id, label }, index) => (
-            <button
-              type="button" role="tab" key={id} id={`${viewId}-tab-${id}`}
-              ref={(node) => { tabRefs.current[index] = node }}
-              aria-controls={`${viewId}-panel`} aria-selected={activeTab === id}
-              tabIndex={activeTab === id ? 0 : -1}
-              onClick={() => chooseTab(id)} onKeyDown={(event) => moveTab(event, index)}
-            >
-              {label} {items[id].length}
-            </button>
-          ))}
-        </div>
+        <ResultTabs viewId={viewId} active={activeTab} items={items} onChoose={chooseTab} />
         <div className="result-page__panel page__grow" id={`${viewId}-panel`} role="tabpanel"
           aria-labelledby={`${viewId}-tab-${activeTab}`} tabIndex={0}>
           {activeTab === 'requirements'
@@ -240,7 +213,8 @@ export function AnalysisResultView({
         {fixNotice}
         {startButton && <div className="dock">{startButton}</div>}
       </>}
-      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={edits} />
+      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} notice={AI_RESULT_NOTICE} match={match}
+        edits={fixing.exported?.edits} unfilledCount={fixing.exported?.unfilledCount} />
     </section>
   )
 }
