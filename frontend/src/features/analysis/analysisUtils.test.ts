@@ -20,6 +20,7 @@ describe('현재 결과 Markdown 내보내기 (AC-02 / TC-02)', () => {
       ],
     }
     const markdown = buildResultMarkdown(match, undefined)
+    expect(markdown.startsWith('# JDSnack 분석 결과\n\n> 생성형 AI(Google Gemini)가 만든 내용이 들어 있습니다.\n\n')).toBe(true)
     expect(markdown).toContain('## JD 적합도 점수: 79점')
     expect(markdown).not.toMatch(/합격 가능성|%/)
     expect(markdown).toContain([

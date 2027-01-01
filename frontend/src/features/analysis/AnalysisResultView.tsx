@@ -5,6 +5,7 @@ import { usePhone } from '../../hooks/usePhone'
 import type { InterviewQuestion, ResultState, SentenceEdit } from '../../types/diagnosis'
 import { AnalysisProgress, type AnalysisRunInfo } from './AnalysisProgress'
 import type { AnalysisProgressState } from './analysisProgressState'
+import { AI_RESULT_NOTICE } from './analysisUtils'
 import { interviewQuestionDuty } from './interviewQuestions'
 import { RequirementsPanel, ResultItemDetail, ResultItemList, ResultPrint } from './ResultMatchContent'
 import { resultHeading, resultItems, type ResultItem, type ResultTab } from './resultItems'
@@ -212,8 +213,8 @@ export function AnalysisResultView({
         {fixNotice}
         {startButton && <div className="dock">{startButton}</div>}
       </>}
-      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} match={match} edits={fixing.exported?.edits}
-        unfilledCount={fixing.exported?.unfilledCount} />
+      <ResultPrint title={match?.headline || match?.summary || '분석 결과'} notice={AI_RESULT_NOTICE} match={match}
+        edits={fixing.exported?.edits} unfilledCount={fixing.exported?.unfilledCount} />
     </section>
   )
 }

@@ -128,8 +128,10 @@ function MatchNotes({ match }: { match: MatchPreviewResult }) {
 }
 
 /** 인쇄 전용. 고른 탭과 관계없이 받은 결과를 모두 담고, 화면에서는 숨긴다. */
-export function ResultPrint({ title, match, edits, unfilledCount = 0 }: {
+export function ResultPrint({ title, notice, match, edits, unfilledCount = 0 }: {
   title: string
+  /** 실제 결과에 붙이는 생성형 AI 표시. 지어낸 예시에는 넣지 않는다. */
+  notice?: string
   match?: MatchPreviewResult
   edits?: SentenceEdit[]
   /** 빈칸이 남아 뺀 문장 수. */
@@ -138,6 +140,7 @@ export function ResultPrint({ title, match, edits, unfilledCount = 0 }: {
   return (
     <div className="result-print" hidden>
       <h1>{title}</h1>
+      {notice && <p>{notice}</p>}
       {match && <>
         <JdSectionDetails match={match} />
         <MatchNotes match={match} />
