@@ -23,7 +23,7 @@ const bodyName = '.jdsnack-pr-body.md';
 const repairKeepName = '.jdsnack-repair-keep.json';
 const guideName = '.agent-os/operations/loop-agent-guide.md';
 const limitPattern = /usage limit|rate limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token/i;
-const claudeLimitPattern = /^(?:Error:\s*)?(?:(?:Claude AI )?(?:usage )?limit reached\b|You(?:['’]ve| have) hit your (?:usage )?limit\b|Not logged in\b|Login required\b|Please (?:log in|run \/login)\b|Invalid API key · Please run \/login\b|API Error: (?:401|429)\b)/im;
+const claudeLimitPattern = /^(?:Error:\s*)?(?:(?:Claude AI )?(?:usage |session |weekly |5-hour )?limit reached\b|You(?:['’]ve| have) hit your (?:usage |session |weekly |5-hour )?limit\b|Not logged in\b|Login required\b|Please (?:log in|run \/login)\b|Invalid API key · Please run \/login\b|API Error: (?:401|429)\b)/im;
 export function isServiceLimit(stderr) {
   return stderr.split('\n').some((line) => {
     const text = line.trimEnd();
