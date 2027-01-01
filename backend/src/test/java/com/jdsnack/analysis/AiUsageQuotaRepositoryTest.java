@@ -165,6 +165,31 @@ class AiUsageQuotaRepositoryTest {
     }
 
     @Test
+    @DisplayName("#702: 남은 분석 횟수는 읽기만 하고 서울 자정에 다시 채워지며 0보다 작아지지 않는다")
+    void readsRemainingAnalysesForTheSeoulDateWithoutWriting() {
+        String userId = createUser();
+        try {
+            Instant midnight = RESET_AT.toInstant();
+            var today = Clock.fixed(midnight.minusMillis(500), ZoneOffset.UTC);
+            var quota = new AiUsageQuotaService(repository, 2, 5, 5, today);
+            assertThat(quota.remainingAnalysisCount(userId)).isEqualTo(2);
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM ai_usage_quota WHERE user_id = ?",
+                    Integer.class, userId)).isZero();
+
+            quota.reserveInterview(userId, "/api/interview/preview");
+            quota.reserveAnalysis(userId, "/api/analysis");
+            assertThat(quota.remainingAnalysisCount(userId)).isEqualTo(1);
+            quota.reserveAnalysis(userId, "/api/analysis");
+            assertThat(quota.remainingAnalysisCount(userId)).isZero();
+            assertThat(new AiUsageQuotaService(repository, 1, 5, 5, today).remainingAnalysisCount(userId)).isZero();
+            assertThat(new AiUsageQuotaService(repository, 2, 5, 5, Clock.fixed(midnight, ZoneOffset.UTC))
+                    .remainingAnalysisCount(userId)).isEqualTo(2);
+        } finally {
+            deleteUser(userId);
+        }
+    }
+
+    @Test
     @DisplayName("AC-04 TC-07: V8은 기존 횟수를 분석으로 이관하고 당일 설정값을 즉시 적용한다")
     void migratesLegacyUsageAndHonorsCurrentLimit() throws Exception {
         var dataSource = new DriverManagerDataSource("jdbc:h2:mem:quota-migration;MODE=PostgreSQL", "sa", "");

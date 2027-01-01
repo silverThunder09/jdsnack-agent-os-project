@@ -18,7 +18,13 @@ public class ResumeExtractionService {
 
     public static final long MAX_FILE_SIZE_BYTES = 10L * 1024 * 1024;
 
-    public String extractText(MultipartFile resumeFile) {
+    /**
+     * 파일에서 읽은 본문과 쪽수. DOCX는 파일만으로 실제 쪽수를 정확히 알 수 없어 {@code pageCount}가 {@code null}이다.
+     */
+    public record ExtractedResume(String text, Integer pageCount) {
+    }
+
+    public ExtractedResume extract(MultipartFile resumeFile) {
         if (resumeFile == null || resumeFile.getSize() > MAX_FILE_SIZE_BYTES) {
             throw new ApiException(ErrorCode.FILE_TEXT_EXTRACTION_FAILED);
         }
@@ -26,8 +32,8 @@ public class ResumeExtractionService {
 
         try {
             return switch (uploadedResumeType) {
-                case PDF -> extractPdfText(resumeFile);
-                case DOCX -> extractDocxText(resumeFile);
+                case PDF -> extractPdf(resumeFile);
+                case DOCX -> new ExtractedResume(extractDocxText(resumeFile), null);
                 case TEXT -> throw new ApiException(ErrorCode.UNSUPPORTED_FILE_TYPE);
             };
         } catch (IOException | UnsupportedFileFormatException | POIXMLException exception) {
@@ -35,9 +41,9 @@ public class ResumeExtractionService {
         }
     }
 
-    private String extractPdfText(MultipartFile resumeFile) throws IOException {
+    private ExtractedResume extractPdf(MultipartFile resumeFile) throws IOException {
         try (PDDocument document = Loader.loadPDF(resumeFile.getBytes())) {
-            return new PDFTextStripper().getText(document);
+            return new ExtractedResume(new PDFTextStripper().getText(document), document.getNumberOfPages());
         }
     }
 

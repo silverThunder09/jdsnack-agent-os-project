@@ -37,6 +37,7 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
     const menu = within(screen.getByRole('group', { name: '내 계정 메뉴' }))
     expect(menu.getByText('김지원')).toBeVisible()
     expect(menu.getByText('하루 분석 5번까지')).toBeVisible()
+    expect(screen.queryByText(/번 남음/)).not.toBeInTheDocument()
     expect(menu.queryAllByRole('button', { name: /AI 사용량/ })).toHaveLength(admin ? 1 : 0)
     expect(menu.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('target')]))
       .toEqual([['이용약관', '/terms', '_blank'], ['개인정보 처리방침', '/privacy', '_blank']])
@@ -46,6 +47,17 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('group', { name: '내 계정 메뉴' })).not.toBeInTheDocument()
     expect(account).toHaveFocus()
+  })
+
+  it.each([false, true])('#702 남은 분석 횟수를 받으면 상단과 계정 메뉴에 표시한다 (폰 %s)', async (phone) => {
+    if (phone) stubPhoneWidth()
+    const user = userEvent.setup()
+    render(<AppShell currentView="home" account={{ dailyAnalysisLimit: 5, remainingAnalysisCount: 0 }} onNavigate={vi.fn()}>본문</AppShell>)
+
+    expect(within(screen.getByRole('banner')).getByText('오늘 0번 남음')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '내 계정' }))
+    expect(screen.getByText('오늘 분석 5번 중 0번 남음')).toBeVisible()
+    expect(screen.queryByText('하루 분석 5번까지')).not.toBeInTheDocument()
   })
 
   it('분석 전에는 열 수 없는 메뉴를 이유와 함께 흐리게 두고 이동하지 않는다', async () => {

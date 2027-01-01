@@ -45,7 +45,8 @@ class GeminiSentencePreviewProviderTest {
     @Test
     void promptContainsJsonSchemaAndSafetyRule() {
         String prompt = provider.prompt(validRequest());
-        assertThat(prompt).contains("original", "improved", "reason", "at most 8 edits", "do not invent");
+        assertThat(prompt).contains("original", "improved", "reason", "at most 8 edits", "do not invent",
+                "{{short Korean hint}}", "the JD Text is never evidence");
     }
 
     @Test // 이슈 #566: 문장 첨삭의 추론 수준은 설정에서만 정하고, 없으면 보내지 않는다.

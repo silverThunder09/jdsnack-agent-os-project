@@ -607,7 +607,7 @@ title="리뷰 반려: $branch"
 # Name the reviewer that actually ran (the report's "reviewer backend" line), not a fixed one.
 case "$(sed -n 's/^- reviewer backend: //p' "$REPORT" | head -n 1 | tr -d '\r')" in
   claude) reviewer="Claude 리뷰" ;;
-  codex) reviewer="Codex 리뷰" ;;
+  codex|codex-fallback) reviewer="Codex 리뷰" ;;
   *) reviewer="자동 리뷰" ;;
 esac
 

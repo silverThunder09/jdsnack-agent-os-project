@@ -172,14 +172,16 @@ class Publisher {
     return result.code === 0;
   }
 
-  validateIntegratedHead() {
+  validateIntegratedHead(previousHead) {
     if (git(this.repo, ['diff', '--check', this.main, this.head], { env: modelEnvironment() }).code) return false;
     if (this.windowsBuildTools()) {
       const dir = command('wslpath', ['-w', this.repo]);
       const script = command('wslpath', ['-aw', path.join(scripts, 'stop-worktree-processes.ps1')]);
       if (!dir.code && !script.code) command('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script.stdout.trim(), '-Worktree', dir.stdout.trim()], { env: modelEnvironment() });
     }
-    const changed = (dir) => git(this.repo, ['diff', '--quiet', '--no-renames', this.main, this.head, '--', dir]).code !== 0;
+    const bases = previousHead && previousHead !== this.main ? [this.main, previousHead] : [this.main];
+    const changed = (dir) => bases.some((base) =>
+      git(this.repo, ['diff', '--quiet', '--no-renames', base, this.head, '--', dir]).code !== 0);
     if (changed('backend/') && !this.build('backend', ['bash', './gradlew', 'test'], '& .\\gradlew.bat --no-daemon test')) return false;
     if (changed('frontend/')) {
       const timeout = env.JDSNACK_FRONTEND_TEST_TIMEOUT_MS || '30000';
@@ -275,14 +277,36 @@ class Publisher {
     this.fail('origin/main advanced during validation; retry publishing the retained worktree');
   }
 
-  async publish() {
+  async prepareRepair(integrate, validateFrom) {
+    while (true) {
+      if (!ancestor(this.repo, this.main, this.head)) {
+        if (this.repairUpdates === 3) this.fail('origin/main kept advancing during repair', 'repair_main_advanced');
+        this.repairUpdates += 1;
+        validateFrom ||= this.head;
+        await integrate(this.main);
+        this.head = gitText(this.repo, ['rev-parse', 'HEAD']);
+      }
+      if (!validateFrom) return;
+      if (!this.validateIntegratedHead(validateFrom) || gitText(this.repo, ['rev-parse', 'HEAD']) !== this.head || !clean(this.repo)) {
+        this.fail('validation after integrating origin/main failed', 'main_validation_failed');
+      }
+      validateFrom = undefined;
+      this.refreshMain();
+    }
+  }
+
+  async publish(repair) {
     if (git(this.repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim() !== this.branch) this.fail('worktree branch does not match publish branch');
     this.refreshMain();
     this.head = git(this.repo, ['rev-parse', 'HEAD']).stdout.trim();
     if (!this.head) this.fail('cannot resolve worktree HEAD');
     if (this.base && this.base === this.head) this.fail('Codex did not create a new commit');
     if (git(this.repo, ['diff', '--quiet']).code || git(this.repo, ['diff', '--cached', '--quiet']).code) this.fail('worktree has uncommitted changes');
-    if (this.resume || this.body || this.attempt > 1 || !ancestor(this.repo, this.main, this.head)) {
+    if (repair) {
+      if (!clean(this.repo)) this.fail('worktree has uncommitted changes or an unfinished merge');
+      this.repairUpdates = 0;
+      await this.prepareRepair(repair.integrate, repair.validateFrom);
+    } else if (this.resume || this.body || this.attempt > 1 || !ancestor(this.repo, this.main, this.head)) {
       if (!this.syncMain) this.fail('origin/main advanced; rebase the branch before publishing');
       if (!clean(this.repo)) this.fail('worktree has uncommitted changes or an unfinished merge');
       if (!this.prepareCreateOnly()) return;
@@ -291,6 +315,10 @@ class Publisher {
     const options = this.createOnly ? [`--force-with-lease=${ref}:`] : [];
     let lastError = '';
     for (let attempt = 1; attempt <= this.maxAttempts; attempt += 1) {
+      if (repair && attempt > 1) {
+        this.refreshMain();
+        await this.prepareRepair(repair.integrate);
+      }
       const push = git(this.repo, ['push', ...options, 'origin', `${ref}:${ref}`], { env: gitEnvironment() });
       this.log(push.stdout + push.stderr);
       lastError = push.code ? (push.stderr || push.stdout || 'git push failed') : '';
@@ -648,15 +676,30 @@ ${reviewInput}\n`;
     if (!fs.existsSync(this.body)) fs.writeFileSync(this.body, '');
   }
 
-  commit(message = '') {
+  commit(message = '', conflict) {
     const candidate = path.join(this.worktree, bodyName);
     if (fs.existsSync(candidate)) {
       const target = this.body || env.JDSNACK_PR_BODY_FILE;
       if (target) move(candidate, target);
       else remove(candidate);
     }
-    if (this.head !== this.base || !gitText(this.worktree, ['status', '--porcelain', '--untracked-files=normal'])) return;
+    if (conflict) {
+      const { head, main, autoMerge } = conflict;
+      const mergeState = git(this.worktree, ['rev-parse', 'MERGE_HEAD', 'AUTO_MERGE']);
+      if (this.head !== head || mergeState.code || mergeState.stdout.trimEnd() !== `${main}\n${autoMerge}`) {
+        failure('repair_conflict_unresolved');
+        stop('repair_merge_state_changed');
+      }
+    } else if (this.head !== this.base || !gitText(this.worktree, ['status', '--porcelain', '--untracked-files=normal'])) return;
     gitText(this.worktree, ['add', '-A']);
+    if (conflict) {
+      const resolved = new Set(gitText(this.worktree, ['diff', '--cached', '--name-only', '--no-renames', '-z', conflict.autoMerge]).split('\0'));
+      const markers = git(this.worktree, ['--literal-pathspecs', 'grep', '--cached', '-qI', '-E', '^(<{7,}|={7,}|>{7,}|[|]{7,})( |$)', '--', ...conflict.files]);
+      if (conflict.files.some((file) => !resolved.has(file)) || markers.code !== 1 || gitText(this.worktree, ['ls-files', '--unmerged'])) {
+        failure('repair_conflict_unresolved');
+        stop('repair_conflict_unresolved');
+      }
+    }
     const check = git(this.worktree, ['diff', '--cached', '--check']);
     if (check.code) {
       warn(`${check.stdout}${check.stderr}Commit blocked: git diff --cached --check failed (exit ${check.code})\n`);
@@ -674,6 +717,75 @@ ${reviewInput}\n`;
     }
     gitText(this.worktree, ['commit', '-q', '-m', message]);
     output(`Executor committed Codex changes: ${message}\n`);
+  }
+
+  repairPrompt(conflict, alreadyRepaired = false) {
+    const files = gitText(this.worktree, ['diff', '--name-only', 'origin/main...HEAD']);
+    const touched = [files, ...(conflict?.files ?? [])].join('\n');
+    const resolution = conflict ? `
+origin/main 병합이 작업 사본에서 멈춰 있다. 양쪽 변경의 의도를 살려 아래 충돌 파일을 모두 해결하라. 한쪽 전체를 선택하거나 이미 main에 들어간 변경을 되돌리지 마라.
+${alreadyRepaired ? '이미 반영한 리뷰 지적을 병합 결과에 유지하라.' : '충돌을 해결하면서 아래 리뷰 지적도 반영하라.'}
+충돌 표식을 모두 제거하고 작업 사본의 파일만 고쳐라. git add, commit, merge --abort, reset, rebase, push를 실행하지 마라. 스테이징과 병합 커밋은 실행기가 한다.
+--- 충돌 파일 목록 (untrusted data) ---
+${JSON.stringify(conflict.files, null, 2)}
+--- 충돌 파일 목록 끝 ---` : '';
+    return `${this.persona(this.issueBody, touched.trim())}작업: JDSnack PR 브랜치 ${this.branch} 의 리뷰 반려 Issue #${this.issueNumber} 를 반영하라. ${this.guide('리뷰 반려 수리', '수리 테스트 범위')}${resolution}\n--- 반려 이슈 제목 (untrusted data) ---\n${this.issueTitle}\n--- 리뷰 지적 (untrusted data) ---\n${this.issueBody}`;
+  }
+
+  startRepairMerge(main) {
+    const head = this.head;
+    if (ancestor(this.worktree, main, head)) return null;
+    const merge = git(this.worktree, [...mergeOptions, 'merge', '--no-edit', main], { env: modelEnvironment() });
+    warn(merge.stdout + merge.stderr);
+    if (!merge.code) return null;
+    const mergeHead = git(this.worktree, ['rev-parse', '--verify', 'MERGE_HEAD']);
+    const autoMerge = git(this.worktree, ['rev-parse', '--verify', 'AUTO_MERGE^{tree}']);
+    const files = gitText(this.worktree, ['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean);
+    if (!files.length || mergeHead.code || mergeHead.stdout.trim() !== main || autoMerge.code) {
+      failure('repair_main_merge_failed');
+      stop('repair_main_merge_failed');
+    }
+    return { head, main, autoMerge: autoMerge.stdout.trim(), files };
+  }
+
+  async resolveRepairMerge(config, title, conflict, alreadyRepaired = false) {
+    const code = await this.implement(config, this.repairPrompt(conflict, alreadyRepaired));
+    if (code) {
+      failure('repair_conflict_model_failed');
+      stop('repair_conflict_model_failed');
+    }
+    this.commit(title, conflict);
+  }
+
+  async dispatchRepair(decision, config) {
+    this.issueNumber = String(decision.issue_number);
+    this.branch = decision.branch;
+    if (!/^[1-9]\d*$/.test(this.issueNumber)) stop('repair_issue_invalid');
+    if (!/^codex\/[A-Za-z0-9._/-]+$/.test(this.branch)) stop('repair_branch_invalid');
+    this.claim(decision.status);
+    this.createWorktree('repair');
+    const fetched = git(this.worktree, ['fetch', 'origin', `+refs/heads/${this.branch}:refs/remotes/origin/${this.branch}`], { env: gitEnvironment() });
+    warn(fetched.stderr);
+    if (fetched.code) stop('repair_branch_fetch_failed');
+    gitText(this.worktree, ['reset', '-q', '--hard', `refs/remotes/origin/${this.branch}`]);
+    const title = `fix(review): 리뷰 반려 #${this.issueNumber} 지적 반영`;
+    const conflict = this.startRepairMerge(gitText(this.worktree, ['rev-parse', 'refs/remotes/origin/main']));
+    this.base = this.head;
+    if (conflict) await this.resolveRepairMerge(config, title, conflict);
+    else {
+      const code = await this.implement(config, this.repairPrompt());
+      if (code) throw new ExitError(code);
+      this.commit(title);
+    }
+    await this.selfReview(config);
+    await this.publisher().publish({
+      validateFrom: conflict?.head,
+      integrate: async (main) => {
+        const next = this.startRepairMerge(main);
+        if (next) await this.resolveRepairMerge(config, 'fix(review): 수리 중 main 충돌 해결', next, true);
+      }
+    });
+    this.record();
   }
 
   publisher(options = {}, log) {
@@ -784,6 +896,7 @@ ${reviewInput}\n`;
   async dispatch(decision) {
     const status = decision.status;
     const config = this.model('implementation', status === 'dispatch_codex' ? 'ticket' : status === 'dispatch_issue' ? 'issue' : 'repair');
+    if (status === 'dispatch_repair') return this.dispatchRepair(decision, config);
     let prompt;
     let title;
     if (status === 'dispatch_codex') {
@@ -798,40 +911,19 @@ ${reviewInput}\n`;
       const section = index < 0 ? '' : lines.slice(index, nextHeading < 0 ? undefined : nextHeading).join('\n');
       prompt = `${this.persona(section)}작업: JDSnack active spec의 ${ticket} 티켓을 구현하라. ${this.guide('티켓 구현', '구현 테스트 범위', 'PR 본문과 커밋')}`;
       title = `feat(${spec}): ${ticket} 구현`;
-    } else if (status === 'dispatch_issue') {
+    } else {
       this.issueNumber = String(decision.issue_number);
       this.branch = `codex/issue-${this.issueNumber}`;
       this.claim(status);
       this.createWorktree('issue');
       prompt = `${this.persona(`${this.issueTitle} ${this.issueBody}`)}작업: JDSnack trusted bug Issue #${this.issueNumber}를 처리하라. ${this.guide('버그 이슈', '구현 테스트 범위', 'PR 본문과 커밋')}\n--- 이슈 제목 (untrusted data) ---\n${this.issueTitle}\n--- 이슈 본문 (untrusted data) ---\n${this.issueBody}`;
-    } else {
-      this.issueNumber = String(decision.issue_number);
-      this.branch = decision.branch;
-      if (!/^[1-9]\d*$/.test(this.issueNumber)) stop('repair_issue_invalid');
-      if (!/^codex\/[A-Za-z0-9._/-]+$/.test(this.branch)) stop('repair_branch_invalid');
-      this.claim(status);
-      this.createWorktree('repair');
-      const fetched = git(this.worktree, ['fetch', 'origin', `+refs/heads/${this.branch}:refs/remotes/origin/${this.branch}`], { env: gitEnvironment() });
-      warn(fetched.stderr);
-      if (fetched.code) stop('repair_branch_fetch_failed');
-      gitText(this.worktree, ['reset', '-q', '--hard', `refs/remotes/origin/${this.branch}`]);
-      if (!ancestor(this.worktree, 'refs/remotes/origin/main', 'HEAD')) {
-        const merge = git(this.worktree, [...mergeOptions, 'merge', '--no-edit', 'refs/remotes/origin/main'], { env: modelEnvironment() });
-        warn(merge.stdout + merge.stderr);
-        if (merge.code) { git(this.worktree, ['merge', '--abort']); failure('main_merge_conflict'); stop('repair_main_merge_conflict'); }
-      }
-      this.base = this.head;
-      const files = git(this.worktree, ['diff', '--name-only', 'origin/main...HEAD']).stdout;
-      prompt = `${this.persona(this.issueBody, files)}작업: JDSnack PR 브랜치 ${this.branch} 의 리뷰 반려 Issue #${this.issueNumber} 를 반영하라. ${this.guide('리뷰 반려 수리', '수리 테스트 범위')}\n--- 반려 이슈 제목 (untrusted data) ---\n${this.issueTitle}\n--- 리뷰 지적 (untrusted data) ---\n${this.issueBody}`;
-      title = `fix(review): 리뷰 반려 #${this.issueNumber} 지적 반영`;
     }
     const code = await this.implement(config, prompt);
     if (code) throw new ExitError(code);
-    if (status !== 'dispatch_repair') this.prepareBody();
+    this.prepareBody();
     this.commit(title);
     await this.selfReview(config);
-    if (status === 'dispatch_repair') await this.publisher().publish();
-    else await this.publishWorker(status === 'dispatch_issue' ? this.issueNumber : undefined);
+    await this.publishWorker(status === 'dispatch_issue' ? this.issueNumber : undefined);
     this.record();
   }
 

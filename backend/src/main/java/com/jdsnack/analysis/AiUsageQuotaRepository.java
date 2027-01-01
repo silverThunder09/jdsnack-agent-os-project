@@ -35,6 +35,14 @@ public class AiUsageQuotaRepository {
                 Math.max(0, dailyLimit - usedCount), resetAt, retryAfterSeconds);
     }
 
+    /** 오늘 쓴 횟수만 읽는다. 행을 만들거나 횟수를 올리지 않는다. */
+    public int usedCount(String userId, LocalDate usageDate, AiQuotaType quotaType) {
+        return jdbcTemplate.queryForObject("""
+                SELECT COALESCE(SUM(used_count), 0) FROM ai_usage_quota
+                WHERE user_id = ? AND usage_date = ? AND quota_type = ?
+                """, Integer.class, userId, Date.valueOf(usageDate), quotaType.name());
+    }
+
     private void ensureQuotaRow(String userId, Date date, String type, int dailyLimit, String endpoint) {
         if (postgres) {
             jdbcTemplate.update("""

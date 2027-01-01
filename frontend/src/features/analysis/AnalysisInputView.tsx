@@ -19,6 +19,9 @@ interface AnalysisInputViewProps {
   isCheckingResumeFile: boolean
   isResumeFileReady: boolean
   resumeFileTextLength?: number
+  /** PDF만 받는다. DOCX는 정확한 쪽수를 알 수 없다. */
+  resumeFilePages?: number
+  remainingAnalysisCount?: number
   isDragging: boolean
   setIsDragging: Dispatch<SetStateAction<boolean>>
   readiness: AnalysisReadiness
@@ -36,6 +39,7 @@ interface AnalysisInputViewProps {
   handleSelectStep: (step: AnalysisInputStep) => void
   includeInterview: boolean
   setIncludeInterview: (value: boolean) => void
+  onOpenExample: () => void
 }
 
 const RESUME_MAX_LENGTH = 10_000
@@ -89,9 +93,10 @@ function JobSummary({ jdFetchState, jdText, onChange, onEditText }: {
 
 export function AnalysisInputView({
   jdTab, setJdTab, jdUrl, jdText, resumeInputTab, setResumeInputTab, resumeText, setResumeText, resumeFile,
-  isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, isDragging, setIsDragging, readiness, formError,
+  isCheckingResumeFile, isResumeFileReady, resumeFileTextLength, resumeFilePages, remainingAnalysisCount, isDragging, setIsDragging, readiness, formError,
   isFetchingJd, jdFetchState, handleJdUrlChange, handleJdTextChange, handleJdLinkNext, handleFileInput, handleDrop,
   handleStartAnalysis, inputStep, handleSelectStep, includeInterview, setIncludeInterview,
+  onOpenExample,
 }: AnalysisInputViewProps) {
   // 붙여넣은 이력서는 `다음`을 눌러야 내용 확인 화면으로 바뀐다. 다시 들어왔을 때 이미 쓸 수 있는 글이면 바로 보여 준다.
   const [isWritingResume, setIsWritingResume] = useState(() => Boolean(readiness.resume))
@@ -113,39 +118,45 @@ export function AnalysisInputView({
   if (screen === 'jd-link') {
     return (
       <section className="page" aria-labelledby="input-title">
-        <div className="page__narrow">
-          <h1 id="input-title" ref={headingRef} tabIndex={-1}>어떤 공고에 <br className="phone-break" />지원하세요?</h1>
-          <p className="page-sub">공고 링크를 붙여넣으면 주요업무를 나눠 읽어요.</p>
-          <form id="jd-link-form" className="jd-link" onSubmit={(event) => { event.preventDefault(); void handleJdLinkNext() }}>
-            <label className="field-label" htmlFor="jd-url">공고 링크</label>
-            <div className="jd-link__row">
-              <textarea id="jd-url" className="text-input" rows={1} inputMode="url" spellCheck={false}
-                placeholder="https://www.wanted.co.kr/wd/123456"
-                aria-describedby={hasJdFetchError ? 'jd-url-help jd-url-error' : 'jd-url-help'}
-                value={jdUrl} onChange={(event) => handleJdUrlChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                  event.preventDefault()
-                  event.currentTarget.form?.requestSubmit()
-                }} />
-              <div className="dock dock--inline">
-                <button type="submit" className="cta-button" disabled={isFetchingJd || !jdUrl.trim()}>
-                  {isFetchingJd ? '공고 읽는 중' : '다음'}
-                </button>
+        <div className="columns">
+          <div className="columns__main">
+            <h1 id="input-title" ref={headingRef} tabIndex={-1}>어떤 공고에 <br className="phone-break" />지원하세요?</h1>
+            <p className="page-sub">공고 링크를 붙여넣으면 주요업무를 나눠 읽어요.</p>
+            <form id="jd-link-form" className="jd-link" onSubmit={(event) => { event.preventDefault(); void handleJdLinkNext() }}>
+              <label className="field-label" htmlFor="jd-url">공고 링크</label>
+              <div className="jd-link__row">
+                <textarea id="jd-url" className="text-input" rows={1} inputMode="url" spellCheck={false}
+                  placeholder="https://www.wanted.co.kr/wd/123456"
+                  aria-describedby={hasJdFetchError ? 'jd-url-help jd-url-error' : 'jd-url-help'}
+                  value={jdUrl} onChange={(event) => handleJdUrlChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                    event.preventDefault()
+                    event.currentTarget.form?.requestSubmit()
+                  }} />
+                <div className="dock dock--inline">
+                  <button type="submit" className="cta-button" disabled={isFetchingJd || !jdUrl.trim()}>
+                    {isFetchingJd ? '공고 읽는 중' : '다음'}
+                  </button>
+                </div>
               </div>
-            </div>
-          </form>
-          <p id="jd-url-help" className="caption">원티드, 사람인, 잡코리아 링크를 읽을 수 있어요. 앱에서 공유한 글을 그대로 붙여넣어도 돼요.</p>
-          {isFetchingJd && <p className="caption" role="status">공고 본문을 불러오고 있어요.</p>}
-          {hasJdFetchError && <p id="jd-url-error" className="form-error" role="alert">{jdFetchState.message}</p>}
-          {errorMessage}
-          <ul className="line-list input-links">
+            </form>
+            <p id="jd-url-help" className="caption">원티드, 사람인, 잡코리아 링크를 읽을 수 있어요. 앱에서 공유한 글을 그대로 붙여넣어도 돼요.</p>
+            {isFetchingJd && <p className="caption" role="status">공고 본문을 불러오고 있어요.</p>}
+            {hasJdFetchError && <p id="jd-url-error" className="form-error" role="alert">{jdFetchState.message}</p>}
+            {errorMessage}
+          </div>
+          <ul className="line-list columns__side input-links">
             <li>
               <span className="line-list__text">링크가 열리지 않으면</span>
               <button type="button" className="link-button" onClick={() => {
                 setJdTab('paste')
                 requestAnimationFrame(() => document.getElementById('jd-text')?.focus())
               }}>본문 붙여넣기</button>
+            </li>
+            <li>
+              <span className="line-list__text">어떻게 나오는지 먼저 보려면</span>
+              <button type="button" className="link-button" onClick={onOpenExample}>예시 결과</button>
             </li>
           </ul>
         </div>
@@ -213,7 +224,10 @@ export function AnalysisInputView({
   const usesText = resumeInputTab === 'text'
   const hasFileError = Boolean(resumeFile && readiness.resume && !isCheckingResumeFile)
   const fileMeta = isCheckingResumeFile || !resumeFile ? '' : isResumeFileReady && resumeFileTextLength !== undefined
-    ? `${resumeFileTextLength.toLocaleString('ko-KR')}자 읽음` : formatFileSize(resumeFile.size)
+    ? `${resumeFilePages ? `${resumeFilePages}쪽, ` : ''}${resumeFileTextLength.toLocaleString('ko-KR')}자 읽음` : formatFileSize(resumeFile.size)
+  const startNote = remainingAnalysisCount === undefined ? '30초쯤 걸리고, 분석 1번을 써요'
+    : remainingAnalysisCount > 0 ? `30초쯤 걸리고, 오늘 남은 ${remainingAnalysisCount}번 중 1번을 써요`
+      : '오늘 분석을 모두 썼어요. 한국 시간 자정이 지나면 다시 할 수 있어요'
   const openWriting = () => { setIsWritingResume(true); setResumeInputTab('text') }
 
   return (
@@ -274,7 +288,7 @@ export function AnalysisInputView({
       <div className="dock dock--note" role="group" aria-label="분석 시작">
         <button type="button" className="cta-button" disabled={Boolean(readiness.jd || readiness.resume)}
           onClick={() => void handleStartAnalysis()}>분석 시작</button>
-        <p className="caption">30초쯤 걸리고, 분석 1번을 써요</p>
+        <p className="caption">{startNote}</p>
       </div>
     </section>
   )

@@ -14,7 +14,7 @@ JDSnack은 개발자 이력서와 JD를 AI로 분석하는 웹 서비스입니�
 - clone 직후 `git config core.hooksPath .githooks`로 pre-commit 훅을 켭니다. pre-commit은 `main`/`master` 커밋을 막고 AI 준비도 검사를 실행합니다. 리뷰는 push 훅이 아니라 PR 자동 리뷰가 맡습니다.
 - 리뷰는 [review-routing.md](./.agent-os/operations/review-routing.md)의 고정 위험도 산식과 Security·Performance·Test Coverage·Architecture 라벨을 사용합니다. `scripts/review-policy.json`은 `dryRun=false`이며, 점수·현재 SHA·필수 check를 검증한 뒤 자동 Squash 병합을 허용합니다.
 - 폴백: 루프 실행기가 코덱스 한도·인증 오류를 감지하면 승인 대기 없이 클로드가 같은 티켓을 이어서 구현·테스트합니다. 전환·복귀·가드레일은 `.agent-os/operations/worker-backends.md`의 폴백 규칙을 따릅니다.
-- **무인 배치**: Codex 구현 PR은 이벤트 기반 리뷰-머지 루프가 리뷰·CI를 확인합니다. 마지막 Feature가 머지되면 개발자 PC의 [루프 워커](./.agent-os/operations/loop-worker.md)가 loop-queue로 다음 작업을 `loop:queued` 이슈로 표시하고 Codex로 `spec-queue.json`의 eligible 후보를 Spec으로 승격한 뒤 T1을 구현합니다. Codex 한도·로그인 오류는 Claude가 이어서 구현하고, 둘 다 쓸 수 없으면 `loop:blocked`로 멈춥니다. 리뷰 `PASS` 4점 이상과 필수 게이트가 모두 통과하면 위험도 구간과 무관하게 리뷰한 커밋을 Squash 머지합니다. 제품 판단·충돌은 `needs-human`으로 멈춥니다.
+- **무인 배치**: Codex 구현 PR은 이벤트 기반 리뷰-머지 루프가 리뷰·CI를 확인합니다. 마지막 Feature가 머지되면 개발자 PC의 [루프 워커](./.agent-os/operations/loop-worker.md)가 loop-queue로 다음 작업을 `loop:queued` 이슈로 표시하고 Codex로 `spec-queue.json`의 eligible 후보를 Spec으로 승격한 뒤 T1을 구현합니다. Codex 한도·로그인 오류는 Claude가 이어서 구현하고, 둘 다 쓸 수 없으면 `loop:blocked`로 멈춥니다. 리뷰 `PASS` 4점 이상과 필수 게이트가 모두 통과하면 위험도 구간과 무관하게 리뷰한 커밋을 Squash 머지합니다. 리뷰 반려 수리 중 `main` 충돌은 모델이 파일을 수정하고 실행기가 병합 커밋과 검증을 맡습니다. 수리 실패, 다른 단계에서의 충돌, 제품 판단은 `needs-human`으로 넘깁니다.
 
 ### Codex 모델 정책
 

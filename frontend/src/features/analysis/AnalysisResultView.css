@@ -49,6 +49,19 @@
   line-height: 30px;
   white-space: pre-wrap;
 }
+.sentence-fix__blank {
+  max-width: 100%;
+  margin-inline: 1px;
+  padding: 2px 6px;
+  border: 0;
+  border-bottom: 1.5px solid var(--primary);
+  border-radius: 4px 4px 0 0;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font: inherit;
+  line-height: 24px;
+}
+.sentence-fix__blank::placeholder { color: var(--primary-text); opacity: 1; }
 .sentence-fix__state { margin: 12px 0 0; color: var(--success); font-size: var(--size-support); font-weight: 600; }
 
 .resume-compare__columns { margin-top: 28px; align-items: stretch; }
@@ -71,6 +84,7 @@
   .result-page > .page__grow:has(+ .dock) { flex-grow: 1; }
   .sentence-fix { display: flex; flex-direction: column; }
   .sentence-fix .result-detail { padding-bottom: 16px; }
+  .sentence-fix__blank { min-height: 44px; margin-block: 3px; }
   .resume-compare .tabs { margin-top: 0; }
 }
 

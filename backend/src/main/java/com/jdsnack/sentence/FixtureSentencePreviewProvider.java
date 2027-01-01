@@ -17,8 +17,8 @@ public class FixtureSentencePreviewProvider implements SentencePreviewProvider {
                 ),
                 new SentenceEdit(
                         "팀원들과 협업했습니다.",
-                        "백엔드 팀과 API 계약을 문서화하고 코드 리뷰 기준을 정립해 협업 비용을 줄였습니다.",
-                        "막연한 협업 표현을 역할과 개선 결과가 드러나는 문장으로 바꿨습니다."
+                        "팀원들과 {{함께 정한 내용}}을 문서로 정리해 {{달라진 점}}을 만들었습니다.",
+                        "무엇을 함께 했고 무엇이 달라졌는지 드러나지 않아요."
                 )
         ));
     }

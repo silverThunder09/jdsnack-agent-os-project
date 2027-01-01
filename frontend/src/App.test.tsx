@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { stubPhoneWidth } from './test/phone'
-import type { AnalysisResult } from './types/diagnosis'
+import type { AnalysisResult, SentenceEdit } from './types/diagnosis'
 
 const validJdText =
   'Spring Boot 기반 REST API 개발과 운영 경험이 필요하며, 테스트 자동화와 협업 경험을 중요하게 봅니다.'
@@ -14,12 +14,13 @@ function mockJsonResponse(payload: unknown) {
   return { ok: true, json: async () => payload } as Response
 }
 
-function authSessionPayload() {
+function authSessionPayload(quota: { dailyAnalysisLimit?: number; remainingAnalysisCount?: number } = {}) {
   return mockJsonResponse({
     success: true,
     data: {
       authenticated: true,
       user: { id: 'user-1', email: 'user@example.com', displayName: '테스트 사용자' },
+      ...quota,
     },
   })
 }
@@ -39,8 +40,8 @@ function makeResumeFile() {
   return new File([resumeSourceText], 'resume.pdf', { type: 'application/pdf' })
 }
 
-function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY', textLength?: number) {
-  return mockJsonResponse({ success: true, data: { status, textLength } })
+function fileCheckPayload(status: 'READY' | 'LOW_EXTRACTABLE_TEXT' = 'READY', textLength?: number, pageCount?: number) {
+  return mockJsonResponse({ success: true, data: { status, textLength, pageCount } })
 }
 
 function matchResult() {
@@ -73,7 +74,7 @@ function analysisPayload(overrides: Partial<AnalysisResult> & { analysisQuality?
   })
 }
 
-function sentencePayload(sentenceEdits = edits) {
+function sentencePayload(sentenceEdits: SentenceEdit[] = edits) {
   return mockJsonResponse({ success: true, data: { edits: sentenceEdits } })
 }
 
@@ -111,7 +112,7 @@ async function startAnalysis(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: '분석 시작' }))
 }
 
-async function openSentences(user: ReturnType<typeof userEvent.setup>, expectedEdits = edits) {
+async function openSentences(user: ReturnType<typeof userEvent.setup>, expectedEdits: SentenceEdit[] = edits) {
   vi.mocked(globalThis.fetch).mockResolvedValueOnce(sentencePayload(expectedEdits))
   await user.click(await screen.findByRole('button', { name: '문장 고치기' }))
   if (expectedEdits.length) await screen.findByRole('region', { name: '문장 고치기' })
@@ -195,6 +196,22 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(nav.getByRole('button', { name: '추천받은 공고' }))
     await user.click(screen.getByRole('button', { name: 'JDSnack 홈' }))
     expect(screen.getByRole('heading', firstHeading)).toBeInTheDocument()
+  })
+
+  it('#700 예시 결과를 보고 돌아와도 입력이 남고, 요청을 보내거나 결과 메뉴를 열지 않는다', async () => {
+    const user = userEvent.setup()
+    await renderAuthenticatedApp()
+    await user.type(screen.getByLabelText('공고 링크'), 'https://www.wanted.co.kr/wd/1')
+    await user.click(screen.getByRole('button', { name: '예시 결과' }))
+
+    expect(screen.getByRole('heading', { name: '주요업무 5개 중 4개는 근거가 있어요', level: 1 })).toHaveFocus()
+    const nav = within(screen.getByRole('navigation', { name: '주요 내비게이션' }))
+    expect(nav.getByRole('button', { name: '새 분석' })).toHaveAttribute('aria-current', 'page')
+    expect(nav.getByRole('button', { name: '분석 결과' })).toHaveAttribute('aria-disabled', 'true')
+
+    await user.click(screen.getByRole('button', { name: '내 공고로 분석하기' }))
+    expect(screen.getByLabelText('공고 링크')).toHaveValue('https://www.wanted.co.kr/wd/1')
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 
   it('AC-01 / TC-01 분석 기록과 목업 메뉴 및 계정 목업 영역이 없다', async () => {
@@ -510,6 +527,47 @@ describe('새로운 분석 시작 페이지', () => {
     expect(requirements.getByText('Kubernetes')).toBeVisible()
     expect(requirements.queryByText('서비스 운영 지표 개선')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '분석 진행 상태' })).not.toBeInTheDocument()
+  })
+
+  it('#702 남은 횟수와 쪽수를 표시하고, 분석과 문장 첨삭이 끝날 때마다 횟수를 다시 받는다', async () => {
+    const user = userEvent.setup()
+    const quota = (remainingAnalysisCount: number) => authSessionPayload({ dailyAnalysisLimit: 5, remainingAnalysisCount })
+    vi.mocked(globalThis.fetch).mockReset()
+      .mockResolvedValueOnce(quota(4))
+      .mockResolvedValueOnce(fileCheckPayload('READY', 3214, 2))
+      .mockResolvedValueOnce(analysisPayload())
+      .mockResolvedValueOnce(quota(3))
+    await renderAuthenticatedApp()
+    expect(screen.getByText('오늘 4번 남음')).toBeVisible()
+    await fillJdAndResume(user)
+    expect(await screen.findByText('2쪽, 3,214자 읽음')).toBeVisible()
+    expect(screen.getByText('30초쯤 걸리고, 오늘 남은 4번 중 1번을 써요')).toBeVisible()
+
+    await startAnalysis(user)
+    expect(await screen.findByRole('heading', resultHeading)).toBeVisible()
+    expect(await screen.findByText('오늘 3번 남음')).toBeVisible()
+
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(sentencePayload()).mockResolvedValueOnce(quota(2))
+    await user.click(screen.getByRole('button', { name: '문장 고치기' }))
+    expect(await screen.findByText('오늘 2번 남음')).toBeVisible()
+    expect(screen.getByRole('region', { name: '문장 고치기' })).toBeVisible()
+  })
+
+  it('#702 분석 뒤 남은 횟수를 받지 못하면 틀린 값 대신 비우고 결과는 그대로 둔다', async () => {
+    const user = userEvent.setup()
+    vi.mocked(globalThis.fetch).mockReset()
+      .mockResolvedValueOnce(authSessionPayload({ dailyAnalysisLimit: 5, remainingAnalysisCount: 0 }))
+      .mockResolvedValueOnce(fileCheckPayload('READY', 3214))
+      .mockResolvedValueOnce(analysisPayload())
+      .mockRejectedValueOnce(new TypeError('network'))
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    expect(await screen.findByText('3,214자 읽음')).toBeVisible()
+    expect(screen.getByText('오늘 분석을 모두 썼어요. 한국 시간 자정이 지나면 다시 할 수 있어요')).toBeVisible()
+    await startAnalysis(user)
+    expect(await screen.findByRole('heading', resultHeading)).toBeVisible()
+    await waitFor(() => expect(screen.queryByText(/번 남음/)).not.toBeInTheDocument())
+    expect(screen.getByRole('heading', resultHeading)).toBeVisible()
   })
 
   it.each([5, 8])('AC-01 TC-02 분석 한도 %i회 초과 시 결과 없이 남은 횟수와 서울 초기화 시각을 표시한다', async (limit) => {
@@ -844,6 +902,42 @@ describe('새로운 분석 시작 페이지', () => {
     await user.click(screen.getByRole('button', { name: '이력서' }))
     expect(screen.getByRole('heading', { name: '내 이력서' })).toBeVisible()
     expect(vi.mocked(globalThis.fetch).mock.calls.filter(([url]) => url === '/api/analysis/sentence')).toHaveLength(1)
+  })
+
+  it('#702 빈칸을 모두 채워야 문장을 반영하고, 채운 값으로 고친 이력서와 인쇄 문장을 만든다', async () => {
+    const user = userEvent.setup()
+    const improved = '테스트 자동화로 [어떤 오류]를 배포 전에 찾았습니다.'
+    const sentenceEdits = [{
+      ...edits[0], improved, blanks: [{ start: 9, end: 16, label: '어떤 오류' }], unverifiedWords: ['찾았습니다'],
+    }]
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(fileCheckPayload()).mockResolvedValueOnce(analysisPayload())
+    await renderAuthenticatedApp()
+    await fillJdAndResume(user)
+    await startAnalysis(user)
+    await openSentences(user, sentenceEdits)
+
+    const card = within(screen.getByRole('region', { name: '문장 고치기' }))
+    const apply = card.getByRole('button', { name: '반영하고 마치기' })
+    expect(card.getByText('이력서에 없는 말이 있어요: 찾았습니다')).toBeVisible()
+    const printed = () => document.querySelector('.result-print')
+    expect(printed()).toHaveTextContent('빈칸을 채우지 않은 문장 1개는 뺐어요.')
+    expect(printed()).not.toHaveTextContent('[어떤 오류]')
+    expect(apply).toBeDisabled()
+    await user.type(card.getByRole('textbox', { name: '어떤 오류' }), ' ')
+    expect(apply).toBeDisabled()
+    await user.type(card.getByRole('textbox', { name: '어떤 오류' }), '권한 누락')
+    await user.click(apply)
+
+    const filled = '테스트 자동화로 권한 누락을 배포 전에 찾았습니다.'
+    const revised = within(screen.getByRole('region', { name: '고친 이력서' }))
+    await user.click(revised.getByRole('button', { name: filled }))
+    const applied = within(screen.getByRole('region', { name: '문장 고치기' }))
+    expect(applied.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(applied.getByText(filled)).toBeVisible()
+    expect(printed()).toHaveTextContent(filled)
+    expect(printed()).not.toHaveTextContent('뺐어요')
+    await user.click(applied.getByRole('button', { name: '반영 취소' }))
+    expect(applied.getByRole('textbox', { name: '어떤 오류' })).toHaveValue(' 권한 누락')
   })
 
   it('JD 적합도 결과가 없으면 분석 근거 없이 기존 방식으로 면접 질문을 생성한다', async () => {

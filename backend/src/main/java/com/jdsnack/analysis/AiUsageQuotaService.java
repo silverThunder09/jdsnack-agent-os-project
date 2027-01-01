@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
@@ -38,6 +39,16 @@ public class AiUsageQuotaService {
 
     public void reserveAnalysis(String userId, String endpoint) {
         reserve(userId, endpoint, AiQuotaType.ANALYSIS, analysisDailyLimit);
+    }
+
+    public int analysisDailyLimit() {
+        return analysisDailyLimit;
+    }
+
+    /** 서울 날짜 기준으로 오늘 남은 분석 횟수. 한도 설정을 줄여 이미 넘었으면 0이다. */
+    public int remainingAnalysisCount(String userId) {
+        LocalDate today = LocalDate.now(clock.withZone(SERVICE_ZONE));
+        return Math.max(0, analysisDailyLimit - repository.usedCount(userId, today, AiQuotaType.ANALYSIS));
     }
 
     public void reserveInterview(String userId, String endpoint) {

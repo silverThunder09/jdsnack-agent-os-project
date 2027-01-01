@@ -45,7 +45,7 @@ flowchart LR
   Interview --> Quota
   Interview --> Gemini
   Backend -->|"/api/jd/fetch"| JdUrl["Extract and validate one URL · resolve allowed Saramin short links · normalize to desktop"]
-  JdUrl --> Jd["JD fetch adapter\nSaramin fallback · Wanted · JobKorea iframe/srcdoc/RSC"]
+  JdUrl --> Jd["JD fetch adapter\nSaramin fallback · Wanted Next.js and RSC ID matching · JobKorea iframe/srcdoc/RSC"]
   Jd -->|"유효 이미지 최초 전송 전"| Ocr["Reserve JD_OCR quota once per fetch"]
   Ocr --> Quota
   Ocr -->|"예약 성공"| Gemini
@@ -84,6 +84,7 @@ flowchart LR
   SpecPlanner --> ArchiveLinks["실행기에서 기존 Spec 보존 확인\n보관 링크 갱신 후 문서 하네스 실행"]
   ArchiveLinks --> SpecPR["automation/spec-* promotion PR"]
   Slot --> Codex["Codex T1..Tn / bug worker\nbackends.json implementation"]
+  Slot --> ReviewRepair["리뷰 반려 수리\n모델은 충돌 파일 수정, 실행기는 병합·테스트"]
   Slot --> PlanSync["최신 main 재검증\n계획서 갱신 PR"]
   Codex --> Publish["loop-execute.mjs\n게시 전 main 반영·재검증"]
   Slot -->|"동일 작업의 보존 커밋"| Publish
@@ -93,6 +94,8 @@ flowchart LR
   Repair --> Publish
   Preflight -->|재검사 실패| Human
   Branch --> PullRequest["검증된 제목·본문으로 PR 생성\n또는 기존 PR과 대조"]
+  ReviewRepair -->|"검증 통과 후 같은 브랜치에 푸시"| PrContract
+  ReviewRepair -->|"충돌 해결·검증 실패"| Human
   PullRequest -->|확인| PrContract["PR CI Router\ndetect: 경로 선택 + Validate PR contract\nPR CI Gate: 선택 CI 결과 검증"]
   PullRequest -->|확인 실패| Human
   PlanSync --> PrContract
@@ -102,9 +105,8 @@ flowchart LR
   PrContract --> CiEvidence["현재 head CI 근거\ntrusted Router + 독립 job/step + 경로 선택 + 정규화 도구 보고"]
   PrContract --> BrowserEvidence["frontend 선택 시 Playwright fixture\nGitHub-hosted, Gate 완료 대기"]
   BrowserEvidence --> CiEvidence
-  Reuse -->|전체 리뷰| CiEvidence
+  Reuse -->|"전체 리뷰 (충돌 해결 커밋 포함)"| CiEvidence
   CiEvidence -->|"GitHub run/attempt/job/check/checkout 대조"| Review["review job\nClaude primary / Codex read-only fallback\nPASS ≥ 4, risk = labels only"]
-  Reuse -->|base 충돌| Human
   Review -->|PASS| Check
   Check -->|PASS| RealUrl["real_url_e2e\n(JD extraction changes only)"]
   RealUrl -->|pass| Approval["dependent approval job\nrecheck PR SHA + required checks"]

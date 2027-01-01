@@ -107,11 +107,21 @@ export interface MatchJdSections {
   source: 'HEADING' | 'AI' | 'MIXED'
 }
 
+/** 사용자가 채울 자리. `improved`에서 대괄호를 포함한 `[안내 문구]`의 위치다. */
+export interface SentenceBlank {
+  start: number
+  end: number
+  label: string
+}
+
 export interface SentenceEdit {
   original: string
   improved: string
   reason: string
   responsibility?: string
+  blanks?: SentenceBlank[]
+  /** 서버가 이력서에서 찾지 못한 말. */
+  unverifiedWords?: string[]
 }
 
 export interface SentencePreviewResult {
@@ -182,7 +192,7 @@ export interface JdFetchResult {
 }
 
 export type ResumeFileCheckResult =
-  | { status: 'READY'; textLength?: number }
+  | { status: 'READY'; textLength?: number; pageCount?: number }
   | { status: 'LOW_EXTRACTABLE_TEXT' }
 
 export type JdInputType = 'TEXT' | 'SARAMIN_URL' | 'JOBKOREA_URL' | 'WANTED_URL'

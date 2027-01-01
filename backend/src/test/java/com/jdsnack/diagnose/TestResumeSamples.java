@@ -1,5 +1,6 @@
 package com.jdsnack.diagnose;
 
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -35,6 +36,18 @@ public final class TestResumeSamples {
                 contentStream.endText();
             }
 
+            document.save(outputStream);
+            return outputStream.toByteArray();
+        }
+    }
+
+    /** 첫 쪽에만 글이 있는 여러 쪽 PDF. */
+    public static byte[] createPdfBytes(String text, int pageCount) throws IOException {
+        try (PDDocument document = Loader.loadPDF(createPdfBytes(text));
+             ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
+            for (int page = 1; page < pageCount; page++) {
+                document.addPage(new PDPage());
+            }
             document.save(outputStream);
             return outputStream.toByteArray();
         }

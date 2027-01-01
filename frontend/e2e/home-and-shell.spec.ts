@@ -232,3 +232,35 @@ test('TC-01·02 공통 포인트 색이 버튼, 입력과 포커스에 반영되
   await result.click()
   await expect(main.getByRole('heading', { name: '공고와 경험을 비교한 결과입니다.' })).toBeVisible()
 })
+
+for (const viewport of [{ width: 1280, height: 860 }, { width: 390, height: 844 }]) {
+  test(`#700 예시 결과를 열고 새 분석으로 돌아온다 (${viewport.width}px)`, async ({ page }) => {
+    const apiRequests: string[] = []
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url())
+      if (pathname.startsWith('/api/') && pathname !== '/api/auth/session') apiRequests.push(pathname)
+    })
+    await page.setViewportSize(viewport)
+    await mockSession(page, { role: 'USER' })
+    await page.goto('/')
+    const main = page.getByRole('main')
+    const example = main.getByRole('button', { name: '예시 결과' })
+    await expect(example).toBeInViewport({ ratio: 1 })
+    if (viewport.width > 640) {
+      expect((await example.boundingBox())!.x).toBeGreaterThan((await main.getByLabel('공고 링크').boundingBox())!.x + 600)
+    }
+    await expectViewportFit(page)
+    await example.click()
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('주요업무 5개 중 4개는 근거가 있어요')
+    await expect(main.getByText('지어낸 공고와 이력서로 만든 예시예요. 분석 횟수를 쓰지 않아요.')).toBeVisible()
+    const start = main.getByRole('button', { name: '내 공고로 분석하기' })
+    await expect(start).toBeInViewport({ ratio: 1 })
+    for (const chip of await main.locator('.chip:visible').all()) {
+      expect(await textContrast(chip)).toBeGreaterThanOrEqual(4.5)
+    }
+    await expectViewportFit(page)
+    await start.click()
+    await expect(main.getByRole('heading', { name: firstStep })).toBeVisible()
+    expect(apiRequests).toEqual([])
+  })
+}

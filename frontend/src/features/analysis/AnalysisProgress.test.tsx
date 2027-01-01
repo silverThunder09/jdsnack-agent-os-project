@@ -20,6 +20,12 @@ describe('AnalysisProgress', () => {
     expect(screen.queryByText(/%/)).not.toBeInTheDocument()
   })
 
+  it('#702 PDF 쪽수를 받으면 글자 수 대신 쪽수를 붙인다', () => {
+    const state = updateAnalysisTask(createAnalysisProgressState(1), 'resume', 'running')
+    render(<AnalysisProgress state={state} info={{ resumeLength: 3200, resumePages: 2 }} />)
+    expect(screen.getByText('이력서 읽기').closest('li')).toHaveTextContent('이력서 읽기2쪽')
+  })
+
   it('모르는 값은 비워 두고, 끝나면 결과 화면에 자리를 넘긴다', () => {
     let state = createAnalysisProgressState(1)
     const { rerender } = render(<AnalysisProgress state={updateAnalysisTask(state, 'resume', 'running')} />)

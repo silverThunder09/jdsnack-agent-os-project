@@ -186,7 +186,7 @@ public class JdHtmlExtractor {
         Document document = Jsoup.parse(html, sourceUrl);
         String sourceSite = detectSourceSite(sourceUrl);
         if ("wanted".equals(sourceSite)) {
-            return wantedAdapter.extract(html, sourceUrl, this);
+            return wantedAdapter.extract(document, sourceUrl, this);
         }
         candidateSelector.sanitize(document, sourceSite);
 
