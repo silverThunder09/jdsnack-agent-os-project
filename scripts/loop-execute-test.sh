@@ -219,6 +219,11 @@ case " $* " in
   *' acceptEdits '*)
     # Implementation fallback: edits the work tree it was started in.
     cat > "$CLAUDE_FIXTURE_LOG.impl-prompt"
+    case "${CLAUDE_FIXTURE_IMPL_FAILURE:-}" in
+      quota) echo 'Claude AI usage limit reached|4102444800'; exit 1 ;;
+      login) echo 'Not logged in · Please run /login'; exit 1 ;;
+      other) echo 'Error: Claude implementation crashed' >&2; exit 42 ;;
+    esac
     printf 'claude implemented\n' > "$PWD/claude-impl.txt"
     cp "$PWD/.github/pull_request_template.md" "$PWD/.jdsnack-pr-body.md"
     exit "${CLAUDE_FIXTURE_IMPL_EXIT:-0}" ;;
@@ -308,6 +313,9 @@ case "$CODEX_FIXTURE_CHANGE" in
     printf '%s\n' 'partial codex work' > "$3/codex-partial.txt"
     echo "ERROR: You've hit your usage limit. Try again later." >&2
     exit 1 ;;
+  login)
+    echo 'ERROR: 401 Unauthorized' >&2
+    exit 1 ;;
   quota-text)
     printf '%s\n' '+ERROR: You hit your usage limit (source fixture)' >&1
     printf '%s\n' 'ERROR: unrelated test failed' >&2
@@ -338,6 +346,27 @@ case "$CODEX_FIXTURE_CHANGE" in
     git -C "$3" rev-parse --verify MERGE_HEAD >/dev/null
     # Edit the conflicted file but leave the conflict markers.
     printf 'partial resolution\n' >> "$3/backend/repair-conflict.txt"
+    ;;
+  repair-text-keep)
+    printf '%s\n' '["backend/repair-conflict.txt"]' > "$3/.jdsnack-repair-keep.json"
+    ;;
+  repair-keep|repair-delete|repair-no-decision|repair-invalid-decision)
+    git -C "$3" rev-parse --verify MERGE_HEAD >/dev/null
+    grep -Fq 'backend/modify-delete.txt' "$CODEX_EXEC_LOG.prompt"
+    grep -Fq 'backend/repair-binary.dat' "$CODEX_EXEC_LOG.prompt"
+    test "$(cat "$3/backend/modify-delete.txt")" = 'modified in PR'
+    case "$CODEX_FIXTURE_CHANGE" in
+      repair-keep)
+        printf '%s\n' '["backend/modify-delete.txt","backend/repair-binary.dat"]' > "$3/.jdsnack-repair-keep.json" ;;
+      repair-delete)
+        rm "$3/backend/modify-delete.txt"
+        printf '%s\n' '["backend/repair-binary.dat"]' > "$3/.jdsnack-repair-keep.json" ;;
+      repair-no-decision)
+        printf '%s\n' '["backend/repair-binary.dat"]' > "$3/.jdsnack-repair-keep.json" ;;
+      repair-invalid-decision)
+        printf '%s\n' '["backend/modify-delete.txt","backend/repair-binary.dat","unknown.txt"]' > "$3/.jdsnack-repair-keep.json" ;;
+    esac
+    printf 'review addressed\n' > "$3/frontend/review-fix.txt"
     ;;
   pdf|trailing-whitespace|crlf)
     fixture_path="$3/$CODEX_FIXTURE_PATH"
@@ -730,6 +759,7 @@ run_repair() {
   GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
     CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT="${CODEX_FIXTURE_EXIT:-0}" CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
     CODEX_FIXTURE_CHANGE="$change" CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
+    JDSNACK_CODEX_LIMIT_RECHECK_SECONDS=0 \
     CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
     JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" JDSNACK_LOOP_FAILURE_FILE="$TEST_ROOT/repair-failure" \
     "${EXECUTOR[@]}" --repo "$runner_repo" \
@@ -799,7 +829,7 @@ seed_conflicting_repair() {
   rejected_sha="$(git -C "$repair_seed" rev-parse HEAD)"
 }
 
-for issue in 402 403 404 405 407; do seed_conflicting_repair "$issue"; done
+for issue in 402 403 404 405 407 408 409 410 411; do seed_conflicting_repair "$issue"; done
 printf 'main change\n' > "$runner_repo/backend/repair-conflict.txt"
 git -C "$runner_repo" commit -qam 'main changed the same line'
 git -C "$runner_repo" push -q origin main
@@ -840,6 +870,26 @@ rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
 CODEX_FIXTURE_EXIT=42 run_repair 404 repair-unresolved 20
 assert_repair_failed repair_conflict_model_failed
 
+# Issue #719: only the final backend's outage blocks the worker. Earlier Codex
+# quota diagnostics must not turn a later Claude execution error into a block.
+for scenario in '408 quota quota 1 repair_conflict_model_limit' \
+                '409 login login 1 repair_conflict_model_limit' \
+                '410 quota other 20 repair_conflict_model_failed'; do
+  read -r issue codex_failure claude_failure expected reason <<< "$scenario"
+  repair_branch="codex/repair-$issue"
+  rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+  CLAUDE_FIXTURE_IMPL_FAILURE="$claude_failure" run_repair "$issue" "$codex_failure" "$expected"
+  assert_repair_failed "$reason"
+  test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 2
+  grep -Fq 'Starting Claude implementation fallback' "$TEST_ROOT/repair-output"
+  grep -Fq 'Retained failed Codex worktree:' "$TEST_ROOT/repair-output"
+done
+
+repair_branch=codex/repair-411
+rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+run_repair 411 repair-text-keep 20
+assert_repair_failed repair_conflict_unresolved
+
 repair_branch=codex/repair-405
 rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
 REPAIR_TEST_FAIL=1 run_repair 405 repair-conflict 20
@@ -862,6 +912,63 @@ PATH="$TEST_ROOT/repair-bin:$PATH" ADVANCE_MAIN_DURING_REPAIR_TEST="$runner_repo
 assert_repair_failed repair_main_advanced
 test "$(grep -c '^repair backend validation$' "$TEST_ROOT/repair-output")" -eq 4
 test "$(grep -c '^repair frontend validation$' "$TEST_ROOT/repair-output")" -eq 4
+
+# Issue #719: Git leaves the PR copy of both conflicts in AUTO_MERGE.
+# Keeping either copy requires a decision, and deleting the text file is a diff.
+printf 'base\n' > "$runner_repo/backend/modify-delete.txt"
+printf '\000base' > "$runner_repo/backend/repair-binary.dat"
+cat > "$runner_repo/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+printf '\000PR' | cmp - repair-binary.dat
+test "$(cat ../frontend/review-fix.txt)" = 'review addressed'
+test ! -e ../.jdsnack-repair-keep.json
+echo 'repair backend validation'
+EOF
+git -C "$runner_repo" add backend
+git -C "$runner_repo" commit -qm 'seed modify-delete and binary repair fixtures'
+git -C "$runner_repo" push -q origin main
+for issue in 412 413 414 415; do
+  repair_branch="codex/repair-$issue"
+  git -C "$repair_seed" fetch -q origin main
+  git -C "$repair_seed" checkout -q -b "$repair_branch" origin/main
+  printf 'modified in PR\n' > "$repair_seed/backend/modify-delete.txt"
+  printf '\000PR' > "$repair_seed/backend/repair-binary.dat"
+  git -C "$repair_seed" -c user.name=test -c user.email=test@example.com commit -qam 'modify both conflict files in PR'
+  git -C "$repair_seed" push -q origin "$repair_branch"
+done
+git -C "$runner_repo" rm -q backend/modify-delete.txt
+printf '\000main' > "$runner_repo/backend/repair-binary.dat"
+git -C "$runner_repo" commit -qam 'delete text and modify binary in main'
+git -C "$runner_repo" push -q origin main
+
+for scenario in '412 repair-keep' '413 repair-delete'; do
+  read -r issue change <<< "$scenario"
+  repair_branch="codex/repair-$issue"
+  rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+  PATH="$TEST_ROOT/repair-bin:$PATH" run_repair "$issue" "$change"
+  test "$(git --git-dir="$runner_remote" rev-parse "$repair_branch^1")" = "$rejected_sha"
+  test "$(git --git-dir="$runner_remote" rev-parse "$repair_branch^2")" = "$(git --git-dir="$runner_remote" rev-parse main)"
+  printf '\000PR' | cmp - <(git --git-dir="$runner_remote" show "$repair_branch:backend/repair-binary.dat")
+  test -z "$(git --git-dir="$runner_remote" ls-tree "$repair_branch" -- .jdsnack-repair-keep.json)"
+  grep -Fxq 'repair backend validation' "$TEST_ROOT/repair-output"
+  grep -Fxq 'repair frontend validation' "$TEST_ROOT/repair-output"
+  grep -Fq 'codex push verified:' "$TEST_ROOT/repair-output"
+  if [ "$change" = repair-keep ]; then
+    test "$(git --git-dir="$runner_remote" show "$repair_branch:backend/modify-delete.txt")" = 'modified in PR'
+  else
+    test -z "$(git --git-dir="$runner_remote" ls-tree "$repair_branch" -- backend/modify-delete.txt)"
+  fi
+done
+
+for scenario in '414 repair-no-decision' '415 repair-invalid-decision'; do
+  read -r issue change <<< "$scenario"
+  repair_branch="codex/repair-$issue"
+  rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+  run_repair "$issue" "$change" 20
+  assert_repair_failed repair_conflict_unresolved
+done
 
 # The executor publishes the result of a real main advance during Codex exec.
 mkdir -p "$runner_repo/backend"

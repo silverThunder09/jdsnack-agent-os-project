@@ -95,6 +95,8 @@ flowchart LR
   Preflight -->|재검사 실패| Human
   Branch --> PullRequest["검증된 제목·본문으로 PR 생성\n또는 기존 PR과 대조"]
   ReviewRepair -->|"검증 통과 후 같은 브랜치에 푸시"| PrContract
+  ReviewRepair -->|"모델 한도·로그인 중단"| RepairWait["loop:blocked\n재개 시각 기록"]
+  RepairWait -->|"대기 후 기존 PR 수리 재배정"| Admission
   ReviewRepair -->|"충돌 해결·검증 실패"| Human
   PullRequest -->|확인| PrContract["PR CI Router\ndetect: 경로 선택 + Validate PR contract\nPR CI Gate: 선택 CI 결과 검증"]
   PullRequest -->|확인 실패| Human

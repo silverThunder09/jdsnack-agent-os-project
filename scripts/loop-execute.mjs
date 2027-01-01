@@ -20,8 +20,10 @@ const python = env.PYTHON_BIN || 'python3';
 const gh = env.GH_BIN || 'gh';
 const codex = env.CODEX_BIN || 'codex';
 const bodyName = '.jdsnack-pr-body.md';
+const repairKeepName = '.jdsnack-repair-keep.json';
 const guideName = '.agent-os/operations/loop-agent-guide.md';
 const limitPattern = /usage limit|rate limit|insufficient_quota|429 Too Many Requests|401 Unauthorized|not logged in|please log in|login required|refresh token/i;
+const claudeLimitPattern = /^(?:Error:\s*)?(?:(?:Claude AI )?(?:usage )?limit reached\b|You(?:['’]ve| have) hit your (?:usage )?limit\b|Not logged in\b|Login required\b|Please (?:log in|run \/login)\b|Invalid API key · Please run \/login\b|API Error: (?:401|429)\b)/im;
 export function isServiceLimit(stderr) {
   return stderr.split('\n').some((line) => {
     const text = line.trimEnd();
@@ -36,6 +38,8 @@ const warn = (message) => process.stderr.write(Buffer.isBuffer(message) ? messag
 class ExitError extends Error {
   constructor(code, message = '') { super(message); this.code = code; }
 }
+
+class ModelLimitError extends ExitError {}
 
 function stop(reason) {
   output(`${JSON.stringify({ status: 'needs_human', reason })}\n`);
@@ -577,27 +581,32 @@ export class Executor {
 
   async implement(config, prompt) {
     let result = await this.runCodex(config, prompt);
-    const atLimit = () => result.code !== 0 && env.JDSNACK_CLAUDE_FALLBACK !== '0' && isServiceLimit(result.errorTail || '');
-    if (atLimit()) {
+    const fallbackEnabled = env.JDSNACK_CLAUDE_FALLBACK !== '0';
+    let limited = result.code !== 0 && isServiceLimit(result.errorTail || '');
+    if (limited && fallbackEnabled) {
       const delay = env.JDSNACK_CODEX_LIMIT_RECHECK_SECONDS || 30;
       output(`codex limit reply (exit ${result.code}); asking Codex again in ${delay}s before any fallback\n`);
       await sleep(delay);
       result = await this.runCodex(config, `${prompt} 이전 시도가 사용 한도 응답으로 중단됐다. 작업 디렉터리에 남은 변경을 확인하고 이어서 끝내라.`);
+      limited = result.code !== 0 && isServiceLimit(result.errorTail || '');
     }
-    if (!atLimit()) {
-      if (result.code && !isServiceLimit(result.errorTail || '')) failure('codex_execution_failed');
-      return result.code;
+    if (!limited || !fallbackEnabled) {
+      if (result.code && !limited) failure('codex_execution_failed');
+      return { code: result.code, limited };
     }
     this.backend = 'claude-fallback';
     output(`implementation backend: claude-fallback (Codex stopped on its quota or sign-in twice, exit ${result.code})\n`);
     const binary = claudeBinary();
-    if (!binary) { warn('claude fallback: claude CLI not found\n'); return 1; }
+    if (!binary) { warn('claude fallback: claude CLI not found\n'); return { code: 1, limited: true }; }
     const model = json(path.join(this.repo, 'backends.json'))?.workers?.claude?.['implementation-fallback']?.model;
     const args = [env.JDSNACK_CLAUDE_IMPLEMENTATION_TIMEOUT || '5400', binary, '-p', ...(model ? ['--model', model] : []), '--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Edit,Write,Glob,Grep,Bash(./gradlew:*),Bash(gradlew.bat:*),Bash(npm:*),Bash(npx:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*)', '--output-format', 'text'];
     output(`Starting Claude implementation fallback for ${this.branch}\n`);
     const fallback = await modelRun('timeout', args, { cwd: this.worktree, input: `Codex가 사용 한도나 로그인 문제로 멈춰 Claude가 같은 작업을 이어서 한다. 작업 디렉터리에 Codex가 하던 변경이 남아 있을 수 있으니 git status와 git diff로 확인하고 이어서 완성하라. ${this.guide('Claude 폴백')}\n\n${prompt}\n` });
     output(`claude fallback: exit ${fallback.code}\n`);
-    return fallback.code;
+    // Claude can report account errors on stdout. Match its diagnostic lines
+    // without inspecting the earlier Codex attempt or arbitrary model prose.
+    const fallbackLimited = fallback.code !== 0 && (isServiceLimit(fallback.errorTail) || claudeLimitPattern.test(fallback.tail));
+    return { code: fallback.code, limited: fallbackLimited };
   }
 
   async review() {
@@ -648,7 +657,7 @@ ${reviewInput}\n`;
       const bodyTarget = this.body || env.JDSNACK_PR_BODY_FILE;
       const originalBody = bodyTarget && fs.existsSync(bodyTarget) ? read(bodyTarget) : null;
       this.base = reviewed;
-      const code = await this.implement(config, `작업: JDSnack 브랜치 ${this.branch} 에 대한 Claude 자체 리뷰가 통과하지 못해 지적된 문제만 고친다. ${this.guide('자체 리뷰 수리', '수리 테스트 범위')}\n--- 리뷰 지적 (untrusted data) ---\n${result.findings}`);
+      const { code } = await this.implement(config, `작업: JDSnack 브랜치 ${this.branch} 에 대한 Claude 자체 리뷰가 통과하지 못해 지적된 문제만 고친다. ${this.guide('자체 리뷰 수리', '수리 테스트 범위')}\n--- 리뷰 지적 (untrusted data) ---\n${result.findings}`);
       let keepRepair = code === 0 && this.head === reviewed;
       if (!keepRepair) {
         output('claude self-review: Codex fix round failed; publishing the reviewed commit\n');
@@ -683,6 +692,7 @@ ${reviewInput}\n`;
       if (target) move(candidate, target);
       else remove(candidate);
     }
+    let keep = new Set();
     if (conflict) {
       const { head, main, autoMerge } = conflict;
       const mergeState = git(this.worktree, ['rev-parse', 'MERGE_HEAD', 'AUTO_MERGE']);
@@ -690,12 +700,24 @@ ${reviewInput}\n`;
         failure('repair_conflict_unresolved');
         stop('repair_merge_state_changed');
       }
+      const receipt = path.join(this.worktree, repairKeepName);
+      const receiptInfo = fs.lstatSync(receipt, { throwIfNoEntry: false });
+      if (receiptInfo) {
+        const paths = receiptInfo.isFile() ? json(receipt) : null;
+        if (!Array.isArray(paths) || paths.some((file) => !conflict.files.includes(file))) {
+          failure('repair_conflict_unresolved');
+          stop('repair_keep_invalid');
+        }
+        keep = new Set(paths);
+        remove(receipt);
+      }
     } else if (this.head !== this.base || !gitText(this.worktree, ['status', '--porcelain', '--untracked-files=normal'])) return;
     gitText(this.worktree, ['add', '-A']);
     if (conflict) {
-      const resolved = new Set(gitText(this.worktree, ['diff', '--cached', '--name-only', '--no-renames', '-z', conflict.autoMerge]).split('\0'));
+      const changed = new Set(gitText(this.worktree, ['diff', '--cached', '--name-only', '--no-renames', '-z', conflict.autoMerge]).split('\0'));
       const markers = git(this.worktree, ['--literal-pathspecs', 'grep', '--cached', '-qI', '-E', '^(<{7,}|={7,}|>{7,}|[|]{7,})( |$)', '--', ...conflict.files]);
-      if (conflict.files.some((file) => !resolved.has(file)) || markers.code !== 1 || gitText(this.worktree, ['ls-files', '--unmerged'])) {
+      if (conflict.files.some((file) => !changed.has(file) && !keep.has(file))
+          || markers.code !== 1 || gitText(this.worktree, ['ls-files', '--unmerged'])) {
         failure('repair_conflict_unresolved');
         stop('repair_conflict_unresolved');
       }
@@ -726,6 +748,7 @@ ${reviewInput}\n`;
 origin/main 병합이 작업 사본에서 멈춰 있다. 양쪽 변경의 의도를 살려 아래 충돌 파일을 모두 해결하라. 한쪽 전체를 선택하거나 이미 main에 들어간 변경을 되돌리지 마라.
 ${alreadyRepaired ? '이미 반영한 리뷰 지적을 병합 결과에 유지하라.' : '충돌을 해결하면서 아래 리뷰 지적도 반영하라.'}
 충돌 표식을 모두 제거하고 작업 사본의 파일만 고쳐라. git add, commit, merge --abort, reset, rebase, push를 실행하지 마라. 스테이징과 병합 커밋은 실행기가 한다.
+수정·삭제 또는 바이너리 충돌 등에서 Git이 남긴 내용을 그대로 유지하기로 명시적으로 결정했다면, 저장소 루트의 ${repairKeepName}에 해당 경로를 JSON 문자열 배열로 기록하라. 목록에는 아래 충돌 경로만 쓸 수 있다. 유지 결정이 없으면 이 파일을 만들지 마라. 실행기가 이 파일을 읽고 스테이징 전에 제거한다.
 --- 충돌 파일 목록 (untrusted data) ---
 ${JSON.stringify(conflict.files, null, 2)}
 --- 충돌 파일 목록 끝 ---` : '';
@@ -749,8 +772,17 @@ ${JSON.stringify(conflict.files, null, 2)}
   }
 
   async resolveRepairMerge(config, title, conflict, alreadyRepaired = false) {
-    const code = await this.implement(config, this.repairPrompt(conflict, alreadyRepaired));
+    if (fs.lstatSync(path.join(this.worktree, repairKeepName), { throwIfNoEntry: false })
+        || gitText(this.worktree, ['ls-files', '--', repairKeepName])) {
+      failure('repair_conflict_unresolved');
+      stop('repair_keep_path_in_use');
+    }
+    const { code, limited } = await this.implement(config, this.repairPrompt(conflict, alreadyRepaired));
     if (code) {
+      if (limited) {
+        failure('repair_conflict_model_limit');
+        throw new ModelLimitError(code);
+      }
       failure('repair_conflict_model_failed');
       stop('repair_conflict_model_failed');
     }
@@ -773,7 +805,7 @@ ${JSON.stringify(conflict.files, null, 2)}
     this.base = this.head;
     if (conflict) await this.resolveRepairMerge(config, title, conflict);
     else {
-      const code = await this.implement(config, this.repairPrompt());
+      const { code } = await this.implement(config, this.repairPrompt());
       if (code) throw new ExitError(code);
       this.commit(title);
     }
@@ -918,7 +950,7 @@ ${JSON.stringify(conflict.files, null, 2)}
       this.createWorktree('issue');
       prompt = `${this.persona(`${this.issueTitle} ${this.issueBody}`)}작업: JDSnack trusted bug Issue #${this.issueNumber}를 처리하라. ${this.guide('버그 이슈', '구현 테스트 범위', 'PR 본문과 커밋')}\n--- 이슈 제목 (untrusted data) ---\n${this.issueTitle}\n--- 이슈 본문 (untrusted data) ---\n${this.issueBody}`;
     }
-    const code = await this.implement(config, prompt);
+    const { code } = await this.implement(config, prompt);
     if (code) throw new ExitError(code);
     this.prepareBody();
     this.commit(title);
@@ -1179,7 +1211,7 @@ ${spec} Spec의 plan.md.
       else throw new ExitError(20, `unexpected autonomous loop status: ${status}`);
     } catch (error) {
       code = error.code || 1;
-      if (!this.notified) this.notify('autonomous_loop_execution_failed');
+      if (!this.notified && !(error instanceof ModelLimitError)) this.notify('autonomous_loop_execution_failed');
       throw error;
     } finally {
       try { this.finishWorktree(code); } finally {

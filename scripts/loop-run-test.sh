@@ -80,6 +80,15 @@ case "${EXECUTOR_MODE:-ok}" in
   repair_conflict_unresolved)
     printf '%s\n' repair_conflict_unresolved > "$JDSNACK_LOOP_FAILURE_FILE"
     exit 20 ;;
+  repair_conflict_model_limit)
+    printf '%s\n' repair_conflict_model_limit > "$JDSNACK_LOOP_FAILURE_FILE"
+    echo 'Claude AI usage limit reached|4102444800'
+    exit 1 ;;
+  repair_conflict_model_failed)
+    printf '%s\n' repair_conflict_model_failed > "$JDSNACK_LOOP_FAILURE_FILE"
+    echo 'ERROR: Codex usage limit'
+    echo 'Error: Claude implementation crashed'
+    exit 20 ;;
   preflight_passed)
     printf '%s\n' "$EXECUTOR_PR_BODY" > "$JDSNACK_PR_BODY_FILE.validated"
     printf 'feat(current): 게시 전에 확인한 제목\n' > "$JDSNACK_PR_BODY_FILE.title"
@@ -254,6 +263,31 @@ EXECUTOR_MODE=repair_conflict_unresolved run_worker
 [ "$(labels_of 32)" = '["loop:failed","needs-human"]' ] || fail 'unresolved repair must need human attention'
 [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'unresolved repair must stay open'
 [ "$(status_of 32 | sed -n '2p')" = '**자율 루프 워커** · 수리 브랜치에 해결되지 않은 main 충돌 (종료 코드 20) · 슬롯 1' ] || fail 'status headline must give the repair failure and slot'
+
+# Issue #719: the executor's typed model outage uses the existing resume path.
+for mode in repair_conflict_model_failed repair_conflict_model_limit; do
+  set_state "{\"issues\":[{\"number\":32,\"title\":\"리뷰 반려: codex/current-T1\",\"body\":\"fix it\",\"labels\":[\"loop:queued\"],\"state\":\"open\",\"author\":\"silverThunder09\"}],
+   \"comments\":[{\"id\":1,\"issue\":32,\"body\":\"$(marker "$failed_repair_payload")\",\"user\":{\"login\":\"github-actions[bot]\"}}],
+   \"pulls\":[{\"number\":7,\"head\":\"codex/current-T1\",\"state\":\"open\",\"html_url\":\"https://github.com/fixture/repo/pull/7\"}]}"
+  EXECUTOR_MODE="$mode" run_worker
+  [ "$(jq -r '.issues[0].state' "$FAKE_GH_STATE")" = open ] || fail 'stopped repair must stay open'
+  if [ "$mode" = repair_conflict_model_failed ]; then
+    [ "$(labels_of 32)" = '["loop:failed","needs-human"]' ] || fail 'an earlier Codex quota must not block an unrelated Claude failure'
+    [ "$(status_of 32 | sed -n '2p')" = '**자율 루프 워커** · main 충돌 해결 중 구현 모델 실행 실패 (종료 코드 20) · 슬롯 1' ] || fail 'show the model failure in the headline'
+    continue
+  fi
+  [ "$(labels_of 32)" = '["loop:blocked"]' ] || fail 'model outage during conflict repair must block'
+  repair_resume="$JDSNACK_LOOP_HOME/state/blocked-32.resume"
+  [ "$(cat "$repair_resume")" = 4102444800 ] || fail 'use the resume time in the model diagnostic'
+  [ "$(status_of 32 | sed -n '2p')" = '**자율 루프 워커** · 중단: main 충돌 해결 중 모델 한도 또는 로그인 문제 · 슬롯 1' ] || fail 'show the repair outage in the headline'
+  run_worker
+  [ "$(labels_of 32)" = '["loop:blocked"]' ] || fail 'blocked repair must wait for its resume time'
+  printf '%s\n' "$(( $(date -u +%s) - 1 ))" > "$repair_resume"
+  run_worker
+  [ "$(labels_of 32)" = '["loop:done"]' ] || fail 'blocked repair must resume after its time'
+  [ ! -e "$repair_resume" ] || fail 'remove the repair resume file once re-queued'
+  [ "$(jq '.pulls | length' "$FAKE_GH_STATE")" = 1 ] || fail 'resumed repair must reuse the existing PR'
+done
 
 # 2b-ci. issue-508 TC-01: a required CI failure rejection is repaired on the same
 #        branch through the existing repair path and links the same PR.

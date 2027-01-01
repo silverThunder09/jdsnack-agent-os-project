@@ -472,7 +472,7 @@ export class Runner {
         log(`limit wait for #${number} is over; re-queueing it`);
         const slot = this.itemState(number).slot ?? 1;
         try {
-          this.updateStatus(number, slot, '한도 대기가 끝나 다시 대기열에 넣었습니다', '- 남은 작업 사본으로 이어서 진행합니다.');
+          this.updateStatus(number, slot, '한도 대기가 끝나 다시 대기열에 넣었습니다', '- 슬롯이 비면 다시 실행합니다.');
         } catch { /* the status is advisory */ }
         this.addLabel(number, LABEL.queued);
         this.removeLabel(number, LABEL.blocked);
@@ -706,6 +706,10 @@ export class Runner {
       case 'repair_main_merge_failed': headline = `수리 브랜치에 main 병합 실패 (종료 코드 ${exitCode})`; break;
       case 'repair_conflict_unresolved': headline = `수리 브랜치에 해결되지 않은 main 충돌 (종료 코드 ${exitCode})`; break;
       case 'repair_conflict_model_failed': headline = `main 충돌 해결 중 구현 모델 실행 실패 (종료 코드 ${exitCode})`; break;
+      case 'repair_conflict_model_limit':
+        outcome = 'blocked';
+        headline = '중단: main 충돌 해결 중 모델 한도 또는 로그인 문제';
+        break;
       case 'repair_main_advanced': headline = `수리 중 main이 계속 갱신되어 재병합 한도 초과 (종료 코드 ${exitCode})`; break;
       case 'main_validation_failed': headline = `main 반영 후 테스트 실패 (종료 코드 ${exitCode})`; break;
       case 'local_preflight_failed': headline = `실패: 게시 전 PR 계약 또는 문서 하네스 검사 (종료 코드 ${exitCode})`; break;
@@ -730,7 +734,8 @@ export class Runner {
     if (outcome === 'blocked') {
       const resumeAt = limitResumeEpoch(tailLines(logText, 60), this.cfg.limitRetryMinutes);
       this.blockItem(number, resumeAt);
-      resumeNote = `- 모델을 사용할 수 없어 멈췄습니다. ${kstTime(resumeAt)} KST에 남은 작업 사본으로 자동 재개합니다. 바로 재개하려면 \`loop:blocked\` 라벨을 지우세요.`;
+      const resumeSource = kind === 'repair' ? '기존 PR 브랜치에서' : '남은 작업 사본으로';
+      resumeNote = `- 모델을 사용할 수 없어 멈췄습니다. ${kstTime(resumeAt)} KST에 ${resumeSource} 자동 재개합니다. 바로 재개하려면 \`loop:blocked\` 라벨을 지우세요.`;
     }
     const details = [
       `- 소요: ${elapsed}분`,
