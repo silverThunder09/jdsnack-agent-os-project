@@ -115,7 +115,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 
     await mockSession(page)
     await page.goto('/')
     const main = page.getByRole('main')
-    await main.getByRole('link', { name: '이용약관' }).click()
+    await main.getByText(/로그인하면 서비스/).getByRole('link', { name: '이용약관' }).click()
     await expect(page).toHaveURL(/\/terms$/)
     await expect(main.getByRole('heading', { level: 1 })).toHaveText('이용약관')
     await main.getByRole('navigation', { name: '다른 문서' }).getByRole('link', { name: '개인정보 처리방침' }).click()
@@ -130,6 +130,63 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 
     await expect(page.getByRole('heading', { name: homeTitle })).toBeVisible()
   })
 }
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 }]) {
+  test(`#700 첫 화면의 질문과 푸터에서 전체 질문을 연다 (${viewport.width}px)`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await mockSession(page, { limit: 7 })
+    await page.goto('/')
+    const main = page.getByRole('main')
+    const footer = main.locator('footer')
+    const stored = main.getByText('데이터베이스에 저장하지 않아요.')
+    await expect(main.locator('summary')).toHaveText([
+      '이력서가 저장되나요?', 'AI가 안 한 경험을 지어내기도 하나요?', '돈이 드나요?', '어떤 공고를 넣을 수 있나요?', '이력서는 어떤 파일로 올리나요?',
+    ])
+    await expect(stored).toBeVisible()
+    await main.getByText('이력서가 저장되나요?').focus()
+    await page.keyboard.press('Enter')
+    await expect(stored).toBeHidden()
+    await main.getByText('돈이 드나요?').click()
+    await expect(main.getByText(/분석은 하루 7번까지 할 수 있고/)).toBeVisible()
+
+    await footer.scrollIntoViewIfNeeded()
+    await main.evaluate((element) => { element.scrollTop = element.scrollHeight })
+    await expect(footer.getByText(/생성형 AI\(Google Gemini\)/)).toBeInViewport()
+    if (viewport.width < 640) {
+      const google = (await page.getByRole('button', { name: googleLogin }).boundingBox())!
+      expect((await footer.boundingBox())!.y + (await footer.boundingBox())!.height).toBeLessThanOrEqual(google.y)
+    }
+    expect((await footer.boundingBox())!.width).toBe(await main.evaluate((element) => element.clientWidth))
+    for (const text of [footer.locator('p').first(), footer.getByRole('link').first(), main.getByRole('link', { name: '질문 모두 보기' })]) {
+      expect(await textContrast(text)).toBeGreaterThanOrEqual(4.5)
+    }
+    await expectViewportFit(page)
+
+    await main.getByRole('link', { name: '질문 모두 보기' }).click()
+    await expect(page).toHaveURL(/\/faq$/)
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('자주 묻는 질문')
+    await expect(main.locator('summary')).toHaveCount(11)
+    await main.getByText('탈퇴하려면 어떻게 하나요?').click()
+    await expect(main.getByText(/문의 이메일로 탈퇴를 요청해 주세요/)).toBeVisible()
+    expect(await main.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+    await expectViewportFit(page)
+    await footer.getByRole('link', { name: '개인정보 처리방침' }).click()
+    await expect(page).toHaveURL(/\/privacy$/)
+  })
+}
+
+test('#700 짧은 웹 화면에서도 푸터가 맨 아래에 있고 본문 폭은 그대로다', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1400 })
+  await mockSession(page, { role: 'USER' })
+  await page.goto('/')
+  const heading = page.getByRole('heading', { name: firstStep })
+  const footer = page.getByRole('main').locator('footer')
+  await expect(footer).toBeVisible()
+  const box = (await footer.boundingBox())!
+  expect(Math.round(box.y + box.height)).toBe(1400)
+  expect(Math.round((await heading.boundingBox())!.x)).toBe(80)
+  await expectViewportFit(page)
+})
 
 for (const role of ['USER', 'ADMIN'] as const) {
   test(`TC-02·10 웹 상단 메뉴와 폰 내 계정 화면 (${role})`, async ({ page }) => {
@@ -160,7 +217,7 @@ for (const role of ['USER', 'ADMIN'] as const) {
     await account.press('Enter')
     const menu = page.getByRole('group', { name: '내 계정 메뉴' })
     await expect(menu.getByRole('button', { name: /AI 사용량/ })).toHaveCount(role === 'ADMIN' ? 1 : 0)
-    await expect(menu.getByRole('link')).toHaveText(['이용약관', '개인정보 처리방침'])
+    await expect(menu.getByRole('link')).toHaveText(['자주 묻는 질문', '이용약관', '개인정보 처리방침'])
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(account).toBeFocused()

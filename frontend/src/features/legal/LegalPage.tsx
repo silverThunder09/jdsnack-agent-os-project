@@ -13,7 +13,7 @@ export function LegalPage({ path }: { path: LegalPath }) {
   useEffect(() => { document.title = `${title} | JDSnack` }, [title])
 
   return (
-    <AppShell>
+    <AppShell homeLink>
       <article className="page legal-page">
         <h1>{title}</h1>
         {path === '/terms' ? <TermsOfService /> : <PrivacyPolicy />}

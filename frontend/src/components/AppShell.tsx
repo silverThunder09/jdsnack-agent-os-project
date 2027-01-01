@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { usePhone } from '../hooks/usePhone'
+import { legalInfo } from '../features/legal/legalInfo'
 import { LineIcon } from './LineIcon'
+import { SiteFooter } from './SiteFooter'
 import './AppShell.css'
 
 export type AppView = 'home' | 'example' | 'result' | 'resume' | 'cover' | 'questions' | 'interview' | 'inbox' | 'admin'
@@ -14,12 +16,15 @@ interface AppShellProps {
   showAdminMenu?: boolean
   onNavigate?: (view: AppView) => void
   onLogout?: () => void
+  /** 로고를 첫 화면 링크로 만든다. 메뉴가 없는 문서 화면에서 쓴다. */
+  homeLink?: boolean
+  /** 푸터를 화면이 직접 그리거나 두지 않을 때 끈다. */
+  hideFooter?: boolean
 }
 
 // 보고 있던 분석은 화면 메모리에만 있으므로 문서는 새 탭으로 연다.
-const legalLinks = [['/terms', '이용약관'], ['/privacy', '개인정보 처리방침']].map(([path, label]) => (
-  <a key={path} href={path} target="_blank" rel="noreferrer">{label}</a>
-))
+const termsLink = <a href="/terms" target="_blank" rel="noreferrer">이용약관</a>
+const privacyLink = <a href="/privacy" target="_blank" rel="noreferrer">개인정보 처리방침</a>
 
 const navigation: { view: AppView; label: string }[] = [
   { view: 'home', label: '새 분석' },
@@ -35,7 +40,7 @@ function menuView(view: AppView | undefined): AppView | undefined {
 }
 
 export function AppShell({
-  children, currentView, lockedViews = {}, account, showAdminMenu, onNavigate, onLogout,
+  children, currentView, lockedViews = {}, account, showAdminMenu, onNavigate, onLogout, homeLink, hideFooter,
 }: AppShellProps) {
   const phone = usePhone()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
@@ -47,6 +52,8 @@ export function AppShell({
   const name = account?.name?.trim()
   const remaining = account?.remainingAnalysisCount
   const initial = name ? [...name][0] : '나'
+  // 로그인한 폰에서는 아래쪽에 큰 버튼이 있어 내 계정에 모으고, 추천받은 공고는 목록과 상세가 화면 높이를 채운다.
+  const showFooter = !hideFooter && !(onNavigate && (phone || currentView === 'inbox'))
 
   useEffect(() => { if (content.current) content.current.scrollTop = 0 }, [currentView])
 
@@ -113,6 +120,8 @@ export function AppShell({
         <div className="saas-topbar__inner">
           {onNavigate ? (
             <button type="button" className="saas-brand" aria-label="JDSnack 홈" onClick={() => navigate('home')}>JDSnack</button>
+          ) : homeLink ? (
+            <a href="/" className="saas-brand" aria-label="JDSnack 첫 화면">JDSnack</a>
           ) : (
             <span className="saas-brand">JDSnack</span>
           )}
@@ -159,6 +168,7 @@ export function AppShell({
                       </button>
                     </li>
                   ))}
+                  <li><a href="/faq" target="_blank" rel="noreferrer"><span>자주 묻는 질문</span><LineIcon name="next" /></a></li>
                 </ul>
               </nav>
               {adminItem && <>
@@ -166,7 +176,9 @@ export function AppShell({
                 <ul className="account-menu__list">{adminItem}</ul>
               </>}
               <div className="account-page__footer">
-                {legalLinks}
+                {termsLink}
+                <strong>{privacyLink}</strong>
+                {legalInfo.contactEmail && <a href={`mailto:${legalInfo.contactEmail}`}>이메일 문의</a>}
                 <button type="button" onClick={onLogout}>로그아웃</button>
               </div>
             </div>
@@ -175,14 +187,19 @@ export function AppShell({
               {accountSummary}
               <ul className="account-menu__list">
                 {adminItem}
-                {legalLinks.map((link) => <li key={link.key}>{link}</li>)}
+                <li><a href="/faq" target="_blank" rel="noreferrer">자주 묻는 질문</a></li>
+                <li>{termsLink}</li>
+                <li>{privacyLink}</li>
                 <li><button type="button" onClick={onLogout}><span>로그아웃</span></button></li>
               </ul>
             </div>
           ))}
         </div>
       </header>
-      <main className="saas-content" ref={content}>{children}</main>
+      <main className="saas-content" ref={content}>
+        {children}
+        {showFooter && <SiteFooter newTab={Boolean(onNavigate)} />}
+      </main>
     </div>
   )
 }

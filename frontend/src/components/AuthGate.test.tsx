@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthGate } from './AuthGate'
@@ -49,9 +49,10 @@ describe('AuthGate', () => {
 
     expect(await screen.findByRole('button', { name: 'Google 계정으로 로그인' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('이력서를 공고에 맞춰 고치는 일, 혼자 하지 마세요')
-    expect(screen.getByText(/로그인하면 서비스/)).toHaveTextContent('로그인하면 서비스 이용약관과 개인정보 처리방침에 동의하게 돼요')
-    expect(screen.getByRole('link', { name: '이용약관' })).toHaveAttribute('href', '/terms')
-    expect(screen.getByRole('link', { name: '개인정보 처리방침' })).toHaveAttribute('href', '/privacy')
+    const consent = screen.getByText(/로그인하면 서비스/)
+    expect(consent).toHaveTextContent('로그인하면 서비스 이용약관과 개인정보 처리방침에 동의하게 돼요')
+    expect(within(consent).getByRole('link', { name: '이용약관' })).toHaveAttribute('href', '/terms')
+    expect(within(consent).getByRole('link', { name: '개인정보 처리방침' })).toHaveAttribute('href', '/privacy')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByText('보호 화면')).not.toBeInTheDocument()
   })

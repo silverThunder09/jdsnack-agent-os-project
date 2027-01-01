@@ -40,7 +40,7 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
     expect(screen.queryByText(/번 남음/)).not.toBeInTheDocument()
     expect(menu.queryAllByRole('button', { name: /AI 사용량/ })).toHaveLength(admin ? 1 : 0)
     expect(menu.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('target')]))
-      .toEqual([['이용약관', '/terms', '_blank'], ['개인정보 처리방침', '/privacy', '_blank']])
+      .toEqual([['자주 묻는 질문', '/faq', '_blank'], ['이용약관', '/terms', '_blank'], ['개인정보 처리방침', '/privacy', '_blank']])
     await user.click(menu.getByRole('button', { name: '로그아웃' }))
     expect(onLogout).toHaveBeenCalledTimes(1)
 
@@ -58,6 +58,26 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
     await user.click(screen.getByRole('button', { name: '내 계정' }))
     expect(screen.getByText('오늘 분석 5번 중 0번 남음')).toBeVisible()
     expect(screen.queryByText('하루 분석 5번까지')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['웹의 로그인 뒤 화면', false, 'home', true],
+    ['목록이 화면을 채우는 추천받은 공고', false, 'inbox', false],
+    ['폰의 로그인 뒤 화면', true, 'home', false],
+  ] as const)('#700 푸터: %s', (_, phone, currentView, visible) => {
+    if (phone) stubPhoneWidth()
+    render(<AppShell currentView={currentView} onNavigate={vi.fn()}>본문</AppShell>)
+
+    const links = screen.queryByRole('navigation', { name: '문서와 문의' })
+    if (!visible) {
+      expect(links).not.toBeInTheDocument()
+      return
+    }
+    expect(within(links!).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href'), link.getAttribute('target')])).toEqual([
+      ['이용약관', '/terms', '_blank'], ['개인정보 처리방침', '/privacy', '_blank'], ['자주 묻는 질문', '/faq', '_blank'],
+      ['이메일 문의', expect.stringMatching(/^mailto:.+@/), null],
+    ])
+    expect(screen.getByText(/생성형 AI\(Google Gemini\)로/)).toBeVisible()
   })
 
   it('분석 전에는 열 수 없는 메뉴를 이유와 함께 흐리게 두고 이동하지 않는다', async () => {
@@ -83,7 +103,7 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
     const page = within(screen.getByRole('dialog', { name: '내 계정' }))
     expect(page.getByRole('button', { name: '메뉴 닫기' })).toHaveFocus()
     expect(page.getByRole('button', { name: /AI 사용량/ })).toBeVisible()
-    expect(page.getAllByRole('link').map((link) => link.textContent)).toEqual(['이용약관', '개인정보 처리방침'])
+    expect(page.getAllByRole('link').map((link) => link.textContent)).toEqual(['자주 묻는 질문', '이용약관', '개인정보 처리방침', '이메일 문의'])
     await user.keyboard('{Shift>}{Tab}{/Shift}')
     expect(page.getByRole('button', { name: '로그아웃' })).toHaveFocus()
     await user.click(page.getByRole('button', { name: '추천받은 공고' }))

@@ -1,4 +1,4 @@
-.legal-page { max-width: 760px; margin-inline: auto; padding-bottom: 48px; }
+.legal-page { width: 100%; max-width: 760px; margin-inline: auto; padding-bottom: 48px; }
 .legal-page section { margin-top: 36px; }
 .legal-page h2 { margin: 0 0 8px; font-size: 20px; line-height: 29px; letter-spacing: -0.02em; }
 .legal-page h3 { margin: 20px 0 4px; font-size: var(--size-body); line-height: 24px; }
