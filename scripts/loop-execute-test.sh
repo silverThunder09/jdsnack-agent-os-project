@@ -318,6 +318,27 @@ case "$CODEX_FIXTURE_CHANGE" in
     mkdir -p "$(dirname "$fixture_path")"
     printf '%s\n' 'draft to recover' > "$fixture_path"
     ;;
+  repair-conflict)
+    if grep -Fq -- '--- 충돌 파일 목록 (untrusted data) ---' "$CODEX_EXEC_LOG.prompt"; then
+      grep -Fq 'backend/repair-conflict.txt' "$CODEX_EXEC_LOG.prompt"
+      grep -Fq 'fix the parser' "$CODEX_EXEC_LOG.prompt"
+      git -C "$3" rev-parse --verify MERGE_HEAD >/dev/null
+      grep -q '^<<<<<<< ' "$3/backend/repair-conflict.txt"
+      printf 'PR change\nmain change\n' > "$3/backend/repair-conflict.txt"
+    elif [ -n "${ADVANCE_REPAIR_MAIN_REPO:-}" ]; then
+      printf 'main change\n' > "$ADVANCE_REPAIR_MAIN_REPO/backend/repair-conflict.txt"
+      git -C "$ADVANCE_REPAIR_MAIN_REPO" commit -qam 'main changed during repair'
+      git -C "$ADVANCE_REPAIR_MAIN_REPO" push -q origin main
+    else
+      exit 43
+    fi
+    printf 'review addressed\n' > "$3/frontend/review-fix.txt"
+    ;;
+  repair-unresolved)
+    git -C "$3" rev-parse --verify MERGE_HEAD >/dev/null
+    # Edit the conflicted file but leave the conflict markers.
+    printf 'partial resolution\n' >> "$3/backend/repair-conflict.txt"
+    ;;
   pdf|trailing-whitespace|crlf)
     fixture_path="$3/$CODEX_FIXTURE_PATH"
     mkdir -p "$(dirname "$fixture_path")"
@@ -701,21 +722,27 @@ printf 'main moved on\n' > "$runner_repo/main-later.txt"
 git -C "$runner_repo" add main-later.txt
 git -C "$runner_repo" commit -qm 'main advanced after review'
 git -C "$runner_repo" push -q origin main
-jq -n '{status:"dispatch_repair", issue_number:"401", branch:"codex/repair-T1"}' > "$TEST_ROOT/repair-decision.json"
-repair_exit=0
-GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
-  CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT=0 CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
-  CODEX_FIXTURE_CHANGE=dirty CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
-  CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
-  JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" \
-  "${EXECUTOR[@]}" --repo "$runner_repo" \
-    --decision-file "$TEST_ROOT/repair-decision.json" --event-key repair:401 \
-    --apply > "$TEST_ROOT/repair-output" 2>&1 || repair_exit=$?
-if [ "$repair_exit" -ne 0 ]; then
-  cat "$TEST_ROOT/repair-output" >&2
-  echo "repair dispatch failed with $repair_exit" >&2
-  exit 1
-fi
+run_repair() {
+  local issue="$1" change="$2" expected="${3:-0}" actual=0
+  jq -n --arg branch "$repair_branch" --arg issue "$issue" \
+    '{status:"dispatch_repair", issue_number:$issue, branch:$branch}' > "$TEST_ROOT/repair-decision.json"
+  rm -f "$TEST_ROOT/repair-failure" "$TEST_ROOT/codex-exec.log"
+  GH_BIN=true GH_TOKEN= GITHUB_TOKEN= SECURITY_BIN=missing-security JDSNACK_LOOP_EXECUTOR=real \
+    CODEX_BIN="$TEST_ROOT/bin/codex-fixture" CODEX_FIXTURE_EXIT="${CODEX_FIXTURE_EXIT:-0}" CODEX_EXEC_LOG="$TEST_ROOT/codex-exec.log" \
+    CODEX_FIXTURE_CHANGE="$change" CODEX_FIXTURE_BRANCH="$repair_branch" CODEX_FIXTURE_PATH=review-fix.txt \
+    CODEX_PUSH_ATTEMPTS=1 JDSNACK_ISSUE_TITLE="리뷰 반려: $repair_branch" JDSNACK_ISSUE_BODY='fix the parser' \
+    JDSNACK_WORKTREE_TMPDIR= JDSNACK_LOOP_STATE_DIR="$runner_repo/.agent-os/runtime" JDSNACK_LOOP_FAILURE_FILE="$TEST_ROOT/repair-failure" \
+    "${EXECUTOR[@]}" --repo "$runner_repo" \
+      --decision-file "$TEST_ROOT/repair-decision.json" --event-key "repair:$issue" \
+      --apply > "$TEST_ROOT/repair-output" 2>&1 || actual=$?
+  if [ "$actual" -ne "$expected" ]; then
+    tail -n 20 "$TEST_ROOT/repair-output" >&2
+    echo "repair dispatch returned $actual, expected $expected" >&2
+    return 1
+  fi
+}
+
+run_repair 401 dirty
 grep -Fq "codex push verified:" "$TEST_ROOT/repair-output"
 assert_guide_sections review-repair "$TEST_ROOT/codex-exec.log.prompt" '리뷰 반려 수리' '수리 테스트 범위'
 if grep -Fq "'구현 테스트 범위'" "$TEST_ROOT/codex-exec.log.prompt"; then
@@ -728,6 +755,113 @@ git --git-dir="$runner_remote" merge-base --is-ancestor "$rejected_sha" "$repair
 git --git-dir="$runner_remote" merge-base --is-ancestor refs/heads/main "$repaired_ref"
 test "$(git --git-dir="$runner_remote" show "$repaired_ref:review-fix.txt")" = 'draft to recover'
 test "$(git --git-dir="$runner_remote" show "$repaired_ref:attempt.txt")" = 'first attempt'
+
+# Issue #717: a real merge conflict is handed to the model without staging.
+mkdir -p "$runner_repo/backend" "$runner_repo/frontend"
+printf 'base\n' > "$runner_repo/backend/repair-conflict.txt"
+touch "$runner_repo/frontend/.fixture"
+cat > "$runner_repo/backend/gradlew" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+test "$1" = test
+test "$(cat repair-conflict.txt)" = $'PR change\nmain change'
+test "$(cat ../frontend/review-fix.txt)" = 'review addressed'
+echo 'repair backend validation'
+test "${REPAIR_TEST_FAIL:-0}" = 0
+if [ -n "${ADVANCE_MAIN_DURING_REPAIR_TEST:-}" ]; then
+  git -C "$ADVANCE_MAIN_DURING_REPAIR_TEST" commit -q --allow-empty -m 'main advanced during repair validation'
+  git -C "$ADVANCE_MAIN_DURING_REPAIR_TEST" push -q origin main
+fi
+EOF
+mkdir -p "$TEST_ROOT/repair-bin"
+cat > "$TEST_ROOT/repair-bin/npm" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+if [ "$1" = ci ]; then exit 0; fi
+test "$*" = "run test -- --testTimeout=${JDSNACK_FRONTEND_TEST_TIMEOUT_MS:-30000}"
+test "$(cat review-fix.txt)" = 'review addressed'
+echo 'repair frontend validation'
+EOF
+chmod +x "$TEST_ROOT/repair-bin/npm"
+git -C "$runner_repo" add backend frontend
+git -C "$runner_repo" commit -qm 'add repair validation fixture'
+git -C "$runner_repo" push -q origin main
+
+seed_conflicting_repair() {
+  repair_branch="codex/repair-$1"
+  git -C "$runner_repo" branch "$repair_branch" main
+  git -C "$runner_repo" push -q origin "$repair_branch"
+  git -C "$repair_seed" fetch -q origin "$repair_branch"
+  git -C "$repair_seed" checkout -q -B "$repair_branch" "origin/$repair_branch"
+  printf 'PR change\n' > "$repair_seed/backend/repair-conflict.txt"
+  git -C "$repair_seed" -c user.name=test -c user.email=test@example.com commit -qam 'PR changed the same line'
+  git -C "$repair_seed" push -q origin "$repair_branch"
+  rejected_sha="$(git -C "$repair_seed" rev-parse HEAD)"
+}
+
+for issue in 402 403 404 405 407; do seed_conflicting_repair "$issue"; done
+printf 'main change\n' > "$runner_repo/backend/repair-conflict.txt"
+git -C "$runner_repo" commit -qam 'main changed the same line'
+git -C "$runner_repo" push -q origin main
+
+assert_repair_integrated() {
+  local ref="refs/heads/$repair_branch"
+  git --git-dir="$runner_remote" merge-base --is-ancestor "$rejected_sha" "$ref"
+  git --git-dir="$runner_remote" merge-base --is-ancestor main "$ref"
+  test "$(git --git-dir="$runner_remote" show "$ref:backend/repair-conflict.txt")" = $'PR change\nmain change'
+  test "$(git --git-dir="$runner_remote" show "$ref:frontend/review-fix.txt")" = 'review addressed'
+  grep -Fq 'repair backend validation' "$TEST_ROOT/repair-output"
+  grep -Fq 'repair frontend validation' "$TEST_ROOT/repair-output"
+  grep -Fq 'codex push verified:' "$TEST_ROOT/repair-output"
+}
+
+repair_branch=codex/repair-402
+rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+PATH="$TEST_ROOT/repair-bin:$PATH" run_repair 402 repair-conflict
+assert_repair_integrated
+test "$(git --git-dir="$runner_remote" rev-parse "$repair_branch^1")" = "$rejected_sha"
+test "$(git --git-dir="$runner_remote" rev-parse "$repair_branch^2")" = "$(git --git-dir="$runner_remote" rev-parse main)"
+
+assert_repair_failed() {
+  test "$(cat "$TEST_ROOT/repair-failure")" = "$1"
+  test "$(git --git-dir="$runner_remote" rev-parse "$repair_branch")" = "$rejected_sha"
+  ! grep -Fq 'codex push verified:' "$TEST_ROOT/repair-output"
+}
+
+repair_branch=codex/repair-403
+rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+run_repair 403 repair-unresolved 20
+assert_repair_failed repair_conflict_unresolved
+grep -Fq 'Retained failed Codex worktree:' "$TEST_ROOT/repair-output"
+! grep -Fq 'repair backend validation' "$TEST_ROOT/repair-output"
+
+repair_branch=codex/repair-404
+rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+CODEX_FIXTURE_EXIT=42 run_repair 404 repair-unresolved 20
+assert_repair_failed repair_conflict_model_failed
+
+repair_branch=codex/repair-405
+rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+REPAIR_TEST_FAIL=1 run_repair 405 repair-conflict 20
+assert_repair_failed main_validation_failed
+grep -Fq 'repair backend validation' "$TEST_ROOT/repair-output"
+
+# A later conflicting main is merged after the model's first repair.
+printf 'base\n' > "$runner_repo/backend/repair-conflict.txt"
+git -C "$runner_repo" commit -qam 'reset the conflict fixture'
+git -C "$runner_repo" push -q origin main
+seed_conflicting_repair 406
+PATH="$TEST_ROOT/repair-bin:$PATH" ADVANCE_REPAIR_MAIN_REPO="$runner_repo" run_repair 406 repair-conflict
+assert_repair_integrated
+test "$(wc -l < "$TEST_ROOT/codex-exec.log")" -eq 2
+grep -Fq '이미 반영한 리뷰 지적을 병합 결과에 유지하라.' "$TEST_ROOT/codex-exec.log.prompt"
+
+repair_branch=codex/repair-407
+rejected_sha="$(git --git-dir="$runner_remote" rev-parse "$repair_branch")"
+PATH="$TEST_ROOT/repair-bin:$PATH" ADVANCE_MAIN_DURING_REPAIR_TEST="$runner_repo" run_repair 407 repair-conflict 20
+assert_repair_failed repair_main_advanced
+test "$(grep -c '^repair backend validation$' "$TEST_ROOT/repair-output")" -eq 4
+test "$(grep -c '^repair frontend validation$' "$TEST_ROOT/repair-output")" -eq 4
 
 # The executor publishes the result of a real main advance during Codex exec.
 mkdir -p "$runner_repo/backend"

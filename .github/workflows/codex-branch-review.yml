@@ -239,18 +239,13 @@ jobs:
           if (-not $decisionMatch.Success -or -not $scoreMatch.Success) {
             throw 'Review report does not contain a valid decision and score.'
           }
-          $decision = $decisionMatch.Groups[1].Value
-          $score = $scoreMatch.Groups[1].Value
-          $passed = if ($decision -eq 'PASS' -and [int]$score -ge 4) { 'true' } else { 'false' }
-          @(
-            "decision=$decision"
-            "score=$score"
-            "passed=$passed"
-          ) | Add-Content -LiteralPath $env:GITHUB_OUTPUT
-          $backendMatch = [regex]::Match($report, '(?m)^- reviewer backend: (codex|claude)\r?$')
+          $backendMatch = [regex]::Match($report, '(?m)^- reviewer backend: (claude|codex|codex-fallback)\r?$')
           if (-not $backendMatch.Success) {
             throw 'Review report does not identify the configured model backend.'
           }
+          $decision = $decisionMatch.Groups[1].Value
+          $score = $scoreMatch.Groups[1].Value
+          $passed = if ($decision -eq 'PASS' -and [int]$score -ge 4) { 'true' } else { 'false' }
           $provenanceDirectory = Join-Path $env:RUNNER_TEMP "review-provenance-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)"
           New-Item -ItemType Directory -Path $provenanceDirectory -Force | Out-Null
           $provenance = @{
@@ -275,6 +270,11 @@ jobs:
             $provenance.previousRunAttempt = $env:PREVIOUS_REVIEW_RUN_ATTEMPT
           }
           $provenance | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $provenanceDirectory 'provenance.json') -Encoding UTF8
+          @(
+            "decision=$decision"
+            "score=$score"
+            "passed=$passed"
+          ) | Add-Content -LiteralPath $env:GITHUB_OUTPUT
 
       - name: Upload successful review report
         if: success()
