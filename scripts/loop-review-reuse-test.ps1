@@ -212,6 +212,7 @@ function Assert-Case {
         $fixture.comments[0].body -notlike "*evidence: reused model review at head $oldHead*current-head required checks verified separately*no new model CI citations*" -or
         $provenance.kind -ne 'reused' -or $provenance.headSha -ne $fixture.pr.head.sha -or
         $provenance.baseSha -ne $fixture.pr.base.sha -or $provenance.prNumber -ne 42 -or
+        $provenance.reviewerBackend -cne $fixture.record.reviewerBackend -or
         $provenance.previousRunId -cne $PreviousRunId -or $provenance.previousRunAttempt -cne $PreviousAttempt) {
         throw "$CaseName failed the current-head publication contract."
     }
@@ -321,6 +322,11 @@ if ($Step -eq 'Review') {
     $exportStep = Get-WorkflowStep 'Export structured review outcome'
     $publishStep = Get-WorkflowStep 'Publish required review check on the reviewed PR head'
 
+    foreach ($backend in @('claude', 'codex-fallback', 'codex-other')) {
+        $fixture = New-Fixture $updatedHead $base
+        $fixture.record.reviewerBackend = $backend
+        $null = Assert-Case "TC-01 and TC-02 reviewer $backend" ($backend -ne 'codex-other')
+    }
     foreach ($score in @(4, 5)) {
         $fixture = New-Fixture $updatedHead $base $score
         $null = Assert-Case "TC-01 and TC-03 score $score" $true

@@ -10,7 +10,7 @@
 
 ## 문장 첨삭 빈칸과 이력서 대조
 
-`data.edits`의 각 문장은 `original`, `improved`, `reason`을 담습니다. 아래 두 필드는 값이 있을 때만 있고, 없으면 `improved`는 완성된 문장입니다. 결정 배경은 [ADR-062](../../.agent-os/adr/adr-062-sentence-grounding.md)를 따릅니다.
+`data.edits`의 각 문장은 `original`, `improved`, `reason`을 담습니다. 아래 두 필드는 값이 있을 때만 있고, 없으면 `improved`는 완성된 문장입니다. 결정 배경은 [ADR-063](../../.agent-os/adr/adr-063-sentence-grounding.md)를 따릅니다.
 
 - `blanks`: 사용자가 채울 자리의 배열입니다. 각 항목은 `start`, `end`, `label`이고, `improved.slice(start, end)`는 `[label]`과 같습니다. 위치는 UTF-16 단위이며 앞에서부터 순서대로입니다.
 - `unverifiedWords`: 이력서에서 찾지 못한 우리말을 최대 6개까지 담습니다. 문장을 막지 않는 참고 값입니다.

@@ -1,7 +1,7 @@
 # 첨삭 문장은 이력서와 대조하고, 없는 사실은 사용자가 채운다
 
 ```yaml
-id: adr-062-sentence-grounding
+id: adr-063-sentence-grounding
 status: accepted
 risk: Standard
 author: Claude
