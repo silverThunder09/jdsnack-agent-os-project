@@ -28,6 +28,7 @@
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.03em;
+  text-decoration: none;
 }
 
 .saas-nav {
@@ -172,12 +173,28 @@
   padding: 48px max(var(--page-gutter), calc((100% - var(--content-width)) / 2)) 48px;
 }
 
+/* 내용이 짧아도 푸터는 화면 맨 아래에 둔다. 푸터는 좌우 여백 밖까지 채운다. */
+@media screen {
+  .saas-content:has(> .site-footer) {
+    --side: max(var(--page-gutter), calc((100% - var(--content-width)) / 2));
+    display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+    grid-template-rows: 1fr auto;
+    padding-inline: 0;
+    padding-bottom: 0;
+  }
+
+  .saas-content:has(> .site-footer) > * { grid-column: 2; }
+  .saas-content > .site-footer { grid-column: 1 / -1; margin-top: 64px; }
+}
+
 /* 첫 화면 */
 .public-home {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
-  grid-template-areas: 'intro example' 'login example' 'facts facts';
-  grid-template-rows: auto 1fr auto;
+  grid-template-areas: 'intro example' 'login example' 'facts facts' 'faq faq';
+  grid-template-rows: auto 1fr auto auto;
+  align-self: start;
   column-gap: 72px;
   padding-top: 36px;
 }
@@ -245,10 +262,24 @@
 .public-home__facts li { flex: 1; display: flex; align-items: center; gap: 10px; }
 .public-home__facts .line-icon { flex: none; color: var(--muted); }
 
+.public-home__faq {
+  grid-area: faq;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 760px);
+  margin-top: 96px;
+  padding-bottom: 24px;
+}
+
+.public-home__faq h2 { margin: 0; font-size: 30px; line-height: 42px; font-weight: 800; letter-spacing: -0.035em; }
+.public-home__faq > div:first-child p { margin: 8px 0 0; color: var(--muted); }
+.public-home__faq-all { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; color: var(--primary); font-size: var(--size-support); font-weight: 600; text-decoration: none; }
+.public-home__faq-all:hover { text-decoration: underline; text-underline-offset: 3px; }
+
 .phone-bar { display: none; }
 
 @media (width < 960px) {
-  .public-home { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'intro' 'login' 'example' 'facts'; }
+  .public-home { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'intro' 'login' 'example' 'facts' 'faq'; grid-template-rows: none; }
+  .public-home__faq { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 64px; }
   .public-home__example { margin-top: 48px; }
   .public-home__facts { flex-direction: column; gap: 12px; margin-top: 32px; }
 }
@@ -261,8 +292,11 @@
   .account-avatar:not(.account-avatar--large) { width: 30px; height: 30px; font-size: 13px; }
 
   /* 위아래에 붙은 줄이 포커스 받은 요소를 가리지 않게 스크롤 여백을 둔다. */
-  .saas-content { display: flex; flex-direction: column; padding-block: 8px 0; scroll-padding-block: 72px 110px; }
+  .saas-content { scroll-padding-block: 72px 110px; }
+  .saas-content,
+  .saas-content:has(> .site-footer) { display: flex; flex-direction: column; padding: 8px var(--page-gutter) 0; }
   .saas-content > * { flex: 1 0 auto; width: 100%; }
+  .saas-content > .site-footer { flex: none; width: auto; margin: 32px calc(-1 * var(--page-gutter)) 0; }
 
   .saas-shell:has(.saas-content > :not([hidden]) .phone-bar) { grid-template-rows: minmax(0, 1fr); }
   .saas-shell:has(.saas-content > :not([hidden]) .phone-bar) .saas-topbar { display: none; }
@@ -300,12 +334,15 @@
   .account-page .account-menu__user { padding-top: 8px; }
   .account-page .account-menu__user strong { font-size: 18px; }
   .account-page .account-menu__list { margin-top: 24px; border-bottom: 1px solid var(--line); }
-  .account-page .account-menu__list button { min-height: 58px; font-size: var(--size-body); font-weight: 600; }
+  .account-page .account-menu__list button,
+  .account-page .account-menu__list a { min-height: 58px; font-size: var(--size-body); font-weight: 600; }
   .account-page .account-menu__list button[aria-disabled='true'] { color: var(--muted); }
   .account-page .account-menu__list small { display: block; }
   .account-page__label { margin: 28px 0 8px; color: var(--muted); font-size: var(--size-label); }
   .account-page__label + .account-menu__list { margin-top: 0; }
   .account-page__footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; margin-top: auto; padding-top: 24px; }
+  .account-page__footer strong { color: var(--text); }
+  .account-page__footer strong > a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
   .account-page__footer > * { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--size-label); text-decoration: none; }
   .account-page__footer > button { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -315,8 +352,13 @@
   .public-home__facts { order: 1; gap: 0; margin-top: 36px; padding: 0; }
   .public-home__facts li { flex: none; justify-content: space-between; flex-direction: row-reverse; padding: 16px 0; border-bottom: 1px solid var(--line); font-size: var(--size-support); }
   .public-home__example { order: 2; align-self: stretch; margin-top: 32px; }
+  .public-home__faq { display: block; order: 3; margin-top: 48px; padding-bottom: 20px; }
+  .public-home__faq h2 { margin-bottom: 12px; font-size: 20px; line-height: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .public-home__faq > div:first-child p { display: none; }
+  .public-home__faq-all { margin-top: 4px; }
+  .public-home > .site-footer { order: 4; margin-inline: calc(-1 * var(--page-gutter)); }
   .public-home__login {
-    order: 3;
+    order: 5;
     position: sticky;
     bottom: 0;
     margin: auto calc(-1 * var(--page-gutter)) 0;
