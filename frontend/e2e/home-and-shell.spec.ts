@@ -181,6 +181,8 @@ test('#700 짧은 웹 화면에서도 푸터가 맨 아래에 있고 본문 폭�
   await page.goto('/')
   const heading = page.getByRole('heading', { name: firstStep })
   const footer = page.getByRole('main').locator('footer')
+  // 세션을 확인하는 동안에는 첫 화면의 푸터가 먼저 보였다가 바뀐다.
+  await expect(heading).toBeVisible()
   await expect(footer).toBeVisible()
   const box = (await footer.boundingBox())!
   expect(Math.round(box.y + box.height)).toBe(1400)
