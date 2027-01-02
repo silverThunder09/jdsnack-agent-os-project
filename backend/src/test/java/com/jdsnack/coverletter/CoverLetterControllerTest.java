@@ -85,8 +85,7 @@ class CoverLetterControllerTest {
                 .andExpect(jsonPath("$.data.answers[2].draft").value(""));
 
         assertThat(usedCount()).isEqualTo(1);
-        assertThat(count("analysis_history")).isZero();
-        assertThat(count("analysis_input_snapshot")).isZero();
+        assertThat(count("ai_usage_ledger")).isZero();
     }
 
     @Test

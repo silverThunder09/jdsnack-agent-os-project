@@ -64,7 +64,6 @@ flowchart LR
   Backend -->|"startup"| Flyway["Flyway\nversioned migrations"]
   Flyway --> Store
   Flyway --> JdLog
-  Flyway --> Legacy["Legacy analysis tables\nretained schema and data"]
   Backend --> Tests["JUnit + fixture + compose smoke"]
   Frontend --> UiTests["Vitest + Playwright"]
 
@@ -150,7 +149,7 @@ flowchart LR
 - 운영 브라우저는 Vercel과 같은 출처의 `/api` 경로를 사용합니다.
 - JD 적합도, 문장 첨삭, 자기소개서 초안, 모의 면접, JD 이미지 OCR의 Gemini 호출은 백엔드 경계에서만 수행합니다. 프론트는 API 계약과 비밀값 비노출 규칙을 지킵니다.
 - 프론트는 API 계약에만 의존하고 외부 AI 세부 구현은 모릅니다.
-- 새 분석의 이력서와 결과는 요청에만 사용합니다. 분석 기록의 메뉴와 API를 폐기했으며 기존 기록 테이블과 데이터는 유지합니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
+- 새 분석의 이력서와 결과는 요청에만 사용합니다. 분석 기록의 메뉴와 API를 폐기했으며, 기존 기록 테이블과 데이터는 Flyway `V12`에서 삭제합니다. [분석 API 계약](analysis-api-spec.md) · [분석 UI 계약](analysis-ui-spec.md)
 - 현재 분석의 Gap과 누락 키워드는 브라우저 메모리에서 예상 질문 요청으로 이어집니다. 모의 면접의 답변 피드백은 로그인한 사용자에게 제공하며, 요청 내용과 결과를 저장하지 않습니다. [모의 면접 API 계약](interview-api-spec.md) · [모의 면접 UI 계약](interview-ui-spec.md)
 - 에이전트가 보낸 공고는 사용자별 추천함에만 저장합니다. 공고는 근무지·경력·고용형태와 주요업무·자격요건·우대사항·기술스택을 항목별 칸에, 마감일을 `deadline_date`(DATE)에 함께 저장해 목록에서 마감 순서·마감 지난 정리를 할 수 있습니다. 키 원문은 발급 시 한 번만 보여 주고 해시만 저장하며, 인입 링크를 서버가 열지 않습니다. [추천함 API 계약](agent-inbox-api-spec.md) · [추천함 UI 계약](agent-inbox-ui-spec.md)
 - Spec 자동화는 `spec-queue.json`을 실행 큐로 사용합니다. 개발자 PC의 [루프 워커](../../.agent-os/operations/loop-worker.md)가 주기마다 loop-queue로 활성 Spec별 준비 티켓을 평가하고 슬롯과 예상 변경 경로가 허용하는 범위에서 항목을 배정한 뒤 Codex로 실행합니다(ADR-050).

@@ -508,41 +508,14 @@ class AnalysisControllerTest {
         assertUnusedAnalysis();
     }
 
-    /** TC-03, TC-04: 과거 기록이 남아 있어도 조회와 삭제는 404를 반환합니다. */
+    /** TC-03, TC-04: 폐기된 기록 조회와 삭제 경로는 404를 반환합니다. */
     @Test
-    void tc03RetiredHistoryReadAndDeleteRoutesReturnNotFoundAndPreserveLegacyRows() throws Exception {
-        String snapshotId = UUID.randomUUID().toString();
-        String historyId = UUID.randomUUID().toString();
-        jdbc.update("""
-                INSERT INTO analysis_input_snapshot (snapshot_id, user_id, resume_text, jd_input_type, jd_text, created_at)
-                VALUES (?, ?, ?, 'TEXT', ?, CURRENT_TIMESTAMP)
-                """, snapshotId, userId, RESUME_TEXT, JD_TEXT);
-        String diagnosis = "{\"score\":84,\"summary\":\"Diagnosis\",\"ats\":{\"atsScore\":72}}";
-        String match = "{\"matchingScore\":79,\"missingKeywords\":[\"Kubernetes\"]}";
-        jdbc.update("""
-                INSERT INTO analysis_history (
-                    history_id, user_id, snapshot_id, status, diagnosis_json, match_json, created_at, updated_at
-                ) VALUES (?, ?, ?, 'SUCCEEDED', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, historyId, userId, snapshotId, diagnosis, match);
-        jdbc.update("""
-                INSERT INTO analysis_feedback (feedback_id, history_id, user_id, rating, comment, created_at, updated_at)
-                VALUES (?, ?, ?, 'HELPFUL', 'Legacy feedback', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, UUID.randomUUID().toString(), historyId, userId);
+    void tc03RetiredHistoryReadAndDeleteRoutesReturnNotFound() throws Exception {
+        String path = HISTORY_PATH + "/" + UUID.randomUUID();
 
         assertRetiredHistoryRoute(get(HISTORY_PATH));
-        for (String id : List.of(historyId, UUID.randomUUID().toString())) {
-            assertRetiredHistoryRoute(get(HISTORY_PATH + "/" + id));
-            assertRetiredHistoryRoute(delete(HISTORY_PATH + "/" + id));
-        }
-
-        assertThat(jdbc.queryForObject("SELECT diagnosis_json FROM analysis_history WHERE history_id = ?",
-                String.class, historyId)).isEqualTo(diagnosis);
-        assertThat(jdbc.queryForObject("SELECT match_json FROM analysis_history WHERE history_id = ?",
-                String.class, historyId)).isEqualTo(match);
-        assertThat(jdbc.queryForObject("SELECT resume_text FROM analysis_input_snapshot WHERE snapshot_id = ?",
-                String.class, snapshotId)).isEqualTo(RESUME_TEXT);
-        assertThat(jdbc.queryForObject("SELECT comment FROM analysis_feedback WHERE history_id = ?",
-                String.class, historyId)).isEqualTo("Legacy feedback");
+        assertRetiredHistoryRoute(get(path));
+        assertRetiredHistoryRoute(delete(path));
     }
 
     private void assertRetiredHistoryRoute(MockHttpServletRequestBuilder request) throws Exception {
@@ -600,8 +573,6 @@ class AnalysisControllerTest {
     }
 
     private void assertNoAnalysisRecords() {
-        for (String table : new String[]{"analysis_history", "analysis_input_snapshot", "analysis_feedback", "ai_usage_ledger"}) {
-            assertThat(count(table)).as(table).isZero();
-        }
+        assertThat(count("ai_usage_ledger")).isZero();
     }
 }

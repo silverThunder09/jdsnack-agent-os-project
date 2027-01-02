@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -87,7 +88,7 @@ class PostgresMigrationTest {
         String schema = "jd_fetch_upgrade_" + UUID.randomUUID().toString().replace("-", "");
         var dataSource = flyway.getConfiguration().getDataSource();
         Flyway previous = Flyway.configure().dataSource(dataSource).schemas(schema).target("10.1").load();
-        Flyway current = Flyway.configure().dataSource(dataSource).schemas(schema).load();
+        Flyway current = Flyway.configure().dataSource(dataSource).schemas(schema).target("11").load();
         try {
             previous.migrate();
             jdbcTemplate.update("""
@@ -115,6 +116,76 @@ class PostgresMigrationTest {
                     "SELECT completed_at FROM " + schema + ".jd_fetch_log ORDER BY completed_at",
                     OffsetDateTime.class)).containsExactly(cutoff, cutoff.plusNanos(1000));
             assertThat(current.migrate().migrationsExecuted).isZero();
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
+
+    /** V12는 과거 분석 테이블 셋만 지우고, 계정과 사용량처럼 계속 쓰는 데이터는 그대로 둔다. */
+    @Test
+    void dropsLegacyAnalysisTablesWithRowsAndPreservesOtherData() {
+        String schema = "drop_legacy_" + UUID.randomUUID().toString().replace("-", "");
+        var dataSource = flyway.getConfiguration().getDataSource();
+        Flyway previous = Flyway.configure().dataSource(dataSource).schemas(schema).target("11").load();
+        Flyway current = Flyway.configure().dataSource(dataSource).schemas(schema).target("12").load();
+        try {
+            previous.migrate();
+            jdbcTemplate.update("""
+                    INSERT INTO %s.app_user (user_id, provider, provider_subject, created_at, updated_at)
+                    VALUES ('prior-user', 'google', 'prior-subject', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """.formatted(schema));
+            jdbcTemplate.update("""
+                    INSERT INTO %s.analysis_input_snapshot (
+                        snapshot_id, user_id, resume_text, jd_input_type, jd_text, created_at
+                    ) VALUES ('prior-snapshot', 'prior-user', '가짜 이력서', 'TEXT', '가짜 공고', CURRENT_TIMESTAMP)
+                    """.formatted(schema));
+            jdbcTemplate.update("""
+                    INSERT INTO %s.analysis_history (history_id, user_id, snapshot_id, status, created_at, updated_at)
+                    VALUES ('prior-history', 'prior-user', 'prior-snapshot', 'SUCCEEDED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """.formatted(schema));
+            jdbcTemplate.update("""
+                    INSERT INTO %s.analysis_feedback (feedback_id, history_id, user_id, rating, created_at, updated_at)
+                    VALUES ('prior-feedback', 'prior-history', 'prior-user', 'HELPFUL', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """.formatted(schema));
+            jdbcTemplate.update("""
+                    INSERT INTO %s.ai_usage_ledger (
+                        usage_id, user_id, usage_date, history_id, endpoint, daily_limit, used_count, status,
+                        created_at, updated_at
+                    ) VALUES ('prior-usage', 'prior-user', CURRENT_DATE, 'prior-history', '/api/analysis', 5, 1,
+                        'SUCCEEDED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """.formatted(schema));
+            List<String> tablesBefore = tableNames(schema);
+
+            assertThat(current.migrate().migrationsExecuted).isEqualTo(1);
+
+            List<String> expectedTables = new ArrayList<>(tablesBefore);
+            assertThat(expectedTables.removeAll(
+                    List.of("analysis_feedback", "analysis_history", "analysis_input_snapshot"))).isTrue();
+            assertThat(tableNames(schema)).containsExactlyElementsOf(expectedTables);
+            assertThat(tablesBefore).hasSize(expectedTables.size() + 3);
+            assertThat(count("SELECT COUNT(*) FROM " + schema + ".app_user")).isEqualTo(1);
+            assertThat(count("SELECT COUNT(*) FROM " + schema + ".ai_usage_ledger")).isEqualTo(1);
+            assertThat(current.migrate().migrationsExecuted).isZero();
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
+
+    /** 배포를 되돌리면 이전 버전이 모르는 migration 이력이 DB에 남는다. 그래도 기동 시 migrate가 실패하지 않아야 한다. */
+    @Test
+    void startsOnSchemaMigratedByNewerRelease() {
+        String schema = "newer_release_" + UUID.randomUUID().toString().replace("-", "");
+        Flyway release = Flyway.configure()
+                .configuration(flyway.getConfiguration()).schemas(schema).defaultSchema(schema).load();
+        try {
+            release.migrate();
+            jdbcTemplate.update("""
+                    INSERT INTO %s.flyway_schema_history (
+                        installed_rank, version, description, type, script, checksum, installed_by, execution_time, success
+                    ) VALUES (9999, '9999', 'newer release', 'SQL', 'V9999__newer_release.sql', 1, 'test', 1, TRUE)
+                    """.formatted(schema));
+
+            assertThat(release.migrate().migrationsExecuted).isZero();
         } finally {
             jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }
@@ -195,7 +266,7 @@ class PostgresMigrationTest {
                 String.class
         );
 
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "10.1", "11");
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "10.1", "11", "12");
     }
 
     /** 저장 계층에 넘기는 값. 상세 항목과 마감일 해석은 서비스가 채우지만, 바인딩 경로만 확인하려고 여기서 만든다. */
@@ -207,6 +278,12 @@ class PostgresMigrationTest {
                 deadline == null ? null : LocalDate.parse(deadline),
                 null, null, null, List.of(), List.of(), List.of(), List.of(), description
         );
+    }
+
+    private List<String> tableNames(String schema) {
+        return jdbcTemplate.queryForList(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name",
+                String.class, schema);
     }
 
     private void assertSeedRows() {

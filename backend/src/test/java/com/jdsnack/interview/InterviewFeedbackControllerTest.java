@@ -59,7 +59,7 @@ class InterviewFeedbackControllerTest {
                 .andExpect(jsonPath("$.error.metadata.limit").value(1))
                 .andExpect(jsonPath("$.error.metadata.remaining").value(0));
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM analysis_history WHERE user_id = ?", Integer.class, userId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_usage_ledger WHERE user_id = ?", Integer.class, userId)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_call_log WHERE user_id = ?", Integer.class, userId)).isZero();
     }
 
