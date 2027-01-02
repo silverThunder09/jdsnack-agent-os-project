@@ -151,7 +151,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 375, height: 667 
 
     await footer.scrollIntoViewIfNeeded()
     await main.evaluate((element) => { element.scrollTop = element.scrollHeight })
-    await expect(footer.getByText(/생성형 AI\(Google Gemini\)/)).toBeInViewport()
+    await expect(footer.getByText(/생성형 AI로 이력서와 공고를/)).toBeInViewport()
     if (viewport.width < 640) {
       const google = (await page.getByRole('button', { name: googleLogin }).boundingBox())!
       expect((await footer.boundingBox())!.y + (await footer.boundingBox())!.height).toBeLessThanOrEqual(google.y)

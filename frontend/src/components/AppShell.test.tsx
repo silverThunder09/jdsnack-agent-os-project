@@ -77,7 +77,7 @@ describe('AppShell (AC-01, AC-02 / TC-01, TC-02)', () => {
       ['이용약관', '/terms', '_blank'], ['개인정보 처리방침', '/privacy', '_blank'], ['자주 묻는 질문', '/faq', '_blank'],
       ['이메일 문의', expect.stringMatching(/^mailto:.+@/), null],
     ])
-    expect(screen.getByText(/생성형 AI\(Google Gemini\)로/)).toBeVisible()
+    expect(screen.getByText(/생성형 AI로 이력서와 공고를/)).toBeVisible()
   })
 
   it('분석 전에는 열 수 없는 메뉴를 이유와 함께 흐리게 두고 이동하지 않는다', async () => {

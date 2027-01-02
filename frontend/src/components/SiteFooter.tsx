@@ -9,7 +9,7 @@ export function SiteFooter({ newTab = false }: { newTab?: boolean }) {
       <div className="site-footer__inner">
         <div>
           <strong className="site-footer__brand">JDSnack</strong>
-          <p>생성형 AI(Google Gemini)로 이력서와 공고를 비교하고 문장을 써요. <br />AI가 쓴 내용은 틀릴 수 있으니 확인하고 써 주세요.</p>
+          <p>생성형 AI로 이력서와 공고를 비교하고 문장을 써요. <br />AI가 쓴 내용은 틀릴 수 있으니 확인하고 써 주세요.</p>
         </div>
         <nav aria-label="문서와 문의">
           <a href="/terms" {...target}>이용약관</a>
